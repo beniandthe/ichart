@@ -17,8 +17,11 @@ a different signing/namespace contract.
 
 Start from the final reviewed, committed, clean source after combined CI. Version
 and build are read from the quoted literals in authoritative `project.yml`; the
-current preparation chooses 1.9.4 (210), subject to the release owner's live Apple
+current preparation chooses 1.9.6 (210), subject to the release owner's live Apple
 reservation check. A local device build is not an Apple reservation.
+The normal free 1.9.5 (205) package and its strict public verifier remain
+separate and unchanged. The older held paid 1.9.4 (210) archive is historical;
+it must not be relabeled or reused for this new version.
 
 Generate from `project.yml`, then pin the generated project, native dependency
 lock, compiled source and scripts. The iChart target has an empty normal
@@ -54,7 +57,7 @@ Fill the full final source head/tree and the exact version/build from that sourc
   "package_mode": "production_paid",
   "source_head": "FULL_FINAL_COMMIT",
   "source_tree": "FULL_FINAL_TREE",
-  "version": "1.9.4",
+  "version": "1.9.6",
   "build": "210",
   "distribution_held": true,
   "apple_delivery_held": true,

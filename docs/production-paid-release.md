@@ -16,10 +16,12 @@ The final release head will also include the reviewed pricing, packaging and
 production-backend routing changes. Feature receipts do not certify that later
 combined head; execute its hosted checks and paid validation separately.
 
-The selected production identity is **1.9.4 (210)**. A separate, internal-only
-isolated billing-QA artifact uses **1.9.4 (209)** through its reviewed build
-override. This expiry follow-on supersedes the earlier production 208 / QA 207
-candidate pair; their receipts remain historical and do not certify the new head.
+The selected production identity is **1.9.6 (210)**, prepared separately from
+the normal free **1.9.5 (205)** release. The older held paid **1.9.4 (210)**
+archive and isolated internal-only **1.9.4 (209)** billing-QA artifact are
+historical, as are the earlier production 208 / QA 207 candidate pair. Their
+receipts do not certify this new head, and no old archive may be relabeled for it.
+This preparation does not recreate or resume an isolated QA resource.
 At the earlier November 27 readback, Apple’s TestFlight upload history showed 199 as the
 newest uploaded build, with no newer or pending
 upload visible. The current App Store version remained 1.9.3 (161), Ready for
@@ -37,9 +39,11 @@ That observation supersedes the earlier upload-list snapshot; the selected
 verified production-paid Release project enables `ICHART_PAID_SUBSCRIPTION`
 only for the iChart target. No staging or local-QA conditions, personal models,
 private fixtures, credentials or debug payloads belong in the distribution app.
-Keep the existing strict public-beta verifier intact; its Build 199 procedure
-is historical and does not certify this paid candidate. Use the separate paid
-validation and packaging procedures for this artifact.
+Keep the strict public-beta verifier pinned to the separate normal **1.9.5
+(205)** release. Its historical Build 199 procedure does not certify this paid
+candidate. The paid verifier reads this branch's authoritative version/build and
+uses explicit identity arguments in the shared signature checks. Use the
+separate paid validation and packaging procedures for this artifact.
 
 **Hold paid distribution pending coordinated validation.** The earlier static
 paid candidate selected paid gates immediately and skipped beta reconciliation;
@@ -52,6 +56,13 @@ Only same-head native evidence and the separately verified installed backend can
 establish preactivation safety. Do not assign an unverified candidate to an
 automatic TestFlight group, install or publish it. Artifact integrity and
 delivery authorization remain separate.
+
+At the release owner's November 28 preparation checkpoint, public free Pro
+remains ON, automatic production deployment remains OFF, and the five paid
+migrations are still absent. Do not distribute this coordinated client against
+that missing backend. A separately approved additive deployment must first be
+verified in the free phase; a source commit or successful archive does not
+install the RPC or authorize paid activation.
 
 ## Live readback on November 27
 
