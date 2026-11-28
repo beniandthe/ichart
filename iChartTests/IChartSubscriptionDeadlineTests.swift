@@ -315,6 +315,13 @@ final class IChartSubscriptionDeadlineTests: XCTestCase {
         struct Request: Sendable { let id: UUID; let nanoseconds: UInt64 }
         private var requests: [Request] = []
         private var continuations: [UUID: CheckedContinuation<Void, Error>] = [:]
+        private struct RequestWaiter {
+            let previous: UUID?
+            let ready: XCTestExpectation
+        }
+        private var requestWaiters: [UUID: RequestWaiter] = [:]
+        private static let requestRegistrationTimeout: TimeInterval = 1
+
         func wait(nanoseconds: UInt64) async throws {
             let id = UUID()
             requests.append(.init(id: id, nanoseconds: nanoseconds))
@@ -322,6 +329,7 @@ final class IChartSubscriptionDeadlineTests: XCTestCase {
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                     if Task.isCancelled { continuation.resume(throwing: CancellationError()) }
                     else { continuations[id] = continuation }
+                    notifyRequestWaiters()
                 }
             }, onCancel: {
                 Task { await self.cancel(id) }
@@ -330,15 +338,35 @@ final class IChartSubscriptionDeadlineTests: XCTestCase {
         func release(_ id: UUID) { continuations.removeValue(forKey: id)?.resume() }
         private func cancel(_ id: UUID) { continuations.removeValue(forKey: id)?.resume(throwing: CancellationError()) }
         func nextRequest(after previous: UUID? = nil) async throws -> Request {
-            for _ in 0..<200 {
-                if let request = requests.first(where: { value in
-                    guard let previous, let index = requests.firstIndex(where: { $0.id == previous }),
-                          let candidate = requests.firstIndex(where: { $0.id == value.id }) else { return previous == nil }
-                    return candidate > index
-                }) { return request }
-                await Task.yield()
+            if let request = matchingRequest(after: previous) { return request }
+            let id = UUID()
+            let ready = XCTestExpectation(description: "Subscription deadline sleep registered")
+            requestWaiters[id] = RequestWaiter(previous: previous, ready: ready)
+            defer { requestWaiters.removeValue(forKey: id) }
+
+            // Await registration instead of racing MainActor scheduling with a yield count.
+            // This bounds fixture readiness; the controlled entitlement deadlines are unchanged.
+            let result = await XCTWaiter.fulfillment(of: [ready], timeout: Self.requestRegistrationTimeout)
+            guard result == .completed, let request = matchingRequest(after: previous) else {
+                throw NSError(domain: "IChartSubscriptionDeadlineTests", code: 1)
             }
-            throw NSError(domain: "IChartSubscriptionDeadlineTests", code: 1)
+            return request
+        }
+
+        private func matchingRequest(after previous: UUID?) -> Request? {
+            requests.first(where: { value in
+                guard let previous, let index = requests.firstIndex(where: { $0.id == previous }),
+                      let candidate = requests.firstIndex(where: { $0.id == value.id }) else { return previous == nil }
+                return candidate > index
+            })
+        }
+
+        private func notifyRequestWaiters() {
+            let ready = requestWaiters.filter { matchingRequest(after: $0.value.previous) != nil }
+            for (id, waiter) in ready {
+                requestWaiters.removeValue(forKey: id)
+                waiter.ready.fulfill()
+            }
         }
     }
 }
