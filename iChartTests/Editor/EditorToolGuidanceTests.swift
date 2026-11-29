@@ -7,6 +7,8 @@ final class EditorToolGuidanceTests: XCTestCase {
         XCTAssertTrue(ChordInkWorkflowSettings.defaultOnlineRecognition)
         XCTAssertNotEqual(ChordInkWorkflowSettings.onlineRecognitionKey,
                           ChordInkWorkflowSettings.manualRenderWithPreviewKey)
+        XCTAssertTrue(ChordInkWorkflowSettings.onlineRecognitionDescription.contains(
+            "Offline or without a usable online answer"))
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             for manual in [false, true] {
                 for paper in [false, true] {
@@ -21,7 +23,7 @@ final class EditorToolGuidanceTests: XCTestCase {
                     })
                     XCTAssertTrue(online.text.contains("When signed in and online"))
                     XCTAssertTrue(online.text.contains("only the current chord’s handwriting crop is sent to OpenAI"))
-                    XCTAssertTrue(online.text.contains("Offline or if the service is unavailable"))
+                    XCTAssertTrue(online.text.contains("Offline or without a usable online answer"))
                     XCTAssertTrue(online.text.contains("Automatic and Manual"))
                     XCTAssertTrue(online.text.contains("Turn the setting off"))
                     XCTAssertTrue(online.text.contains("Your original ink stays saved"))

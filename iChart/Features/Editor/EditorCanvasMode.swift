@@ -413,7 +413,7 @@ enum EditorCanvasMode: Hashable {
 
     private static let onlineChordRecognitionGuide = EditorToolGuidanceSection(
         title: "Online and on-device recognition",
-        text: "Online chord recognition is on by default in Settings. When signed in and online, only the current chord’s handwriting crop is sent to OpenAI. Offline or if the service is unavailable, recognition continues on-device in Automatic and Manual. Turn the setting off to use only on-device recognition. Your original ink stays saved. Barlines and ending brackets are recognized on-device."
+        text: "Online chord recognition is on by default in Settings. When signed in and online, only the current chord’s handwriting crop is sent to OpenAI. Offline or without a usable online answer, recognition continues on-device in Automatic and Manual. Turn the setting off to use only on-device recognition. Your original ink stays saved. Barlines and ending brackets are recognized on-device."
     )
 
     private static let layoutPlacementGuide = EditorToolGuidanceSection(
