@@ -98,15 +98,17 @@ final class OnlineChordInkRecognizerTests: XCTestCase {
         }
     }
 
-    func testCapacityFallsBackRatherThanQueueingUnboundedNetworkWork() {
+    func testFiveCurrentSourcesRemainBoundedUnderHeldAuthentication() {
         let authCalls = LockedValue(0)
         let fixture = Fixture { _ in XCTFail("held auth must not upload"); return (500, Data()) }
         defer { fixture.close() }
+        let diagnostics = OnlineChordInkTechnicalDiagnostics()
+        let capture = diagnostics.beginCapture()
         let client = fixture.client(tokenProvider: {
             authCalls.update { $0 += 1 }
             try await Task.sleep(nanoseconds: 2_000_000_000)
             return "user.jwt.token"
-        }, timeout: 0.1)
+        }, timeout: 0.1, diagnostics: diagnostics)
         let done = expectation(description: "five callers all handed back locally")
         done.expectedFulfillmentCount = 5
         done.assertForOverFulfill = true
@@ -115,8 +117,11 @@ final class OnlineChordInkRecognizerTests: XCTestCase {
             client.recognize(strokes: source) { result in XCTAssertNil(result); done.fulfill() }
         }
         wait(for: [done], timeout: 1)
-        XCTAssertEqual(authCalls.get(), 4)
+        XCTAssertLessThanOrEqual(authCalls.get(), 5)
         XCTAssertEqual(fixture.requestCount, 0)
+        let report = diagnostics.finishCaptureReport(capture)
+        XCTAssertTrue(report.isComplete)
+        XCTAssertLessThanOrEqual(report.events.map(\.activeSources).max() ?? 0, 4)
     }
 
     func testObsoletePrefixesReleaseCapacityForTheCompleteTargetWithoutCooldown() {
@@ -300,6 +305,153 @@ final class OnlineChordInkRecognizerTests: XCTestCase {
         XCTAssertEqual(fixture.requestCount, 2)
     }
 
+    func testRapidCurrentSourceChangesCoalesceBeforeAnyUpstreamRequest() {
+        let generation = LockedValue(0)
+        let diagnostics = OnlineChordInkTechnicalDiagnostics()
+        let capture = diagnostics.beginCapture()
+        let fixture = Fixture { request in (200, try Self.reply(Self.body(request), chord: "Cmaj7")) }
+        defer { fixture.close() }
+        let client = fixture.client(admissionDelay: 0.15, diagnostics: diagnostics)
+        let done = expectation(description: "complete current source receives one online answer")
+        done.assertForOverFulfill = true
+        for count in 1...6 {
+            generation.set(count)
+            client.recognize(strokes: Array(Self.evolvingSource.prefix(count)), isCurrent: { generation.get() == count }) { result in
+                guard count == 6 else { XCTFail("Obsolete construction must not publish"); return }
+                XCTAssertNotNil(result?.onlineEvidence)
+                done.fulfill()
+            }
+            if count < 6 { Thread.sleep(forTimeInterval: 0.025) }
+        }
+        wait(for: [done], timeout: 2)
+        let report = diagnostics.finishCaptureReport(capture)
+        XCTAssertTrue(report.isComplete)
+        XCTAssertEqual(fixture.requestCount, 1)
+        XCTAssertEqual(report.events.filter { $0.phase == .requestStarted }.count, 1)
+        XCTAssertGreaterThanOrEqual(report.events.filter { $0.phase == .superseded }.count, 5)
+    }
+
+    func testIndependentChordAdmissionIsNotResetByContinuingNeighborConstruction() {
+        let stableStarted = LockedValue(false)
+        let generation = LockedValue(0)
+        let stableImage = OnlineChordInkRasterizer.pngData(strokes: Self.strokes)!.base64EncodedString()
+        let fixture = Fixture { request in
+            let body = try Self.body(request)
+            if body["imagePNGBase64"] as? String == stableImage { stableStarted.set(true) }
+            return (200, try Self.reply(body))
+        }
+        defer { fixture.close() }
+        let client = fixture.client(timeout: 2, admissionDelay: 0.15)
+        let stable = expectation(description: "independent chord completes while neighbor keeps changing")
+        client.recognize(strokes: Self.strokes, isCurrent: { true }) { result in
+            XCTAssertNotNil(result?.onlineEvidence)
+            stable.fulfill()
+        }
+        var count = 0
+        let limit = Date().addingTimeInterval(1)
+        repeat {
+            count += 1
+            generation.set(count)
+            let version = count
+            let source = [InkStroke(points: [.init(x: Double(count), y: 5, timeOffset: 0),
+                                            .init(x: Double(count) + 2, y: 11, timeOffset: 0.1)])]
+            client.recognize(strokes: source, isCurrent: { generation.get() == version }) { _ in }
+            Thread.sleep(forTimeInterval: 0.015)
+        } while !stableStarted.get() && Date() < limit
+        XCTAssertTrue(stableStarted.get(), "An unrelated source must not restart this chord's admission clock")
+        generation.set(-1)
+        wait(for: [stable], timeout: 2)
+    }
+
+    func testSuccessfulCacheHitDoesNotPayAnotherAdmissionGrace() {
+        let diagnostics = OnlineChordInkTechnicalDiagnostics()
+        let fixture = Fixture { request in (200, try Self.reply(Self.body(request))) }
+        defer { fixture.close() }
+        let client = fixture.client(admissionDelay: 0.25, diagnostics: diagnostics)
+        let first = expectation(description: "first uncached answer")
+        client.recognize(strokes: Self.strokes) { result in XCTAssertNotNil(result); first.fulfill() }
+        wait(for: [first], timeout: 2)
+        let capture = diagnostics.beginCapture()
+        let second = expectation(description: "cached answer")
+        client.recognize(strokes: Self.strokes) { result in XCTAssertNotNil(result); second.fulfill() }
+        wait(for: [second], timeout: 2)
+        let report = diagnostics.finishCaptureReport(capture)
+        XCTAssertTrue(report.isComplete)
+        XCTAssertEqual(fixture.requestCount, 1)
+        XCTAssertEqual(report.events.filter { $0.phase == .cacheHit }.count, 1)
+        XCTAssertFalse(report.events.contains { $0.phase == .admissionCoalescing || $0.phase == .requestStarted })
+    }
+
+    func testObservedPathLossImmediatelyReleasesHeldAuthenticationToLocalFallback() {
+        let diagnostics = OnlineChordInkTechnicalDiagnostics()
+        let capture = diagnostics.beginCapture()
+        let authStarted = expectation(description: "authentication is still pending")
+        let fixture = Fixture { _ in XCTFail("offline source must not upload"); return (500, Data()) }
+        defer { fixture.close() }
+        let client = fixture.client(tokenProvider: {
+            authStarted.fulfill()
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            return "user.jwt.token"
+        }, timeout: 1, diagnostics: diagnostics)
+        let done = expectation(description: "observed offline path returns immediately")
+        done.assertForOverFulfill = true
+        client.recognize(strokes: Self.strokes) { result in XCTAssertNil(result); done.fulfill() }
+        wait(for: [authStarted], timeout: 1)
+        client.updateObservedNetworkAvailability(false)
+        wait(for: [done], timeout: 0.3)
+        let report = diagnostics.finishCaptureReport(capture)
+        XCTAssertTrue(report.isComplete)
+        XCTAssertTrue(report.events.contains { $0.phase == .fallback && $0.reason == .offline })
+        XCTAssertFalse(report.events.contains { $0.phase == .requestStarted || $0.reason == .requestTimeout })
+        XCTAssertEqual(fixture.requestCount, 0)
+    }
+
+    func testTechnicalCaptureIsOptInBoundedAndMarksDroppedEvents() throws {
+        let diagnostics = OnlineChordInkTechnicalDiagnostics()
+        var constructed = 0
+        func event() -> OnlineChordInkTechnicalEvent {
+            constructed += 1
+            return OnlineChordInkTechnicalEvent(attemptID: UUID(), phase: .admitted, elapsedMilliseconds: 0)
+        }
+        diagnostics.record(event())
+        XCTAssertEqual(constructed, 0, "Disabled capture must not construct diagnostic payloads")
+        let capture = diagnostics.beginCapture(limit: 2)
+        for _ in 0..<5 { diagnostics.record(event()) }
+        XCTAssertEqual(constructed, 2)
+        let invalid = diagnostics.finishCaptureReport(UUID())
+        XCTAssertFalse(invalid.isComplete)
+        let report = diagnostics.finishCaptureReport(capture)
+        XCTAssertEqual(report.events.count, 2)
+        XCTAssertEqual(report.droppedEventCount, 3)
+        XCTAssertFalse(report.isComplete)
+        diagnostics.record(event())
+        XCTAssertEqual(constructed, 2)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(report.events[0])) as? [String: Any])
+        XCTAssertTrue(Set(fields.keys).isSubset(of: ["attemptID", "phase", "elapsedMilliseconds", "durationMilliseconds",
+            "httpStatus", "serverAttemptID", "reason", "activeSources", "waitingSources", "pendingSources", "currentConsumers"]))
+    }
+
+    func testTechnicalCaptureRecordsServerCorrelationAndFallbackWithoutContent() {
+        let serverID = UUID()
+        let diagnostics = OnlineChordInkTechnicalDiagnostics()
+        let fixture = Fixture(responseHeaders: ["x-ichart-recognition-attempt": serverID.uuidString]) { request in
+            var body = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.reply(Self.body(request))) as? [String: Any])
+            body["status"] = "uncertain"; body["chord"] = NSNull()
+            return (200, try JSONSerialization.data(withJSONObject: body))
+        }
+        defer { fixture.close() }
+        let capture = diagnostics.beginCapture()
+        let client = fixture.client(diagnostics: diagnostics)
+        let done = expectation(description: "explicit abstention falls back")
+        client.recognize(strokes: Self.strokes) { result in XCTAssertNil(result); done.fulfill() }
+        wait(for: [done], timeout: 2)
+        let report = diagnostics.finishCaptureReport(capture)
+        XCTAssertTrue(report.isComplete)
+        XCTAssertTrue(report.events.contains { $0.phase == .responseReceived && $0.serverAttemptID == serverID })
+        XCTAssertTrue(report.events.contains { $0.phase == .fallback && $0.reason == .providerAbstained })
+        XCTAssertFalse(report.events.contains { $0.reason == .success })
+    }
+
     func testRateLimitMalformedAndMismatchedResponsesQuietlyFallBack() {
         for kind in ["rate", "malformed", "wrong-id", "uncertain", "oversized"] {
             let fixture = Fixture { request in
@@ -388,29 +540,35 @@ private final class Fixture {
     private let lock = NSLock()
     private var requests = 0
     var requestCount: Int { lock.lock(); defer { lock.unlock() }; return requests }
-    init(handler: @escaping (URLRequest) throws -> (Int, Data)) {
+    init(responseHeaders: [String: String] = [:], handler: @escaping (URLRequest) throws -> (Int, Data)) {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [OnlineChordURLProtocol.self]
         session = URLSession(configuration: config)
-        OnlineChordURLProtocol.install(host: host) { [weak self] request in
+        OnlineChordURLProtocol.install(host: host, headers: responseHeaders) { [weak self] request in
             self?.lock.lock(); self?.requests += 1; self?.lock.unlock()
             return try handler(request)
         }
     }
     func client(tokenProvider: @escaping () async throws -> String? = { "user.jwt.token" },
-                online: Bool = true, enabled: @escaping () -> Bool = { true }, timeout: TimeInterval = 1) -> OnlineChordInkRecognizer {
+                online: Bool = true, enabled: @escaping () -> Bool = { true }, timeout: TimeInterval = 1,
+                admissionDelay: TimeInterval = 0,
+                diagnostics: OnlineChordInkTechnicalDiagnostics = .shared) -> OnlineChordInkRecognizer {
         OnlineChordInkRecognizer(backendURL: URL(string: "https://\(host)")!, publishableKey: "public-project-key",
                                  tokenProvider: tokenProvider, session: session, isNetworkAvailable: { online },
-                                 isEnabled: enabled, timeout: timeout)
+                                 isEnabled: enabled, timeout: timeout, admissionDelay: admissionDelay, diagnostics: diagnostics)
     }
     func close() { session.invalidateAndCancel(); OnlineChordURLProtocol.remove(host: host) }
 }
 
 private final class OnlineChordURLProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
-    private static var handlers: [String: (URLRequest) throws -> (Int, Data)] = [:]
-    static func install(host: String, handler: @escaping (URLRequest) throws -> (Int, Data)) {
-        lock.lock(); handlers[host] = handler; lock.unlock()
+    private struct Stub {
+        let headers: [String: String]
+        let respond: (URLRequest) throws -> (Int, Data)
+    }
+    private static var handlers: [String: Stub] = [:]
+    static func install(host: String, headers: [String: String] = [:], handler: @escaping (URLRequest) throws -> (Int, Data)) {
+        lock.lock(); handlers[host] = Stub(headers: headers, respond: handler); lock.unlock()
     }
     static func remove(host: String) { lock.lock(); handlers.removeValue(forKey: host); lock.unlock() }
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -419,9 +577,9 @@ private final class OnlineChordURLProtocol: URLProtocol, @unchecked Sendable {
         Self.lock.lock(); let handler = Self.handlers[request.url!.host!]; Self.lock.unlock()
         do {
             guard let handler else { throw URLError(.unsupportedURL) }
-            let (status, body) = try handler(request)
+            let (status, body) = try handler.respond(request)
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
-                                           headerFields: ["Content-Type": "application/json"])!
+                headerFields: handler.headers.merging(["Content-Type": "application/json"], uniquingKeysWith: { first, _ in first }))!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: body)
             client?.urlProtocolDidFinishLoading(self)
