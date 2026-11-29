@@ -6240,7 +6240,8 @@ struct EditorView: View {
             sourceInkData: confirmation.drawingData,
             sourceCandidateSignature: ChordInkUserCorrectionMemoryPolicy.candidateSignature(
                 from: confirmation.candidateTexts
-            )
+            ),
+            sourceRecognitionPipelineVersion: confirmation.result.fallbackPipelineVersion(for: candidateText)
         ) else {
             presentChordRenderError("That measure is no longer available. Keep the ink and try again.")
             IChartTelemetry.record(
@@ -6338,7 +6339,8 @@ struct EditorView: View {
                 sourceInkData: confirmation.drawingData,
                 sourceCandidateSignature: ChordInkUserCorrectionMemoryPolicy.candidateSignature(
                     from: confirmation.candidateTexts
-                )
+                ),
+                sourceRecognitionPipelineVersion: confirmation.result.fallbackPipelineVersion(for: candidateText)
             ) else {
                 presentChordRenderError("One of those measures is no longer available. Keep the ink and try again.")
                 IChartTelemetry.record(

@@ -411,6 +411,11 @@ enum EditorCanvasMode: Hashable {
 
     private static let cueMoveGuidance = "Press and hold the cue, then drag it in any direction. The blue line stays at the center of its measure until you cross a barline and disappears in the row margin. Lift to place the cue. Staff spacing stays fixed."
 
+    private static let onlineChordRecognitionGuide = EditorToolGuidanceSection(
+        title: "Online and on-device recognition",
+        text: "Online chord recognition is on by default in Settings. When signed in and online, only the current chord’s handwriting crop is sent to OpenAI. Offline or if the service is unavailable, recognition continues on-device in Automatic and Manual. Turn the setting off to use only on-device recognition. Your original ink stays saved. Barlines and ending brackets are recognized on-device."
+    )
+
     private static let layoutPlacementGuide = EditorToolGuidanceSection(
         title: "Layout actions",
         text: "Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows. Tap the left-pointing chevron beside Quick Actions to give the chart more room. Tap the right-pointing chevron to show the controls again. Tap a measure in Select or Measures to see which actions are available."
@@ -437,6 +442,7 @@ enum EditorCanvasMode: Hashable {
             text: "Write chords and chord-repeat symbols (%) in the blue lanes. Keep suffixes close to their roots. Leave a clear gap before the next chord.",
             example: "C∆7    D−7    G7    %"
         )]
+        details.append(Self.onlineChordRecognitionGuide)
         if !manualRenderWithPreview {
             details.append(.init(
                 title: "Automatic rendering",
@@ -480,7 +486,7 @@ enum EditorCanvasMode: Hashable {
         return .init(
             title: "Turn handwriting into chart notation",
             steps: [
-                "Write with Apple Pencil in a highlighted lane. Keep each chord together and leave space between chords.",
+                "Write with Apple Pencil in a highlighted lane; leave space between chords. Online with on-device fallback.",
                 manualRenderWithPreview
                     ? "Check the previews. Tap Render Chords for ready ink, or Review & Render when entries need attention."
                     : "Complete chords render between strokes as you move on. Pause to finish the last chord. Follow review prompts when offered."
@@ -495,7 +501,7 @@ enum EditorCanvasMode: Hashable {
         .init(
             title: "Write your chart",
             steps: [
-                "Write chords and single or double barlines in a blue lane. Barlines can be shorter than the lane.",
+                "Write chords and single or double barlines in a blue lane. Online with on-device fallback.",
                 manualRenderWithPreview
                     ? "Check the previews, then tap Render Chords or Review & Render. Tap Done to finish the row."
                     : "Complete chords render as you continue writing. Pause to finish the last mark, then tap Done to finish the row."
@@ -503,8 +509,9 @@ enum EditorCanvasMode: Hashable {
             context: manualRenderWithPreview ? "Rendering: Manual" : "Rendering: Automatic",
             detailsTitle: "Write & Render guide",
             details: [
+                Self.onlineChordRecognitionGuide,
                 .init(title: "Start anywhere",
-                    text: "New charts have empty writing rows. A starting barline sets the left edge. Draw the next barline to close that measure. Two double barlines enclose one measure. Space enclosed between drawn boundaries is a measure you can select. Draw nearly vertical strokes upward or downward; they need not touch the lane edges. Leave a gap between chords and barlines."),
+                    text: "New charts have empty writing rows. A starting barline sets the left edge. Draw the next barline to close that measure. Two double barlines enclose one measure. Space enclosed between drawn boundaries is a measure you can select. Barlines can be shorter than the lane. Draw nearly vertical strokes upward or downward; they need not touch the lane edges. Leave a gap between chords and barlines."),
                 .init(title: "Finish the row",
                     text: "Tap Done to size the measures across the system. A single measure written away from the left edge keeps its position. In Select, tap a measure and drag its grab handle to move it, or drag an edge handle to resize."),
                 .init(title: "Keep writing",

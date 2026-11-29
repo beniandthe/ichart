@@ -1,0 +1,240 @@
+#if canImport(UIKit)
+import Foundation
+import UIKit
+import XCTest
+@testable import iChart
+
+final class OnlineChordInkRecognizerTests: XCTestCase {
+    func testValidOnlineReadUsesOnlyPreparedCropAndServerAuthentication() throws {
+        let fixture = Fixture { request in
+            XCTAssertEqual(request.url?.path, "/functions/v1/chord-ink-recognition")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer user.jwt.token")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "apikey"), "public-project-key")
+            let body = try Self.body(request)
+            XCTAssertEqual(Set(body.keys), ["requestID", "imagePNGBase64"])
+            let image = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(body["imagePNGBase64"] as? String)))
+            XCTAssertNotNil(UIImage(data: image))
+            return (200, try Self.reply(body, chord: "Bb∆7"))
+        }
+        defer { fixture.close() }
+        let done = expectation(description: "online answer")
+        let client = fixture.client()
+        client.recognize(strokes: Self.strokes) { result in
+            XCTAssertEqual(result?.match?.symbol, ChordRecognitionCompendium.match("Bb∆7")?.symbol)
+            XCTAssertNotNil(result?.onlineEvidence)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 2)
+        XCTAssertEqual(fixture.requestCount, 1)
+    }
+
+    func testOfflineAndDisabledNeverAskForAnAccountOrSendInk() {
+        for enabled in [false, true] {
+            let fixture = Fixture { _ in XCTFail("must not upload"); return (500, Data()) }
+            defer { fixture.close() }
+            let done = expectation(description: "local fallback")
+            let client = fixture.client(tokenProvider: { XCTFail("must not request auth"); return nil },
+                                        online: false, enabled: { enabled })
+            client.recognize(strokes: Self.strokes) { result in XCTAssertNil(result); done.fulfill() }
+            wait(for: [done], timeout: 1)
+            XCTAssertEqual(fixture.requestCount, 0)
+        }
+    }
+
+    func testSignedOutAndAnonKeyTokensFallBackWithoutHTTPRequest() {
+        for token in [nil, "sb_publishable_not_user_auth"] as [String?] {
+            let fixture = Fixture { _ in XCTFail("must not upload"); return (500, Data()) }
+            defer { fixture.close() }
+            let client = fixture.client(tokenProvider: { token })
+            let done = expectation(description: "signed out")
+            client.recognize(strokes: Self.strokes) { result in XCTAssertNil(result); done.fulfill() }
+            wait(for: [done], timeout: 1)
+            XCTAssertEqual(fixture.requestCount, 0)
+        }
+    }
+
+    func testConcurrentIdenticalTargetsShareOneRequestAndEachFinishExactlyOnce() {
+        let fixture = Fixture { request in
+            Thread.sleep(forTimeInterval: 0.04)
+            return (200, try Self.reply(Self.body(request), chord: "E∆7"))
+        }
+        defer { fixture.close() }
+        let client = fixture.client()
+        let done = expectation(description: "three coalesced callers")
+        done.expectedFulfillmentCount = 3
+        done.assertForOverFulfill = true
+        for _ in 0..<3 {
+            client.recognize(strokes: Self.strokes) { result in XCTAssertNotNil(result); done.fulfill() }
+        }
+        wait(for: [done], timeout: 2)
+        XCTAssertEqual(fixture.requestCount, 1)
+    }
+
+    func testDeadlineIncludesSlowAuthenticationAndNeverUploadsAfterward() {
+        let fixture = Fixture { _ in XCTFail("auth timed out before upload"); return (500, Data()) }
+        defer { fixture.close() }
+        let client = fixture.client(tokenProvider: {
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            return "user.jwt.token"
+        }, timeout: 0.06)
+        let done = expectation(description: "bounded auth deadline")
+        done.assertForOverFulfill = true
+        client.recognize(strokes: Self.strokes) { result in XCTAssertNil(result); done.fulfill() }
+        wait(for: [done], timeout: 0.8)
+        XCTAssertEqual(fixture.requestCount, 0)
+    }
+
+    func testSuccessfulSourceCacheIsScopedToCurrentUserToken() {
+        let token = LockedValue("user.jwt.token")
+        let fixture = Fixture { request in (200, try Self.reply(Self.body(request))) }
+        defer { fixture.close() }
+        let client = fixture.client(tokenProvider: { token.get() })
+        for index in 0..<3 {
+            if index == 2 { token.set("other.jwt.token") }
+            let done = expectation(description: "cached read \(index)")
+            client.recognize(strokes: Self.strokes) { result in XCTAssertNotNil(result); done.fulfill() }
+            wait(for: [done], timeout: 2)
+            XCTAssertEqual(fixture.requestCount, index == 2 ? 2 : 1)
+        }
+    }
+
+    func testCapacityFallsBackRatherThanQueueingUnboundedNetworkWork() {
+        let authCalls = LockedValue(0)
+        let fixture = Fixture { _ in XCTFail("held auth must not upload"); return (500, Data()) }
+        defer { fixture.close() }
+        let client = fixture.client(tokenProvider: {
+            authCalls.update { $0 += 1 }
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            return "user.jwt.token"
+        }, timeout: 0.1)
+        let done = expectation(description: "five callers all handed back locally")
+        done.expectedFulfillmentCount = 5
+        done.assertForOverFulfill = true
+        for index in 0..<5 {
+            let source = [InkStroke(points: [.init(x: Double(index), y: 0, timeOffset: nil)])]
+            client.recognize(strokes: source) { result in XCTAssertNil(result); done.fulfill() }
+        }
+        wait(for: [done], timeout: 1)
+        XCTAssertEqual(authCalls.get(), 4)
+        XCTAssertEqual(fixture.requestCount, 0)
+    }
+
+    func testRateLimitMalformedAndMismatchedResponsesQuietlyFallBack() {
+        for kind in ["rate", "malformed", "wrong-id", "uncertain", "oversized"] {
+            let fixture = Fixture { request in
+                switch kind {
+                case "rate": return (429, Data())
+                case "malformed": return (200, Data("not JSON".utf8))
+                case "wrong-id": return (200, try Self.reply(["requestID": UUID().uuidString]))
+                case "uncertain":
+                    var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.reply(Self.body(request))) as? [String: Any])
+                    object["status"] = "uncertain"
+                    return (200, try JSONSerialization.data(withJSONObject: object))
+                default: return (200, Data(repeating: 32, count: 16 * 1_024 + 1))
+                }
+            }
+            defer { fixture.close() }
+            let client = fixture.client()
+            let done = expectation(description: kind)
+            client.recognize(strokes: Self.strokes) { result in XCTAssertNil(result, kind); done.fulfill() }
+            wait(for: [done], timeout: 2)
+        }
+    }
+
+    func testRasterizerBoundsAndPreservesSmallDotAlongsideTallRoot() throws {
+        let source = Self.strokes + [InkStroke(points: [.init(x: 37, y: 4, timeOffset: nil)])]
+        let data = try XCTUnwrap(OnlineChordInkRasterizer.pngData(strokes: source))
+        XCTAssertLessThanOrEqual(data.count, OnlineChordInkRasterizer.maximumImageBytes)
+        let image = try XCTUnwrap(UIImage(data: data))
+        XCTAssertGreaterThanOrEqual(image.size.width, 96)
+        XCTAssertGreaterThanOrEqual(image.size.height, 96)
+        XCTAssertLessThanOrEqual(max(image.size.width, image.size.height), 768)
+        XCTAssertEqual(Array(data.prefix(8)), [137, 80, 78, 71, 13, 10, 26, 10])
+        XCTAssertNil(OnlineChordInkRasterizer.pngData(strokes: []))
+        XCTAssertNil(OnlineChordInkRasterizer.pngData(strokes: [.init(points: [.init(x: .infinity, y: 0, timeOffset: nil)])]))
+    }
+
+    private static let strokes = [InkStroke(points: [
+        .init(x: 10, y: 0, timeOffset: 0), .init(x: 0, y: 10, timeOffset: 0.1),
+        .init(x: 0, y: 25, timeOffset: 0.2), .init(x: 12, y: 30, timeOffset: 0.3)
+    ])]
+
+    private static func body(_ request: URLRequest) throws -> [String: Any] {
+        var data = request.httpBody ?? Data()
+        if data.isEmpty, let stream = request.httpBodyStream {
+            stream.open(); defer { stream.close() }
+            var bytes = [UInt8](repeating: 0, count: 4_096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&bytes, maxLength: bytes.count)
+                if count <= 0 { break }
+                data.append(contentsOf: bytes.prefix(count))
+            }
+        }
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    private static func reply(_ request: [String: Any], chord: String = "C") throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "requestID": try XCTUnwrap(request["requestID"] as? String), "status": "recognized", "chord": chord,
+            "alternatives": [], "provider": "openai", "model": "gpt-6-luna"
+        ])
+    }
+}
+
+private final class LockedValue<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+    init(_ value: Value) { self.value = value }
+    func get() -> Value { lock.lock(); defer { lock.unlock() }; return value }
+    func set(_ newValue: Value) { lock.lock(); value = newValue; lock.unlock() }
+    func update(_ transform: (inout Value) -> Void) { lock.lock(); transform(&value); lock.unlock() }
+}
+
+private final class Fixture {
+    let host = "online-chord-\(UUID().uuidString.lowercased()).test"
+    let session: URLSession
+    private let lock = NSLock()
+    private var requests = 0
+    var requestCount: Int { lock.lock(); defer { lock.unlock() }; return requests }
+    init(handler: @escaping (URLRequest) throws -> (Int, Data)) {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [OnlineChordURLProtocol.self]
+        session = URLSession(configuration: config)
+        OnlineChordURLProtocol.install(host: host) { [weak self] request in
+            self?.lock.lock(); self?.requests += 1; self?.lock.unlock()
+            return try handler(request)
+        }
+    }
+    func client(tokenProvider: @escaping () async throws -> String? = { "user.jwt.token" },
+                online: Bool = true, enabled: @escaping () -> Bool = { true }, timeout: TimeInterval = 1) -> OnlineChordInkRecognizer {
+        OnlineChordInkRecognizer(backendURL: URL(string: "https://\(host)")!, publishableKey: "public-project-key",
+                                 tokenProvider: tokenProvider, session: session, isNetworkAvailable: { online },
+                                 isEnabled: enabled, timeout: timeout)
+    }
+    func close() { session.invalidateAndCancel(); OnlineChordURLProtocol.remove(host: host) }
+}
+
+private final class OnlineChordURLProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    private static var handlers: [String: (URLRequest) throws -> (Int, Data)] = [:]
+    static func install(host: String, handler: @escaping (URLRequest) throws -> (Int, Data)) {
+        lock.lock(); handlers[host] = handler; lock.unlock()
+    }
+    static func remove(host: String) { lock.lock(); handlers.removeValue(forKey: host); lock.unlock() }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.lock.lock(); let handler = Self.handlers[request.url!.host!]; Self.lock.unlock()
+        do {
+            guard let handler else { throw URLError(.unsupportedURL) }
+            let (status, body) = try handler(request)
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch { client?.urlProtocol(self, didFailWithError: error) }
+    }
+    override func stopLoading() {}
+}
+#endif

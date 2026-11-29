@@ -413,6 +413,7 @@ struct IChartHelpArticleSection: Identifiable {
             body: "Use Write & Render to turn handwritten chords, chord-repeat symbols (%), barlines, and ending brackets into chart notation.",
             bullets: [
                 "Use Apple Pencil to write in a highlighted blue lane. Keep suffixes close to their roots and leave space between chords.",
+                "Online chord recognition is on by default in Settings. When signed in and online, only the current chord’s handwriting crop is sent to OpenAI. Offline or if the service is unavailable, recognition continues on-device in Automatic and Manual. Turn the setting off to use only on-device recognition. Your original ink stays saved.",
                 "Write chord-repeat symbols (%) in the lane alongside chords. Keep separate symbols apart and follow review prompts when offered.",
                 "Add measure repeats and repeat ranges with Repeats by selecting measures.",
                 "On a Rhythm Section Sheet, the first chord in each measure renders on beat 1 wherever you write it in that measure.",
@@ -960,6 +961,8 @@ private struct IChartLibraryContent: View {
     @AppStorage("iChartPendingSimpleChartTour", store: IChartStorageNamespace.defaults) private var pendingSimpleChartTour = false
     @AppStorage(ChordInkWorkflowSettings.manualRenderWithPreviewKey, store: IChartStorageNamespace.defaults)
     private var manualRenderWithPreview = ChordInkWorkflowSettings.defaultManualRenderWithPreview
+    @AppStorage(ChordInkWorkflowSettings.onlineRecognitionKey, store: IChartStorageNamespace.defaults)
+    private var onlineRecognitionEnabled = ChordInkWorkflowSettings.defaultOnlineRecognition
     #if DEBUG && targetEnvironment(simulator)
     @AppStorage(IChartRuntimeDiagnostics.rhythmRecognitionDiagnosticsKey, store: IChartStorageNamespace.defaults)
     private var rhythmDiagnosticsEnabled = false
@@ -1795,6 +1798,17 @@ private struct IChartLibraryContent: View {
                         Text(manualRenderWithPreview
                             ? ChordInkWorkflowSettings.manualRenderingDescription
                             : ChordInkWorkflowSettings.automaticRenderingDescription)
+                            .font(.caption)
+                            .foregroundStyle(homeTheme.panelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Toggle(ChordInkWorkflowSettings.onlineRecognitionTitle, isOn: $onlineRecognitionEnabled)
+                            .tint(IChartHomeBrand.blue)
+                            .foregroundStyle(homeTheme.panelTitle)
+                            .accessibilityIdentifier("online-chord-recognition-toggle")
+                            .accessibilityHint("When signed in and online, use OpenAI for chord handwriting. Offline or if unavailable, continue on-device. Turn off for on-device recognition only.")
+
+                        Text(ChordInkWorkflowSettings.onlineRecognitionDescription)
                             .font(.caption)
                             .foregroundStyle(homeTheme.panelSecondary)
                             .fixedSize(horizontal: false, vertical: true)

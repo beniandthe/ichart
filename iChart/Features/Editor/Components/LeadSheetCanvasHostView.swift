@@ -2128,6 +2128,16 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     private let renderedEditHitOverlayView = RenderedEditHitOverlayView()
     private let parentScrollGestureGate = LeadSheetParentScrollGestureGate()
     private let chordInkRecognizer: any ChordInkRecognizing
+    /// Shared by both chart styles; tests supply a fake instead of sending ink.
+    var chordInkOnlineRecognizer: (any OnlineChordInkRecognizing)? = IChartOnlineChordRecognition.recognizer {
+        didSet {
+            // Mode setup can initialize the lazy session before a dependency is
+            // supplied. Changing readers must not retain that old provider or
+            // let its in-flight answer publish into the replacement session.
+            chordInkRecognitionSession.cancelPendingWork()
+            chordInkRecognitionSession = makeChordInkRecognitionSession()
+        }
+    }
     private let chordInkAutomaticFallbackRecognizers: [any ChordInkAutomaticFallbackRecognizing]
     private var chordInkRecognitionOptions: ChordInkRecognitionOptions {
         var options = ChordInkRecognitionOptions.live
@@ -2161,13 +2171,17 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         label: "com.ichart.chord-ink-preparation",
         qos: .userInitiated
     )
-    private lazy var chordInkRecognitionSession = ChordInkRecognitionSession(
-        queue: chordInkRecognitionQueue,
-        recognizer: chordInkRecognizer,
-        personalProfile: HandwritingPersonalizationProductPolicy.isAvailable ? .shared : nil,
-        allowsPersonalInk: HandwritingPersonalizationProductPolicy.isAvailable,
-        automaticFallbackRecognizers: chordInkAutomaticFallbackRecognizers
-    )
+    private lazy var chordInkRecognitionSession = makeChordInkRecognitionSession()
+    private func makeChordInkRecognitionSession() -> ChordInkRecognitionSession {
+        ChordInkRecognitionSession(
+            queue: chordInkRecognitionQueue,
+            recognizer: chordInkRecognizer,
+            onlineRecognizer: chordInkOnlineRecognizer,
+            personalProfile: HandwritingPersonalizationProductPolicy.isAvailable ? .shared : nil,
+            allowsPersonalInk: HandwritingPersonalizationProductPolicy.isAvailable,
+            automaticFallbackRecognizers: chordInkAutomaticFallbackRecognizers
+        )
+    }
     private lazy var inkSerializationSession = LeadSheetInkSerializationSession(
         queue: inkSerializationQueue
     )

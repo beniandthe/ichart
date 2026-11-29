@@ -3,6 +3,35 @@ import XCTest
 @testable import iChart
 
 final class EditorToolGuidanceTests: XCTestCase {
+    func testOnlineRecognitionGuidancePreservesWritingActionsAcrossStylesAndModes() throws {
+        XCTAssertTrue(ChordInkWorkflowSettings.defaultOnlineRecognition)
+        XCTAssertNotEqual(ChordInkWorkflowSettings.onlineRecognitionKey,
+                          ChordInkWorkflowSettings.manualRenderWithPreviewKey)
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for manual in [false, true] {
+                for paper in [false, true] {
+                    let guidance = EditorCanvasMode.chordEntry.toolGuidance(
+                        layoutStyle: style, manualRenderWithPreview: manual,
+                        usesPaperMeasureLayout: paper)
+                    XCTAssertEqual(guidance.steps.count, 2)
+                    XCTAssertTrue(guidance.steps[0].contains("Online with on-device fallback"))
+                    XCTAssertEqual(guidance.context, manual ? "Rendering: Manual" : "Rendering: Automatic")
+                    let online = try XCTUnwrap(guidance.details.first {
+                        $0.title == "Online and on-device recognition"
+                    })
+                    XCTAssertTrue(online.text.contains("When signed in and online"))
+                    XCTAssertTrue(online.text.contains("only the current chord’s handwriting crop is sent to OpenAI"))
+                    XCTAssertTrue(online.text.contains("Offline or if the service is unavailable"))
+                    XCTAssertTrue(online.text.contains("Automatic and Manual"))
+                    XCTAssertTrue(online.text.contains("Turn the setting off"))
+                    XCTAssertTrue(online.text.contains("Your original ink stays saved"))
+                    XCTAssertTrue(online.text.contains("Barlines and ending brackets are recognized on-device"))
+                    XCTAssertTrue(guidance.steps[1].contains(manual ? "Render Chords" : "Pause"))
+                }
+            }
+        }
+    }
+
     func testPaperWritingGuideExplainsSelectableEnclosedSpacesInBothStyles() {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             for manual in [false, true] {

@@ -240,9 +240,17 @@ struct ChordInkRecognitionResult: Hashable {
     /// source for review even if another provider can supply a legal chord.
     var requiresTriangleQualityReview: Bool = false
     var fallbackEvidence: [ChordInkRecognitionFallbackEvidence] = []
+    /// A parsed, request-bound online answer. This is provider provenance,
+    /// not a probability or synthetic evidence from the local glyph reader.
+    var onlineEvidence: OnlineChordInkEvidence? = nil
     var metrics: ChordInkRecognitionMetrics = ChordInkRecognitionMetrics()
 
     func fallbackPipelineVersion(for candidateText: String) -> String? {
+        if let onlineEvidence,
+           let chosen = ChordRecognitionCompendium.match(candidateText)?.displayText,
+           rawCandidates.contains(where: { ChordRecognitionCompendium.match($0)?.displayText == chosen }) {
+            return "\(ChordInkRecognitionPipelineIdentity.version)+online:\(onlineEvidence.provider)@\(onlineEvidence.model)"
+        }
         guard let chosen = ChordRecognitionCompendium.match(candidateText)?.displayText,
               let provider = fallbackEvidence.last(where: { evidence in
                   evidence.candidateTexts.contains { ChordRecognitionCompendium.match($0)?.displayText == chosen }
@@ -397,6 +405,22 @@ enum ChordInkRecognitionPolicy {
                 action: .confirm,
                 acceptedText: nil,
                 reason: "No reliable read yet. Type the chord you meant, then use it on the chart.",
+                isCloseRace: false,
+                competingCandidateText: nil,
+                confidenceGap: nil
+            )
+        }
+
+        // The server response has already passed the supported chord grammar
+        // and exact request check. Honor its explicit recognized status without
+        // inventing local glyph scores or calibrated model confidence. Edited
+        // source and unclear-triangle review above remain authoritative.
+        if let online = result.onlineEvidence,
+           online.provider == "openai", online.model == "gpt-6-luna" {
+            return ChordInkRecognitionDecision(
+                action: .trusted,
+                acceptedText: match.displayText,
+                reason: "Online chord read.",
                 isCloseRace: false,
                 competingCandidateText: nil,
                 confidenceGap: nil

@@ -2,6 +2,57 @@ import XCTest
 @testable import iChart
 
 final class ChordInkRenderResolutionPolicyTests: XCTestCase {
+    func testOnlineReviewShowsActualAlternativeOffersWithoutNativeScores() throws {
+        let primary = try XCTUnwrap(ChordRecognitionCompendium.match("Bbmaj7"))
+        let result = ChordInkRecognitionResult(
+            rawCandidates: ["Bbmaj7", "Bbm7", "Bb7"], glyphCandidates: [],
+            match: primary, confidence: 0,
+            onlineEvidence: .init(provider: "openai", model: "gpt-6-luna"))
+        let resolution = ChordInkRenderResolutionPolicy.resolution(for: result,
+            drawingData: Data([1, 2, 3]), correctionMemory: ChordInkUserCorrectionMemory())
+        XCTAssertEqual(resolution.candidateTexts,
+            [primary.displayText, "Bb-7", "Bb7"])
+        XCTAssertEqual(resolution.bestCandidateText, primary.displayText)
+        XCTAssertEqual(resolution.decision.action, .trusted)
+        XCTAssertEqual(result.confidence, 0)
+        XCTAssertTrue(result.candidateScores.isEmpty)
+        XCTAssertTrue(result.glyphCandidates.isEmpty)
+        XCTAssertNil(result.trustEvidence)
+    }
+
+    func testOnlineReviewKeepsPrimaryFirstNormalizesDuplicateOffersAndBoundsValidAlternatives() throws {
+        let primary = try XCTUnwrap(ChordRecognitionCompendium.match("Cmaj7"))
+        let result = ChordInkRecognitionResult(
+            rawCandidates: ["C∆7", "Cmaj7", "not a chord", "G7", "Db9", "F"],
+            glyphCandidates: [], match: primary, confidence: 0,
+            onlineEvidence: .init(provider: "openai", model: "gpt-6-luna"))
+        XCTAssertEqual(ChordInkRenderResolutionPolicy.candidateTexts(for: result),
+            [primary.displayText, "G7", "Db9"])
+    }
+
+    func testUnknownOnlineProviderCannotInjectUnscoredAlternativeOffersIntoNativeReview() {
+        let result = ChordInkRecognitionResult(
+            rawCandidates: ["C", "G7"], glyphCandidates: [],
+            match: ChordRecognitionCompendium.match("C"), confidence: 0,
+            onlineEvidence: .init(provider: "unknown", model: "unknown"))
+        XCTAssertEqual(ChordInkRenderResolutionPolicy.candidateTexts(for: result), ["C"])
+        XCTAssertEqual(ChordInkRecognitionPolicy.decision(for: result).action, .confirm)
+    }
+
+    func testOnlineOffersDoNotBypassUnclearTriangleOrEditedSourceRequirements() {
+        var result = ChordInkRecognitionResult(
+            rawCandidates: ["Cmaj7", "C7"], glyphCandidates: [],
+            match: ChordRecognitionCompendium.match("Cmaj7"), confidence: 0,
+            onlineEvidence: .init(provider: "openai", model: "gpt-6-luna"))
+        result.requiresTriangleQualityReview = true
+        XCTAssertTrue(ChordInkRenderResolutionPolicy.candidateTexts(for: result).isEmpty)
+        XCTAssertEqual(ChordInkRecognitionPolicy.decision(for: result).action, .confirm)
+        result.requiresTriangleQualityReview = false
+        result.requiresEditReview = true
+        XCTAssertEqual(ChordInkRenderResolutionPolicy.candidateTexts(for: result).count, 2)
+        XCTAssertEqual(ChordInkRecognitionPolicy.decision(for: result).action, .confirm)
+    }
+
     func testExplicitRootRecoveryReservesVisibleSlotWithoutChangingRecognitionDecision() {
         var result = recognitionResult(
             matchText: "Gb△7",

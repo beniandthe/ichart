@@ -17,6 +17,9 @@ struct IChartApp: App {
         let initializationStartedAt = ProcessInfo.processInfo.systemUptime
         let appInitSpan = IChartPerformanceTrace.start("app.init")
         let supabaseClients = IChartSupabaseClientFactory.liveClients()
+        #if canImport(UIKit)
+        IChartOnlineChordRecognition.configure(clients: supabaseClients)
+        #endif
         let libraryStore = ChartLibraryStore.live()
         if IChartProductAccessPolicy.usesCoordinatedActivation {
             // Archived billing has no current account owner yet. Start with a

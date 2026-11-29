@@ -781,6 +781,21 @@ final class ChordInkRecognitionSession {
         var liveProfileRevision: UUID?
     }
 
+    /// The transport can complete on any queue or fail to call back. A target
+    /// may resolve only once, including the defensive deadline's local route.
+    private final class OnlineReadGate {
+        private let lock = NSLock()
+        private var resolved = false
+
+        func claim() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !resolved else { return false }
+            resolved = true
+            return true
+        }
+    }
+
     private struct IncrementalRead {
         var result: ChordInkRecognitionResult
         var timing: ChordInkRecognitionTiming
@@ -828,6 +843,8 @@ final class ChordInkRecognitionSession {
 
     private let queue: DispatchQueue
     private let recognizer: ChordInkRecognizing
+    private let onlineRecognizer: (any OnlineChordInkRecognizing)?
+    private let onlineRecognitionTimeout: TimeInterval
     private let automaticFallbackRecognizers: [any ChordInkAutomaticFallbackRecognizing]
     private let automaticFallbackQueue: DispatchQueue
     private let automaticFallbackVersion: String
@@ -852,6 +869,8 @@ final class ChordInkRecognitionSession {
     init(
         queue: DispatchQueue,
         recognizer: ChordInkRecognizing,
+        onlineRecognizer: (any OnlineChordInkRecognizing)? = nil,
+        onlineRecognitionTimeout: TimeInterval = 4,
         personalProfile: PersonalInkProfileStore? = nil,
         allowsPersonalInk: Bool = HandwritingPersonalizationProductPolicy.isAvailable,
         automaticFallbackRecognizers: [any ChordInkAutomaticFallbackRecognizing] = [],
@@ -859,6 +878,9 @@ final class ChordInkRecognitionSession {
     ) {
         self.queue = queue
         self.recognizer = recognizer
+        self.onlineRecognizer = onlineRecognizer
+        self.onlineRecognitionTimeout = onlineRecognitionTimeout.isFinite
+            ? max(0.01, min(8, onlineRecognitionTimeout)) : 4
         self.personalProfile = personalProfile
         self.allowsPersonalInk = allowsPersonalInk
         self.automaticFallbackRecognizers = automaticFallbackRecognizers
@@ -873,6 +895,18 @@ final class ChordInkRecognitionSession {
         completion: @escaping (ChordInkRecognitionProposalPayload) -> Void
     ) {
         let operationID = beginOperation()
+        if onlineRecognizer != nil {
+            resolveOnlineRecognition(request: request,
+                isCurrent: { [weak self] in self?.isActive(operationID) == true }) { [weak self] read, _ in
+                guard let self, self.isActive(operationID) else { return }
+                let payload = self.onlineProposal(for: request, read: read)
+                DispatchQueue.main.async { [weak self] in
+                    guard self?.finishOperation(operationID) == true else { return }
+                    completion(payload)
+                }
+            }
+            return
+        }
         let recognizer = recognizer
         queue.async { [weak self] in
             guard let self,
@@ -928,6 +962,25 @@ final class ChordInkRecognitionSession {
         }
 
         let operationID = beginOperation()
+        if onlineRecognizer != nil {
+            var payloads = Array<ChordInkRecognitionProposalPayload?>(repeating: nil, count: requests.count)
+            var completedCount = 0
+            for (index, request) in requests.enumerated() {
+                resolveOnlineRecognition(request: request,
+                    isCurrent: { [weak self] in self?.isActive(operationID) == true }) { [weak self] read, _ in
+                    guard let self, self.isActive(operationID), payloads[index] == nil else { return }
+                    payloads[index] = self.onlineProposal(for: request, read: read)
+                    completedCount += 1
+                    guard completedCount == requests.count else { return }
+                    let completedPayloads = payloads.compactMap { $0 }
+                    DispatchQueue.main.async { [weak self] in
+                        guard self?.finishOperation(operationID) == true else { return }
+                        completion(completedPayloads)
+                    }
+                }
+            }
+            return
+        }
         let recognizer = recognizer
         queue.async { [weak self] in
             guard let self,
@@ -1029,6 +1082,24 @@ final class ChordInkRecognitionSession {
             }
         }
         for (key, workID) in newWork {
+            if onlineRecognizer != nil {
+                guard let request = incrementalRequest(key: key, workID: workID) else { continue }
+                resolveOnlineRecognition(request: request,
+                    isCurrent: { [weak self] in self?.incrementalRequest(key: key, workID: workID) != nil }) {
+                        [weak self] read, usedOnline in
+                    guard let self, self.incrementalRequest(key: key, workID: workID) != nil else { return }
+                    if !usedOnline,
+                       !self.automaticFallbackRecognizers.isEmpty,
+                       !read.result.requiresTriangleQualityReview,
+                       !ChordInkAutomaticFallbackCandidatePolicy.hasCandidate(read.result),
+                       ChordInkAutomaticFallbackCandidatePolicy.sourceIsUsable(request.strokes, maximumStrokeCount: 128) {
+                        self.scheduleAutomaticFallback(read, request: request, key: key, workID: workID)
+                    } else {
+                        self.finishIncrementalRead(read, key: key, workID: workID)
+                    }
+                }
+                continue
+            }
             queue.async { [weak self] in
                 guard let self,
                       let request = self.incrementalRequest(key: key, workID: workID) else { return }
@@ -1052,6 +1123,89 @@ final class ChordInkRecognitionSession {
                 }
             }
         }
+    }
+
+    /// Online success is the first answer, rather than an asynchronous rewrite
+    /// of a chord already rendered locally. Nil/offline/failure/deadline uses the
+    /// original local cache and personalization path. Neither transport latency
+    /// nor another target's response blocks the serial local-recognition queue.
+    /// Completion is confined to that queue to keep local caches and manual
+    /// batch aggregation single-threaded.
+    private func resolveOnlineRecognition(
+        request: ChordInkRecognitionSessionRequest,
+        isCurrent: @escaping () -> Bool,
+        completion: @escaping (IncrementalRead, Bool) -> Void
+    ) {
+        guard let onlineRecognizer, isCurrent() else { return }
+        let startedAt = Date()
+        // Frozen evaluation inputs belong to their local research baseline.
+        // Production's online default is not consent to upload that scope.
+        if request.evaluationContext != nil {
+            queue.async { [weak self] in
+                guard let self, isCurrent() else { return }
+                let local = self.recognitionResult(for: request, recognizer: self.recognizer)
+                guard isCurrent() else { return }
+                completion(IncrementalRead(result: local.result,
+                    timing: ChordInkRecognitionTiming(scheduledAt: request.scheduledAt,
+                        requestedDelay: request.requestedDelay, recognitionStartedAt: startedAt,
+                        recognitionFinishedAt: Date(), strokeCount: request.strokes.count,
+                        cacheHit: local.cacheHit), evaluation: local.evaluation), false)
+            }
+            return
+        }
+        let gate = OnlineReadGate()
+        let resolve: (ChordInkRecognitionResult?) -> Void = { [weak self] onlineResult in
+            guard gate.claim(), let self, isCurrent() else { return }
+            self.queue.async { [weak self] in
+                guard let self, isCurrent() else { return }
+                let result: ChordInkRecognitionResult
+                let cacheHit: Bool
+                let evaluation: PersonalInkEvaluationPrediction?
+                let usedOnline: Bool
+                if let onlineResult, onlineResult.match != nil {
+                    // The provider owns validation and provenance. Do not run
+                    // native personalization or native glyph-scoring on it.
+                    result = self.scoped(onlineResult, to: request)
+                    cacheHit = false
+                    evaluation = nil
+                    usedOnline = true
+                } else {
+                    let local = self.recognitionResult(for: request, recognizer: self.recognizer)
+                    result = local.result
+                    cacheHit = local.cacheHit
+                    evaluation = local.evaluation
+                    usedOnline = false
+                }
+                guard isCurrent() else { return }
+                completion(IncrementalRead(result: result,
+                    timing: ChordInkRecognitionTiming(scheduledAt: request.scheduledAt,
+                        requestedDelay: request.requestedDelay, recognitionStartedAt: startedAt,
+                        recognitionFinishedAt: Date(), strokeCount: request.strokes.count,
+                        cacheHit: cacheHit), evaluation: evaluation), usedOnline)
+            }
+        }
+        // A defensive deadline belongs to this exact source operation. A late
+        // server callback cannot replace the local fallback result or re-clear
+        // source. The provider's own shorter deadline normally wins.
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + onlineRecognitionTimeout) {
+            resolve(nil)
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard isCurrent() else { return }
+            onlineRecognizer.recognize(strokes: request.strokes, completion: resolve)
+        }
+    }
+
+    private func onlineProposal(
+        for request: ChordInkRecognitionSessionRequest, read: IncrementalRead
+    ) -> ChordInkRecognitionProposalPayload {
+        ChordInkRecognitionProposalPayload(requestID: request.requestID,
+            result: read.result, strokes: request.strokes, drawingData: request.drawingData,
+            target: request.target, visualOrder: request.visualOrder,
+            laneLocation: request.laneLocation, layoutPageSize: request.layoutPageSize,
+            targetLifecycle: request.collectingTargetLifecycle.advanced(to: .stable),
+            timing: read.timing, evaluationPrediction: read.evaluation,
+            requiresManualReviewOnly: request.requiresManualReviewOnly)
     }
 
     private func scheduleAutomaticFallback(
