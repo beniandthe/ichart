@@ -1,5 +1,52 @@
 # Online chord recognition — November 29, 2026
 
+## Build 215 repair and qualification candidate
+
+The current repair follows the Build 214 audit. Recognition/cache identity uses a
+target-relative clock while original source, archive chronology and publication
+ownership remain unchanged. A validated successor census atomically replaces
+transport resource leases during layout handoff; obsolete placement work still
+cannot publish. The focused Simulator regressions passed in both chart styles
+and Automatic/Manual, including one actual intercepted POST per surviving target.
+These controlled-provider checks establish lifecycle behavior, not model accuracy.
+
+The transport now admits four active sources and eight bounded FIFO waiters under
+each source's original five-second total deadline. A measured 250 ms per-source
+admission window coalesces rapid superseded crops without resetting a neighbor's
+clock or blocking writing. Cache hits bypass this grace. In the local replay of
+nine saved timelines, mock POST starts decreased from 49 to 40; this is not a
+production-spend reduction claim. Observed path loss immediately hands current
+and queued work to the native reader; restoration clears transient cooldowns
+while preserving API budget/rate-limit cooldowns. The session deadline remains
+six seconds. No new render dialog, confirmation or synchronous network wait exists.
+
+Optional in-memory technical diagnostics are off by default, capped at 256 events
+and report dropped events. They contain only stage/reason/timing/count information
+and opaque attempt nonces. They do not join normal telemetry. The repaired server
+forwards caller cancellation, distinguishes it from its deadline, and records a
+fresh opaque server attempt nonce, provider-start flag and bounded usage fields.
+Neither a started fetch nor an abort proves billing or a refund. The six-field
+response, model, prompt, schema, request quotas and public access policy are unchanged.
+
+The DEBUG-only `-iChartOnlineRecognitionBenchmark` entry validates an explicitly
+authorized packet from its fixed private QA cache before sending 1–16 sequential
+first attempts through normal app authentication. Expected labels are compared
+only after recognition; no private fixture is embedded in app resources or Git.
+The runner does not reference the chart repository. It records every failure,
+nil and deadline once without retrying to a desired answer. Completion, correct
+primary, trusted expected-policy match, actual rendering and saved-state proof
+are separate gates. Hosted tests inject fake readers and never upload fixtures.
+
+Combined native testing, signed-device preservation, actual inference quality,
+and fresh paced physical writing remain separate qualification steps. Private
+receipts are retained outside source in `.build/cloud-recognition-20261129/repair215`.
+Public free beta stays enabled and paid activation stays disabled.
+
+## Earlier implementation history
+
+Earlier request-capacity and timing statements below describe their dated
+candidates, not the Build 215 repair.
+
 User-authorized online-default OpenAI integration based on current main `ac1ddd78964dffb97da841e9d1e2d6747e20be5f` in isolated branch `codex/cloud-chord-recognition`. Existing offline training remains paused. The December 1 paid-plan rollout and public free beta are unchanged.
 
 Both chart styles and Automatic/Manual retain the existing prepared chord targets and local barline/ending ownership. Signed-in online users with the default-on preference use the server-selected OpenAI model through the authenticated broker. Offline, signed-out, disabled, timeout, unavailable key/service, quota or malformed/uncertain response uses the original local pipeline without another stop or confirmation. Exact source and request/work IDs govern publication, archive and consumption. One target publishes once. Edited-source review stays authoritative.
