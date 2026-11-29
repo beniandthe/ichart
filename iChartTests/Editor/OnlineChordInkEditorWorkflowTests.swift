@@ -58,12 +58,6 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
         let provider = EditorWorkflowOnlineProvider(isOnline: online, model: model, replyDelay: replyDelay)
         let host = try await mount(style: style, manual: manual, provider: provider)
         defer { host.close() }
-        var publishedOnlineReads: [ChordInkRecognitionResult] = []
-        let normalPreviewCallback = host.view.onChordInkDraftPreviewChanged
-        host.view.onChordInkDraftPreviewChanged = { payloads in
-            publishedOnlineReads.append(contentsOf: payloads.map(\.result).filter { $0.onlineEvidence != nil })
-            normalPreviewCallback?(payloads)
-        }
         let geometry = try firstLane(host)
         let c = try captured("CCaptured01", fraction: 0.16, geometry: geometry, seed: 2_101)
         let g = try captured("GCaptured01", fraction: 0.65, geometry: geometry, seed: 2_201)
@@ -87,6 +81,20 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
             XCTAssertTrue(events(host.model.chart).isEmpty, "Manual mode must not auto-commit a cloud answer")
             assertSameInk(PKDrawing(strokes: source), host.ink.drawing)
             XCTAssertEqual(host.view.chordPreviewState.draftChords.compactMap(\.previewText), expected)
+            if online {
+                // Inspect the production preview state, rather than replacing
+                // a callback which SwiftUI correctly rewires on every update.
+                for draft in host.view.chordPreviewState.draftChords {
+                    let read = try XCTUnwrap(draft.recognitionResult)
+                    XCTAssertEqual(read.onlineEvidence?.model, model)
+                    XCTAssertEqual(draft.primaryDecision?.action, .trusted)
+                    XCTAssertEqual(draft.recognitionDecision?.action, .trusted,
+                        "A supported online model must not become a native zero-score confirmation")
+                    XCTAssertEqual(read.confidence, 0)
+                    XCTAssertTrue(read.glyphCandidates.isEmpty)
+                    XCTAssertNil(read.trustEvidence)
+                }
+            }
             try await activate(["Review & Render", "Render Chords"], host: host)
             assertTrue(await eventually(timeout: 5) {
                 self.events(host.model.chart).count == 2
@@ -116,17 +124,6 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
                     "The committed event must retain the actual provider, not claim a native read")
             } else {
                 XCTAssertFalse(event.sourceRecognitionPipelineVersion?.contains("+online:") == true)
-            }
-        }
-        if online {
-            XCTAssertFalse(publishedOnlineReads.isEmpty, "The real preview callback must receive the online result")
-            for read in publishedOnlineReads {
-                XCTAssertEqual(read.onlineEvidence?.model, model)
-                XCTAssertEqual(ChordInkRecognitionPolicy.decision(for: read).action, .trusted,
-                    "An accepted supported model must use the online decision rather than native zero-score confirmation")
-                XCTAssertEqual(read.confidence, 0)
-                XCTAssertTrue(read.glyphCandidates.isEmpty)
-                XCTAssertNil(read.trustEvidence)
             }
         }
         let requests = provider.requests
