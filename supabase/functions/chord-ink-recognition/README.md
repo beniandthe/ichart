@@ -1,6 +1,6 @@
 # Chord ink recognition broker
 
-Authenticated, inference-only OpenAI `gpt-6-luna` Responses API broker for a
+Authenticated, inference-only OpenAI `gpt-6.1-terra` Responses API broker for a
 single prepared handwritten-chord crop. It does not process whole charts or
 change musical content, saved ink, existing billing/free-beta/retention policy.
 No source crop, chord answer, prompt or provider error body is logged or stored.
@@ -20,11 +20,38 @@ the client additionally validates the full iChart chord grammar. Literal
 triangles, accidentals, suffixes and slash basses are preserved by instruction;
 no accuracy guarantee is inferred from schema compliance.
 
-A 2.5-second total handler budget covers auth, streamed request, reservation,
+A 4-second total handler budget (maximum configurable 4.5 seconds) covers Auth,
+streamed request, reservation,
 upstream and streamed response. There are no retries. Errors/refusal/incomplete
 results return generic failure; the client falls back locally without a modal.
-Incomplete body readers are cancelled on deadline. Missing key, configuration,
+Incoming request cancellation is forwarded to Auth, quota and provider fetches;
+already-cancelled requests do not authenticate, reserve budget or start inference.
+Cancellation returns a generic 499 `recognition_cancelled` result, distinct from
+504 `recognition_timeout`, without adding a user prompt. The first cause wins;
+late completions cannot emit another result or technical event. Incomplete body
+readers are cancelled on either event. Missing key, configuration,
 budget policy or database RPC fail closed rather than issuing unmetered calls.
+
+The hosted runtime must deliver a disconnect through `Request.signal` for this
+cancellation forwarding to operate. Aborting a fetch does not establish that
+OpenAI stopped already-accepted processing or refunded a charge. Reservations
+remain conservative request counts; no token/dollar debit ledger or refund was
+added. Local mock checks do not prove hosted disconnect or billing behavior.
+
+Each terminal observer event includes the fixed model/request-schema version and
+an independent server-generated random attempt UUID. This permits deduplicating
+repeated log records without logging client request IDs, source hashes or account
+IDs. The same opaque UUID is returned in `x-ichart-recognition-attempt` without
+adding a DTO field. The header may never reach a disconnected client, so it is
+not complete cancellation/cost reconciliation. Exactly one event is emitted per
+handler invocation. Numeric token usage
+includes documented cached-input/cache-write counts and optional write-TTL split
+when present and consistent. Missing or contradictory metrics remain unknown;
+no cost is inferred from a timeout or from a request counter. The response DTO
+and recognition schema are unchanged.
+
+Usage-field reference: [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
+and [Responses usage](https://developers.openai.com/api/reference/resources/responses/methods/create).
 
 ## Isolated deployment scope
 

@@ -1,6 +1,7 @@
 // Inference only: no source images, chord answers, account metadata, or provider
 // error bodies are logged or stored. The caller retains all original ink.
 export const cloudChordRecognitionModel = "gpt-6.1-terra";
+export const cloudChordRecognitionSchemaVersion = "chord-recognition-v1";
 export const cloudChordRecognitionEndpoint = "https://api.openai.com/v1/responses";
 const maximumImageBytes = 256 * 1024;
 const maximumBodyBytes = 360 * 1024;
@@ -11,9 +12,12 @@ class RequestFailure extends Error {
   constructor(status, code) { super(code); this.status = status; this.code = code; }
 }
 const failure = (status, code) => { throw new RequestFailure(status, code); };
-const response = (status, body) => new Response(JSON.stringify(body), {
+const response = (status, body, attemptID) => new Response(JSON.stringify(body), {
   status,
-  headers: { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" },
+  headers: {
+    "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff",
+    "x-ichart-recognition-attempt": attemptID,
+  },
 });
 
 export function buildOpenAIRequest(imagePNGBase64) {
@@ -144,17 +148,48 @@ function parsedRecognition(result) {
   return { status: value.status, chord: value.chord, alternatives: [...new Set(value.alternatives.filter(supportedChordText))] };
 }
 
+function attachTechnicalUsage(technical, usage) {
+  const boundedCount = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000_000;
+  for (const [source, destination] of [["input_tokens", "inputTokens"], ["output_tokens", "outputTokens"], ["total_tokens", "totalTokens"]]) {
+    const value = usage?.[source];
+    if (boundedCount(value)) technical[destination] = value;
+  }
+  const input = technical.inputTokens;
+  if (input === undefined) return;
+  const details = usage?.input_tokens_details;
+  const cached = details?.cached_tokens;
+  const written = details?.cache_write_tokens;
+  const validCached = boundedCount(cached) && cached <= input;
+  const validWritten = boundedCount(written) && written <= input;
+  // Contradictory breakdowns are not cost evidence. Missing values remain
+  // unknown rather than silently becoming zero or changing recognition.
+  if (validCached && validWritten && cached + written > input) return;
+  if (validCached) technical.cachedInputTokens = cached;
+  if (validWritten) technical.cacheWriteInputTokens = written;
+  if (validCached && validWritten) technical.ordinaryInputTokens = input - cached - written;
+  const ttl = details?.cache_write_tokens_details;
+  const short = ttl?.ttl_30m_tokens, long = ttl?.ttl_12h_tokens;
+  if (validWritten && boundedCount(short) && boundedCount(long) && short + long <= written) {
+    technical.cacheWrite30mInputTokens = short;
+    technical.cacheWrite12hInputTokens = long;
+  }
+}
+
 export function createCloudChordRecognitionHandler({ authenticate, reserve, apiKey, fetchImpl = fetch, upstreamTimeoutMilliseconds = 4000, observe } = {}) {
   return async (request) => {
     const startedAt = Date.now();
+    // An independent random server attempt ID permits duplicate-log detection
+    // without retaining the client request ID, source hash or account identity.
+    const attemptID = globalThis.crypto.randomUUID();
     const technical = {};
     let observed = false;
     const finish = (status, body, outcome = "error") => {
       // Only this allow-listed object reaches the observer. Never pass a request,
-      // result, user identity, source crop, response body or arbitrary Error.
+      // result, user identity, source crop, abort reason or arbitrary Error.
       if (!observed && typeof observe === "function") {
         observed = true;
         const event = Object.freeze({
+          attemptID, model: cloudChordRecognitionModel, schemaVersion: cloudChordRecognitionSchemaVersion,
           outcome, httpStatus: status,
           latencyMilliseconds: Math.max(0, Date.now() - startedAt),
           ...technical,
@@ -162,26 +197,48 @@ export function createCloudChordRecognitionHandler({ authenticate, reserve, apiK
         });
         try { observe(event); } catch { /* Diagnostics cannot change recognition. */ }
       }
-      return response(status, body);
+      return response(status, body, attemptID);
     };
+    if (request.signal.aborted) return finish(499, { error: "recognition_cancelled" });
     if (request.method !== "POST") return finish(405, { error: "method_not_allowed" });
     if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return finish(415, { error: "json_required" });
     if (typeof apiKey !== "string" || apiKey.trim().length === 0 || typeof authenticate !== "function" || typeof reserve !== "function") return finish(503, { error: "recognition_unavailable" });
     const controller = new AbortController();
-    let deadlineTimer;
+    let deadlineTimer, abortFailure, rejectCancellation;
+    const cancellation = new Promise((_, reject) => { rejectCancellation = reject; });
+    const abortWith = (reason) => {
+      if (abortFailure) return; // First cause wins: caller cancellation or deadline.
+      abortFailure = reason;
+      controller.abort();
+      rejectCancellation(reason);
+    };
+    // Do not inspect or log request.signal.reason: it is caller-controlled and
+    // could contain source, account details or a credential-bearing exception.
+    const callerAborted = () => abortWith(new RequestFailure(499, "recognition_cancelled"));
+    request.signal.addEventListener("abort", callerAborted, { once: true });
+    if (request.signal.aborted) callerAborted();
+    const throwIfAborted = () => {
+      if (abortFailure) throw abortFailure;
+      if (controller.signal.aborted) failure(504, "recognition_timeout");
+    };
     const work = async () => {
+      throwIfAborted();
       let userID;
-      try { userID = await authenticate(request, controller.signal); } catch { failure(503, "recognition_unavailable"); }
+      try { userID = await authenticate(request, controller.signal); } catch {
+        throwIfAborted(); failure(503, "recognition_unavailable");
+      }
+      throwIfAborted();
       if (!uuid.test(userID ?? "")) failure(401, "authentication_required");
-      if (controller.signal.aborted) failure(504, "recognition_timeout");
       const body = await boundedJSON(request, maximumBodyBytes, controller.signal);
-      if (controller.signal.aborted) failure(504, "recognition_timeout");
+      throwIfAborted();
       if (!exactKeys(body, ["requestID", "imagePNGBase64"]) || !uuid.test(body.requestID ?? "")) failure(400, "invalid_request");
       validatePNG(body.imagePNGBase64);
       let allowed;
-      try { allowed = await reserve(userID, body.requestID, controller.signal); } catch { failure(503, "recognition_unavailable"); }
+      try { allowed = await reserve(userID, body.requestID, controller.signal); } catch {
+        throwIfAborted(); failure(503, "recognition_unavailable");
+      }
+      throwIfAborted();
       if (allowed !== true) failure(429, "recognition_budget_exhausted");
-      if (controller.signal.aborted) failure(504, "recognition_timeout");
       let upstream;
       try {
         upstream = await fetchImpl(cloudChordRecognitionEndpoint, {
@@ -189,32 +246,36 @@ export function createCloudChordRecognitionHandler({ authenticate, reserve, apiK
           headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
           body: JSON.stringify(buildOpenAIRequest(body.imagePNGBase64)),
         });
-      } catch { failure(controller.signal.aborted ? 504 : 502, "recognition_unavailable"); }
+      } catch {
+        throwIfAborted(); failure(502, "recognition_unavailable");
+      }
+      throwIfAborted();
       technical.upstreamHTTPStatus = upstream.status;
       if (!upstream.ok) failure(upstream.status === 429 ? 503 : 502, "recognition_unavailable");
       const providerResult = await boundedJSON(upstream, maximumProviderBytes, controller.signal, 502);
+      throwIfAborted();
       if (["completed", "incomplete", "failed", "cancelled", "queued", "in_progress"].includes(providerResult?.status)) {
         technical.providerStatus = providerResult.status;
       }
-      for (const [source, destination] of [["input_tokens", "inputTokens"], ["output_tokens", "outputTokens"], ["total_tokens", "totalTokens"]]) {
-        const value = providerResult?.usage?.[source];
-        if (Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000_000) technical[destination] = value;
-      }
+      attachTechnicalUsage(technical, providerResult?.usage);
       const recognition = parsedRecognition(providerResult);
-      if (controller.signal.aborted) failure(504, "recognition_timeout");
+      throwIfAborted();
       return { body: { requestID: body.requestID, ...recognition, provider: "openai", model: cloudChordRecognitionModel }, outcome: recognition.status };
     };
     try {
-      const deadline = new Promise((_, reject) => {
-        deadlineTimer = setTimeout(() => {
-          controller.abort(); reject(new RequestFailure(504, "recognition_timeout"));
-        }, Math.max(1, Math.min(4500, upstreamTimeoutMilliseconds)));
-      });
-      const completed = await Promise.race([work(), deadline]);
+      deadlineTimer = setTimeout(() => abortWith(new RequestFailure(504, "recognition_timeout")),
+        Math.max(1, Math.min(4500, upstreamTimeoutMilliseconds)));
+      const completed = await Promise.race([work(), cancellation]);
+      throwIfAborted();
       return finish(200, completed.body, completed.outcome);
     } catch (error) {
-      return finish(error instanceof RequestFailure ? error.status : 503,
-        { error: error instanceof RequestFailure ? error.code : "recognition_unavailable" });
-    } finally { clearTimeout(deadlineTimer); controller.abort(); }
+      const reason = abortFailure ?? error;
+      return finish(reason instanceof RequestFailure ? reason.status : 503,
+        { error: reason instanceof RequestFailure ? reason.code : "recognition_unavailable" });
+    } finally {
+      clearTimeout(deadlineTimer);
+      request.signal.removeEventListener("abort", callerAborted);
+      controller.abort();
+    }
   };
 }

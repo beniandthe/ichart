@@ -502,11 +502,14 @@ test("deployed wrapper treats auth revocation as401 and never spends inference b
   assert.equal(calls, 1);
 });
 
-const allowedDiagnosticKeys = new Set(["outcome", "httpStatus", "latencyMilliseconds", "upstreamHTTPStatus", "providerStatus", "inputTokens", "outputTokens", "totalTokens", "errorCode"]);
+const allowedDiagnosticKeys = new Set(["attemptID", "model", "schemaVersion", "outcome", "httpStatus", "latencyMilliseconds", "upstreamHTTPStatus", "providerStatus", "inputTokens", "outputTokens", "totalTokens", "cachedInputTokens", "cacheWriteInputTokens", "ordinaryInputTokens", "cacheWrite30mInputTokens", "cacheWrite12hInputTokens", "errorCode"]);
 function checkTechnicalOnly(event, secrets = []) {
   assert.equal(Object.isFrozen(event), true);
   assert.ok(Object.keys(event).every((key) => allowedDiagnosticKeys.has(key)));
   assert.ok(Number.isSafeInteger(event.latencyMilliseconds) && event.latencyMilliseconds >= 0);
+  assert.match(event.attemptID, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.equal(event.model, "gpt-6.1-terra");
+  assert.equal(event.schemaVersion, "chord-recognition-v1");
   const serialized = JSON.stringify(event);
   for (const value of [requestID, userID, apiKey, imagePNGBase64, ...secrets]) assert.equal(serialized.includes(value), false);
 }
@@ -523,7 +526,7 @@ test("observer reports recognized status and numeric token usage without any pri
   assert.deepEqual(Object.keys(wire).sort(), ["requestID", "status", "chord", "alternatives", "provider", "model"].sort());
   assert.equal(events.length, 1);
   checkTechnicalOnly(events[0], ["Db9/E", "Dbmaj9/E", "PRIVATE-PROMPT"]);
-  assert.deepEqual({ ...events[0], latencyMilliseconds: 0 }, { outcome: "recognized", httpStatus: 200, latencyMilliseconds: 0,
+  assert.deepEqual({ ...events[0], attemptID: "server-generated", latencyMilliseconds: 0 }, { attemptID: "server-generated", model: "gpt-6.1-terra", schemaVersion: "chord-recognition-v1", outcome: "recognized", httpStatus: 200, latencyMilliseconds: 0,
     upstreamHTTPStatus: 200, providerStatus: "completed", inputTokens: 812, outputTokens: 31, totalTokens: 843 });
 });
 
@@ -547,7 +550,7 @@ test("observer records incomplete/parse failure and sanitized usage without prov
   assert.equal((await handler(request())).status, 502);
   assert.equal(events.length, 1);
   checkTechnicalOnly(events[0], ["SECRET-PROVIDER-ERROR", "SECRET-USAGE", "SECRET-PROMPT"]);
-  assert.deepEqual({ ...events[0], latencyMilliseconds: 0 }, { outcome: "error", httpStatus: 502, latencyMilliseconds: 0,
+  assert.deepEqual({ ...events[0], attemptID: "server-generated", latencyMilliseconds: 0 }, { attemptID: "server-generated", model: "gpt-6.1-terra", schemaVersion: "chord-recognition-v1", outcome: "error", httpStatus: 502, latencyMilliseconds: 0,
     upstreamHTTPStatus: 200, providerStatus: "incomplete", totalTokens: 19, errorCode: "invalid_recognition" });
 });
 
@@ -673,4 +676,283 @@ test("an oversized server deadline cannot allow an upstream request to wait inde
   assert.equal(events.length, 1);
   assert.equal(events[0].errorCode, "recognition_timeout");
   checkTechnicalOnly(events[0]);
+});
+
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((value) => { resolve = value; });
+  return { promise, resolve };
+}
+const pause = (milliseconds = 10) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+async function assertCancelled(reply, events, privateStrings = []) {
+  assert.equal(reply.status, 499);
+  assert.deepEqual(await reply.json(), { error: "recognition_cancelled" });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].outcome, "error");
+  assert.equal(events[0].httpStatus, 499);
+  assert.equal(events[0].errorCode, "recognition_cancelled");
+  assert.equal(reply.headers.get("x-ichart-recognition-attempt"), events[0].attemptID);
+  checkTechnicalOnly(events[0], privateStrings);
+}
+
+test("already-aborted caller never authenticates, reserves, or starts provider work", async () => {
+  const abort = new AbortController(), events = [];
+  const req = request(undefined, { signal: abort.signal });
+  abort.abort(new Error("SECRET-ABORT-REASON"));
+  const { handler, calls } = fixture({ observe: (event) => events.push(event) });
+  await assertCancelled(await handler(req), events, ["SECRET-ABORT-REASON"]);
+  assert.equal(calls.authenticate, 0);
+  assert.equal(calls.reserve, 0);
+  assert.equal(calls.fetch, 0);
+});
+
+test("caller abort cancels uncooperative Auth promptly and cannot start later budget or inference", { timeout: 1_000 }, async () => {
+  const abort = new AbortController(), started = deferred(), held = deferred(), events = [];
+  let authSignal;
+  const { handler, calls } = fixture({ observe: (event) => events.push(event), authenticate: async (_req, signal) => {
+    authSignal = signal; started.resolve(); return held.promise;
+  } });
+  const pending = handler(request(undefined, { signal: abort.signal }));
+  await started.promise;
+  abort.abort("PRIVATE-CALLER-ABORT");
+  await assertCancelled(await pending, events, ["PRIVATE-CALLER-ABORT"]);
+  assert.equal(authSignal.aborted, true);
+  held.resolve(userID);
+  await pause();
+  assert.equal(calls.reserve, 0);
+  assert.equal(calls.fetch, 0);
+  assert.equal(events.length, 1);
+});
+
+test("caller abort cancels an unfinished request body without later quota or provider work", { timeout: 1_000 }, async () => {
+  const abort = new AbortController(), reading = deferred(), events = [];
+  let bodyCancelled = false;
+  const stream = new ReadableStream({ cancel() { bodyCancelled = true; } });
+  const req = request(undefined, { signal: abort.signal, body: stream, duplex: "half" });
+  const originalGetReader = req.body.getReader.bind(req.body);
+  req.body.getReader = (...args) => { const reader = originalGetReader(...args); reading.resolve(); return reader; };
+  const { handler, calls } = fixture({ observe: (event) => events.push(event) });
+  const pending = handler(req);
+  await reading.promise;
+  abort.abort();
+  await assertCancelled(await pending, events);
+  await pause();
+  assert.equal(bodyCancelled, true);
+  assert.equal(calls.reserve, 0);
+  assert.equal(calls.fetch, 0);
+});
+
+test("caller abort cancels uncooperative quota work without starting a provider afterwards", { timeout: 1_000 }, async () => {
+  const abort = new AbortController(), started = deferred(), held = deferred(), events = [];
+  let quotaSignal;
+  const { handler, calls } = fixture({ observe: (event) => events.push(event), reserve: async (_owner, _request, signal) => {
+    quotaSignal = signal; started.resolve(); return held.promise;
+  } });
+  const pending = handler(request(undefined, { signal: abort.signal }));
+  await started.promise;
+  abort.abort();
+  await assertCancelled(await pending, events);
+  assert.equal(quotaSignal.aborted, true);
+  held.resolve(true);
+  await pause();
+  assert.equal(calls.fetch, 0);
+  assert.equal(events.length, 1);
+});
+
+test("caller abort reaches an active provider signal and rejects late successful completion", { timeout: 1_000 }, async () => {
+  const abort = new AbortController(), started = deferred(), held = deferred(), events = [];
+  let providerSignal;
+  const { handler } = fixture({ observe: (event) => events.push(event), fetchImpl: async (_url, init) => {
+    providerSignal = init.signal; started.resolve(); return held.promise;
+  } });
+  const pending = handler(request(undefined, { signal: abort.signal }));
+  await started.promise;
+  abort.abort(new Error("PRIVATE-PROVIDER-CANCEL"));
+  await assertCancelled(await pending, events, ["PRIVATE-PROVIDER-CANCEL"]);
+  assert.equal(providerSignal.aborted, true);
+  held.resolve(providerResponse());
+  await pause();
+  assert.equal(events.length, 1);
+});
+
+test("caller abort cancels the active provider body reader and reports cancellation once", { timeout: 1_000 }, async () => {
+  const abort = new AbortController(), reading = deferred(), events = [];
+  let bodyCancelled = false;
+  const upstream = new Response(new ReadableStream({ cancel() { bodyCancelled = true; } }));
+  const originalGetReader = upstream.body.getReader.bind(upstream.body);
+  upstream.body.getReader = (...args) => { const reader = originalGetReader(...args); reading.resolve(); return reader; };
+  const { handler } = fixture({ observe: (event) => events.push(event), fetchImpl: async () => upstream });
+  const pending = handler(request(undefined, { signal: abort.signal }));
+  await reading.promise;
+  abort.abort();
+  await assertCancelled(await pending, events);
+  await pause();
+  assert.equal(bodyCancelled, true);
+  assert.equal(events.length, 1);
+});
+
+test("caller cancellation wins over a later internal deadline and emits no timeout event", { timeout: 1_000 }, async () => {
+  const abort = new AbortController(), started = deferred(), events = [];
+  const { handler } = fixture({ observe: (event) => events.push(event), upstreamTimeoutMilliseconds: 40,
+    fetchImpl: async () => { started.resolve(); return new Promise(() => {}); } });
+  const pending = handler(request(undefined, { signal: abort.signal }));
+  await started.promise; abort.abort();
+  await assertCancelled(await pending, events);
+  await pause(60);
+  assert.equal(events.length, 1);
+});
+
+test("completed internal timeout cannot be relabeled by a later caller cancellation", { timeout: 1_000 }, async () => {
+  const abort = new AbortController(), events = [];
+  const { handler } = fixture({ observe: (event) => events.push(event), upstreamTimeoutMilliseconds: 10,
+    fetchImpl: async () => new Promise(() => {}) });
+  const pending = handler(request(undefined, { signal: abort.signal }));
+  const reply = await pending;
+  assert.equal(reply.status, 504);
+  assert.deepEqual(await reply.json(), { error: "recognition_timeout" });
+  abort.abort();
+  await pause();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].errorCode, "recognition_timeout");
+  checkTechnicalOnly(events[0]);
+});
+
+test("completed success removes the caller abort listener and retains one success diagnostic", async () => {
+  const abort = new AbortController(), req = request(undefined, { signal: abort.signal }), events = [];
+  const added = [], removed = [];
+  const originalAdd = req.signal.addEventListener.bind(req.signal), originalRemove = req.signal.removeEventListener.bind(req.signal);
+  req.signal.addEventListener = (type, callback, options) => { if (type === "abort") added.push(callback); return originalAdd(type, callback, options); };
+  req.signal.removeEventListener = (type, callback, options) => { if (type === "abort") removed.push(callback); return originalRemove(type, callback, options); };
+  const { handler } = fixture({ observe: (event) => events.push(event) });
+  assert.equal((await handler(req)).status, 200);
+  assert.ok(added.length > 0);
+  assert.ok(added.every((callback) => removed.includes(callback)));
+  abort.abort();
+  await pause();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].outcome, "recognized");
+});
+
+test("server attempt identifiers are fresh per invocation and cannot be supplied by caller or provider", async () => {
+  const events = [];
+  const { handler } = fixture({ observe: (event) => events.push(event), fetchImpl: async () => providerResponse(undefined, {
+    attemptID: requestID, model: "PRIVATE-PROVIDER-MODEL", schemaVersion: "PRIVATE-SCHEMA-VALUE",
+  }) });
+  const headerIDs = [];
+  for (let i = 0; i < 3; i++) {
+    const reply = await handler(request());
+    assert.equal(reply.status, 200);
+    headerIDs.push(reply.headers.get("x-ichart-recognition-attempt"));
+  }
+  assert.equal(events.length, 3);
+  assert.deepEqual(headerIDs, events.map((event) => event.attemptID));
+  assert.equal(new Set(headerIDs).size, 3);
+  for (const event of events) checkTechnicalOnly(event, ["PRIVATE-PROVIDER-MODEL", "PRIVATE-SCHEMA-VALUE"]);
+});
+
+test("numeric cache and TTL breakdown is bounded and observed without exposing nested fields", async () => {
+  const events = [];
+  const { handler } = fixture({ observe: (event) => events.push(event), fetchImpl: async () => providerResponse(undefined, {
+    usage: { input_tokens: 1000, output_tokens: 10, total_tokens: 1010,
+      input_tokens_details: { cached_tokens: 400, cache_write_tokens: 300,
+        cache_write_tokens_details: { ttl_30m_tokens: 100, ttl_12h_tokens: 200, prompt: "PRIVATE-CACHE-PROMPT" },
+        source: imagePNGBase64, owner: userID } },
+  }) });
+  assert.equal((await handler(request())).status, 200);
+  assert.equal(events.length, 1);
+  const event = events[0]; checkTechnicalOnly(event, ["PRIVATE-CACHE-PROMPT"]);
+  assert.equal(event.cachedInputTokens, 400);
+  assert.equal(event.cacheWriteInputTokens, 300);
+  assert.equal(event.ordinaryInputTokens, 300);
+  assert.equal(event.cacheWrite30mInputTokens, 100);
+  assert.equal(event.cacheWrite12hInputTokens, 200);
+});
+
+for (const malformed of [-1, 0.5, "PRIVATE-CACHE-TOKENS", 1001, Number.MAX_SAFE_INTEGER + 1]) {
+  test(`malformed cached token metric is omitted without failing valid recognition: ${String(malformed)}`, async () => {
+    const events = [];
+    const { handler } = fixture({ observe: (event) => events.push(event), fetchImpl: async () => providerResponse(undefined, {
+      usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: malformed, cache_write_tokens: 0 } },
+    }) });
+    assert.equal((await handler(request())).status, 200);
+    const event = events[0]; checkTechnicalOnly(event, ["PRIVATE-CACHE-TOKENS"]);
+    assert.equal(event.cachedInputTokens, undefined);
+    assert.equal(event.ordinaryInputTokens, undefined);
+  });
+}
+
+test("missing cache metrics remain unknown rather than being invented as zero", async () => {
+  const events = [];
+  const { handler } = fixture({ observe: (event) => events.push(event), fetchImpl: async () => providerResponse(undefined, {
+    usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 } },
+  }) });
+  assert.equal((await handler(request())).status, 200);
+  assert.equal(events[0].cachedInputTokens, 0);
+  assert.equal(events[0].cacheWriteInputTokens, undefined);
+  assert.equal(events[0].ordinaryInputTokens, undefined);
+  assert.equal(events[0].cacheWrite30mInputTokens, undefined);
+  assert.equal(events[0].cacheWrite12hInputTokens, undefined);
+});
+
+test("contradictory cache subtotals cannot produce a negative ordinary input count", async () => {
+  const events = [];
+  const { handler } = fixture({ observe: (event) => events.push(event), fetchImpl: async () => providerResponse(undefined, {
+    usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 800, cache_write_tokens: 500 } },
+  }) });
+  assert.equal((await handler(request())).status, 200);
+  assert.equal(events[0].ordinaryInputTokens, undefined);
+});
+
+test("cache detail metrics require a valid bounded total input count", async () => {
+  const events = [];
+  const { handler } = fixture({ observe: (event) => events.push(event), fetchImpl: async () => providerResponse(undefined, {
+    usage: { input_tokens: "PRIVATE-BAD-TOTAL", input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 } },
+  }) });
+  assert.equal((await handler(request())).status, 200);
+  const event = events[0]; checkTechnicalOnly(event, ["PRIVATE-BAD-TOTAL"]);
+  assert.equal(event.inputTokens, undefined);
+  assert.equal(event.cachedInputTokens, undefined);
+  assert.equal(event.cacheWriteInputTokens, undefined);
+  assert.equal(event.ordinaryInputTokens, undefined);
+});
+
+for (const details of [
+  { ttl_30m_tokens: 200, ttl_12h_tokens: 200 },
+  { ttl_30m_tokens: -1, ttl_12h_tokens: 200 },
+  { ttl_30m_tokens: 100, ttl_12h_tokens: "PRIVATE-TTL-TOKENS" },
+]) {
+  test(`malformed or contradictory TTL metrics are omitted: ${JSON.stringify(details)}`, async () => {
+    const events = [];
+    const { handler } = fixture({ observe: (event) => events.push(event), fetchImpl: async () => providerResponse(undefined, {
+      usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 400, cache_write_tokens: 300, cache_write_tokens_details: details } },
+    }) });
+    assert.equal((await handler(request())).status, 200);
+    const event = events[0]; checkTechnicalOnly(event, ["PRIVATE-TTL-TOKENS"]);
+    assert.equal(event.cacheWrite30mInputTokens, undefined);
+    assert.equal(event.cacheWrite12hInputTokens, undefined);
+  });
+}
+
+
+test("success, failure and timeout responses correlate only through the server attempt header", { timeout: 1_000 }, async () => {
+  const scenarios = [
+    { expected: 200, overrides: {} },
+    { expected: 401, overrides: { authenticate: async () => null } },
+    { expected: 502, overrides: { fetchImpl: async () => new Response("PRIVATE-ERROR-BODY", { status: 500 }) } },
+    { expected: 504, overrides: { upstreamTimeoutMilliseconds: 10, fetchImpl: async () => new Promise(() => {}) } },
+  ];
+  const headerIDs = [];
+  for (const { expected, overrides } of scenarios) {
+    const events = [];
+    const { handler } = fixture({ ...overrides, observe: (event) => events.push(event) });
+    const reply = await handler(request());
+    assert.equal(reply.status, expected);
+    assert.equal(events.length, 1);
+    checkTechnicalOnly(events[0], ["PRIVATE-ERROR-BODY"]);
+    assert.equal(reply.headers.get("x-ichart-recognition-attempt"), events[0].attemptID);
+    headerIDs.push(reply.headers.get("x-ichart-recognition-attempt"));
+  }
+  assert.equal(new Set(headerIDs).size, scenarios.length);
 });
