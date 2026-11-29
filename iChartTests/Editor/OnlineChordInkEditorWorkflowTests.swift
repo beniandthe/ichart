@@ -201,6 +201,56 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
         }
     }
 
+    func testCloseSuffixBeforeBoundaryCannotBeConsumedByAnOlderOnlineRootAnswer() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let provider = MatrixWorkflowOnlineProvider { count in
+                if count == 21 { return .init(chord: "Cmaj7", delay: 1.1) }
+                if count == 22 { return .init(chord: "G7", delay: 0.03) }
+                return .init(chord: nil, delay: 0.03)
+            }
+            let host = try await mount(style: style, manual: false, provider: provider)
+            defer { host.close() }
+            let geometry = try firstLane(host)
+            let c = try captured("CCaptured01", fraction: 0.16, geometry: geometry, seed: 9_101)
+            let g = try captured("GCaptured01", fraction: 0.65, geometry: geometry, seed: 9_201)
+            enter([divider(0.04, geometry: geometry, seed: 9_010)] + c
+                + [divider(0.49, geometry: geometry, seed: 9_110)] + g
+                + [divider(0.95, geometry: geometry, seed: 9_210)], host: host)
+            assertTrue(await eventually(timeout: 1) { provider.receivedPointCounts.contains(21) },
+                "The old root answer must really be in flight before its source changes")
+            let bounds = PKDrawing(strokes: c).bounds
+            let slash = stroke([
+                CGPoint(x: bounds.maxX + 4, y: bounds.maxY + 4),
+                CGPoint(x: bounds.maxX + 14, y: bounds.midY)
+            ], seed: 9_150)
+            enter(host.ink.drawing.strokes + [slash], host: host)
+            assertTrue(await eventually(timeout: 2) { provider.completedPointCounts.contains(21) },
+                "The held obsolete answer must finish after the close suffix was appended")
+            let expected = PKDrawing(strokes: c + [slash])
+            let originalSeeds = Set((c + [slash]).map(\.randomSeed))
+            let deadline = Date().addingTimeInterval(2.2)
+            repeat {
+                for event in events(host.model.chart) {
+                    guard let bytes = event.sourceInkData, let saved = try? PKDrawing(data: bytes),
+                          saved.strokes.contains(where: { originalSeeds.contains($0.randomSeed) }) else { continue }
+                    assertSameInk(expected, saved)
+                }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            } while Date() < deadline
+            let archived = events(host.model.chart).compactMap(\.sourceInkData).compactMap { try? PKDrawing(data: $0) }
+            let intactArchive = archived.contains {
+                ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(expected: expected, current: $0)
+            }
+            let resident = PKDrawing(strokes: host.ink.drawing.strokes.filter { originalSeeds.contains($0.randomSeed) })
+            let intactResident = ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(expected: expected, current: resident)
+            XCTAssertNotEqual(intactArchive, intactResident,
+                "The root and its appended close suffix must survive together exactly once, in ink or one complete archive")
+            let reopened = try ChartPersistenceCoders.decoder.decode(Chart.self,
+                from: ChartPersistenceCoders.encoder.encode(host.model.chart))
+            XCTAssertEqual(reopened, host.model.chart)
+        }
+    }
+
     private func enter(_ strokes: [PKStroke], host: Host) {
         host.view.canvasViewDidBeginUsingTool(host.ink)
         host.ink.drawing = LeadSheetPersistentInkColorPolicy.normalizedDrawing(PKDrawing(strokes: strokes))
