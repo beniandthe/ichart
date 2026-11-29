@@ -95,6 +95,14 @@ final class ChordInkAutomaticCadencePolicyTests: XCTestCase {
     }
 
     func testMatureBarlineAndPrecedingChordRenderWhileLaterSameMeasureInkStaysCollecting() throws {
+        try exerciseMatureBarline(nextWordIsClose: false)
+    }
+
+    func testMatureClosingBarlineSeparatesACloseNextWordBeforeGlobalIdle() throws {
+        try exerciseMatureBarline(nextWordIsClose: true)
+    }
+
+    private func exerciseMatureBarline(nextWordIsClose: Bool) throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             var chart = makeChart(style, measureCount: 1)
             let geometry = try geometry(chart)
@@ -103,7 +111,8 @@ final class ChordInkAutomaticCadencePolicyTests: XCTestCase {
             let old = chordStroke(at: frame.minX + frame.width * 0.08, row: 0, geometry: geometry, seed: 60)
             let boundaryX = frame.minX + frame.width * 0.37
             let boundary = barline(at: boundaryX, row: 0, geometry: geometry, seed: 61)
-            let later = chordStroke(at: frame.minX + frame.width * 0.56, row: 0, geometry: geometry, seed: 62)
+            let later = chordStroke(at: nextWordIsClose ? boundaryX + 18 : frame.minX + frame.width * 0.56,
+                row: 0, geometry: geometry, seed: 62)
             let source = normalized([old, boundary, later])
             var state = try preparedState(source, in: &chart, geometry: geometry, readableMeasureIDs: [])
             XCTAssertEqual(state.draftBarlines.count, 1)
@@ -121,6 +130,27 @@ final class ChordInkAutomaticCadencePolicyTests: XCTestCase {
             XCTAssertTrue(state.draftChords.allSatisfy { $0.measureID == bar.measureID },
                 "Both written words must still belong to the original unsplit open measure")
             let original = chart
+            if nextWordIsClose {
+                XCTAssertFalse(ChordInkAutomaticRenderPolicy.isSpatiallyIsolated(originalStrokeIndices: [0, 1],
+                    source: source, pageSize: pageSize, requiresLaterInk: false),
+                    "The complete earlier chord/bar group must fail the unchanged ordinary word-gap heuristic")
+                let gap = later.renderBounds.minX - boundary.renderBounds.maxX
+                XCTAssertGreaterThan(gap, 0)
+                XCTAssertLessThan(gap, ChordInkAutomaticRenderPolicy.minimumChordGap * pageSize.width / 900)
+                let suffix = chordStroke(at: frame.minX + frame.width * 0.08 + 10,
+                    row: 0, geometry: geometry, seed: 64, verticalOffset: 7)
+                let withSuffix = normalized(source.strokes + [suffix])
+                XCTAssertNil(attempt(chart, state: state, source: withSuffix, geometry: geometry,
+                    matureStructuralIDs: [bar.id]).outcome,
+                    "A mature boundary must not excuse unowned nearby suffix/slash ink before that boundary")
+                var wrongClaim = state
+                wrongClaim.draftBarlines[0].sourceStrokeIndices = [2]
+                wrongClaim.draftBarlines[0].sourceStrokeIndex = 2
+                XCTAssertNil(attempt(chart, state: wrongClaim, source: source, geometry: geometry,
+                    matureStructuralIDs: [bar.id]).outcome,
+                    "A current recognizable boundary must still own its exact actual source")
+                XCTAssertEqual(chart, original)
+            }
             XCTAssertNil(attempt(chart, state: state, source: source, geometry: geometry,
                 matureStructuralIDs: []).outcome, "A fresh structural mark keeps its own complete grace")
             XCTAssertNil(attempt(chart, state: state, source: source, geometry: geometry,
