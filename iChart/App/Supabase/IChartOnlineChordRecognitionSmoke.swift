@@ -6,12 +6,18 @@ import PencilKit
 /// Explicit development-only inference checks. The existing synthetic argument
 /// never reads user ink. A separate chart-ID argument replays only the first
 /// saved chord's original source through the normal reader, without chart writes.
+/// The benchmark argument instead reads an explicitly authorized, bounded QA
+/// packet from its fixed cache folder and rejects mixed diagnostic modes.
 enum IChartOnlineChordRecognitionSmoke {
     private static let lock = NSLock()
     private static var started = false
 
     static func runIfRequested() {
         let arguments = ProcessInfo.processInfo.arguments
+        if IChartOnlineChordRecognitionBenchmark.isRequested(arguments) {
+            IChartOnlineChordRecognitionBenchmark.runIfRequested()
+            return
+        }
         let probeArgument = "-iChartOnlineRecognitionProbeChartID"
         let probeIndices = arguments.indices.filter { arguments[$0] == probeArgument }
         let syntheticRequested = arguments.contains("-iChartOnlineRecognitionSmoke")
