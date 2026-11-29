@@ -35,12 +35,14 @@ enum IChartOnlineChordRecognitionBenchmark {
         var expectedLabel: String?
         var status: String
         var primaryText: String?
-        var rawPrimary: String?
+        var readerPrimaryCandidate: String?
+        var onlineEvidencePresent: Bool
         var provider: String?
         var model: String?
         var policyAction: String?
         var policyAcceptedText: String?
         var renderPolicyAccepted: Bool
+        var expectedPolicyMatch: Bool?
         var literalMatch: Bool?
         var canonicalMatch: Bool?
         var noPrimaryReturned: Bool
@@ -53,6 +55,7 @@ enum IChartOnlineChordRecognitionBenchmark {
 
     struct Receipt: Codable {
         var formatVersion = 1
+        var comparisonStage = "normal_reader_result_after_response_normalization"
         var benchmarkID: UUID?
         var inputSHA256: String?
         var version: String?
@@ -283,20 +286,28 @@ enum IChartOnlineChordRecognitionBenchmark {
             let technical = OnlineChordInkTechnicalDiagnostics.shared.finishCaptureReport(capture)
             let decision = result.map { ChordInkRecognitionPolicy.decision(for: $0) }
             let primary = result?.match?.displayText
-            let rawPrimary = result?.rawCandidates.first
+            // OnlineChordInkResponse has already normalized provider text.
+            // This is the reader's first candidate, not the raw API spelling.
+            let readerPrimaryCandidate = result?.rawCandidates.first
             // Labels have not been passed to recognize(), rasterization or any
             // provider request. They enter only these local post-result checks.
             let expected = item.expectedLabel.flatMap { ChordRecognitionCompendium.match($0) }
             let canonical = expected.map { $0.symbol == result?.match?.symbol }
-            let literal = item.expectedLabel.map { $0 == (rawPrimary ?? primary) }
+            let literal = item.expectedLabel.map { $0 == (readerPrimaryCandidate ?? primary) }
             let policyAccepted = decision?.action == .trusted && decision?.acceptedText != nil
+            let expectedPolicyMatch = expected.map { expected in
+                decision?.action == .trusted
+                    && decision?.acceptedText.flatMap { ChordRecognitionCompendium.match($0)?.symbol } == expected.symbol
+            }
             cases.append(CaseReceipt(
                 ordinal: ordinal, caseID: item.caseID, sourceSHA256: item.sourceSHA256,
                 preparedSourceSHA256: preparedSourceSHA256(item.strokes), expectedLabel: item.expectedLabel,
-                status: status, primaryText: primary, rawPrimary: rawPrimary,
+                status: status, primaryText: primary, readerPrimaryCandidate: readerPrimaryCandidate,
+                onlineEvidencePresent: result?.onlineEvidence != nil,
                 provider: result?.onlineEvidence?.provider, model: result?.onlineEvidence?.model,
                 policyAction: decision?.action.rawValue, policyAcceptedText: decision?.acceptedText,
-                renderPolicyAccepted: policyAccepted, literalMatch: literal, canonicalMatch: canonical,
+                renderPolicyAccepted: policyAccepted, expectedPolicyMatch: expectedPolicyMatch,
+                literalMatch: literal, canonicalMatch: canonical,
                 noPrimaryReturned: primary == nil,
                 elapsedMilliseconds: max(0, ProcessInfo.processInfo.systemUptime - beganUptime) * 1_000,
                 technicalEventLimit: 64, technicalEvents: technical.events,

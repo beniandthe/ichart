@@ -132,11 +132,18 @@ final class IChartOnlineChordRecognitionBenchmarkTests: XCTestCase {
             XCTAssertEqual(report.cases.map(\.status), ["returned_result", "returned_result", "nil_result"])
             XCTAssertEqual(report.cases[0].canonicalMatch, true)
             XCTAssertEqual(report.cases[1].canonicalMatch, false, "Wrong primary stays wrong; do not retry to the expected label")
+            XCTAssertEqual(report.cases[0].expectedPolicyMatch, true)
+            XCTAssertEqual(report.cases[1].expectedPolicyMatch, false)
+            XCTAssertTrue(report.cases[1].renderPolicyAccepted, "Trust is a stage observation, not correctness")
             XCTAssertNil(report.cases[2].canonicalMatch, "Nil has no calibrated provider-abstention meaning")
+            XCTAssertNil(report.cases[2].expectedPolicyMatch)
             XCTAssertTrue(report.cases[2].noPrimaryReturned)
             XCTAssertEqual(report.cases[0].provider, "openai")
             XCTAssertEqual(report.cases[0].model, "gpt-6.1-terra")
             XCTAssertTrue(report.cases[0].renderPolicyAccepted)
+            XCTAssertTrue(report.cases[0].onlineEvidencePresent)
+            XCTAssertEqual(report.cases[0].readerPrimaryCandidate, "F")
+            XCTAssertEqual(report.comparisonStage, "normal_reader_result_after_response_normalization")
             XCTAssertEqual(report.cases[1].preparedSourceSHA256, Benchmark.preparedSourceSHA256(packet.cases[1].strokes))
             XCTAssertTrue(report.cases.allSatisfy { $0.elapsedMilliseconds >= 0 && $0.technicalCaptureComplete })
             finished.fulfill()
@@ -198,6 +205,24 @@ final class IChartOnlineChordRecognitionBenchmarkTests: XCTestCase {
             XCTAssertFalse(report.complete)
             XCTAssertEqual(report.reason, "reader_unavailable")
             XCTAssertEqual(report.caseCount, 0)
+            finished.fulfill()
+        }
+        wait(for: [finished], timeout: 2)
+    }
+
+    func testCorrectPrimaryRequiringConfirmationIsNotExpectedPolicySuccess() throws {
+        try writeInput(input())
+        let reader = FakeReader { _, _, done in
+            var answer = Self.answer("F")
+            answer.requiresEditReview = true
+            done(answer)
+        }
+        let finished = expectation(description: "policy distinction")
+        launch(reader) { report in
+            XCTAssertEqual(report.cases.first?.canonicalMatch, true)
+            XCTAssertEqual(report.cases.first?.policyAction, "confirm")
+            XCTAssertEqual(report.cases.first?.renderPolicyAccepted, false)
+            XCTAssertEqual(report.cases.first?.expectedPolicyMatch, false)
             finished.fulfill()
         }
         wait(for: [finished], timeout: 2)
