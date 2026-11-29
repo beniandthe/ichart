@@ -44,7 +44,12 @@ repeated log records without logging client request IDs, source hashes or accoun
 IDs. The same opaque UUID is returned in `x-ichart-recognition-attempt` without
 adding a DTO field. The header may never reach a disconnected client, so it is
 not complete cancellation/cost reconciliation. Exactly one event is emitted per
-handler invocation. Numeric token usage
+handler invocation. The bounded `providerRequestStarted` boolean defaults to
+false and becomes true immediately before the upstream fetch is attempted. It
+distinguishes cancellation/timeouts during Auth or quota from work that reached
+the provider-fetch call. It does not establish provider acceptance, completion,
+token use, billing or a refund; total observer-record count is not a billable
+request count. Numeric token usage
 includes documented cached-input/cache-write counts and optional write-TTL split
 when present and consistent. Missing or contradictory metrics remain unknown;
 no cost is inferred from a timeout or from a request counter. The response DTO

@@ -502,10 +502,11 @@ test("deployed wrapper treats auth revocation as401 and never spends inference b
   assert.equal(calls, 1);
 });
 
-const allowedDiagnosticKeys = new Set(["attemptID", "model", "schemaVersion", "outcome", "httpStatus", "latencyMilliseconds", "upstreamHTTPStatus", "providerStatus", "inputTokens", "outputTokens", "totalTokens", "cachedInputTokens", "cacheWriteInputTokens", "ordinaryInputTokens", "cacheWrite30mInputTokens", "cacheWrite12hInputTokens", "errorCode"]);
+const allowedDiagnosticKeys = new Set(["attemptID", "model", "schemaVersion", "providerRequestStarted", "outcome", "httpStatus", "latencyMilliseconds", "upstreamHTTPStatus", "providerStatus", "inputTokens", "outputTokens", "totalTokens", "cachedInputTokens", "cacheWriteInputTokens", "ordinaryInputTokens", "cacheWrite30mInputTokens", "cacheWrite12hInputTokens", "errorCode"]);
 function checkTechnicalOnly(event, secrets = []) {
   assert.equal(Object.isFrozen(event), true);
   assert.ok(Object.keys(event).every((key) => allowedDiagnosticKeys.has(key)));
+  assert.equal(typeof event.providerRequestStarted, "boolean");
   assert.ok(Number.isSafeInteger(event.latencyMilliseconds) && event.latencyMilliseconds >= 0);
   assert.match(event.attemptID, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   assert.equal(event.model, "gpt-6.1-terra");
@@ -526,7 +527,7 @@ test("observer reports recognized status and numeric token usage without any pri
   assert.deepEqual(Object.keys(wire).sort(), ["requestID", "status", "chord", "alternatives", "provider", "model"].sort());
   assert.equal(events.length, 1);
   checkTechnicalOnly(events[0], ["Db9/E", "Dbmaj9/E", "PRIVATE-PROMPT"]);
-  assert.deepEqual({ ...events[0], attemptID: "server-generated", latencyMilliseconds: 0 }, { attemptID: "server-generated", model: "gpt-6.1-terra", schemaVersion: "chord-recognition-v1", outcome: "recognized", httpStatus: 200, latencyMilliseconds: 0,
+  assert.deepEqual({ ...events[0], attemptID: "server-generated", latencyMilliseconds: 0 }, { attemptID: "server-generated", model: "gpt-6.1-terra", schemaVersion: "chord-recognition-v1", providerRequestStarted: true, outcome: "recognized", httpStatus: 200, latencyMilliseconds: 0,
     upstreamHTTPStatus: 200, providerStatus: "completed", inputTokens: 812, outputTokens: 31, totalTokens: 843 });
 });
 
@@ -550,7 +551,7 @@ test("observer records incomplete/parse failure and sanitized usage without prov
   assert.equal((await handler(request())).status, 502);
   assert.equal(events.length, 1);
   checkTechnicalOnly(events[0], ["SECRET-PROVIDER-ERROR", "SECRET-USAGE", "SECRET-PROMPT"]);
-  assert.deepEqual({ ...events[0], attemptID: "server-generated", latencyMilliseconds: 0 }, { attemptID: "server-generated", model: "gpt-6.1-terra", schemaVersion: "chord-recognition-v1", outcome: "error", httpStatus: 502, latencyMilliseconds: 0,
+  assert.deepEqual({ ...events[0], attemptID: "server-generated", latencyMilliseconds: 0 }, { attemptID: "server-generated", model: "gpt-6.1-terra", schemaVersion: "chord-recognition-v1", providerRequestStarted: true, outcome: "error", httpStatus: 502, latencyMilliseconds: 0,
     upstreamHTTPStatus: 200, providerStatus: "incomplete", totalTokens: 19, errorCode: "invalid_recognition" });
 });
 
@@ -790,6 +791,7 @@ test("caller abort cancels the active provider body reader and reports cancellat
   await assertCancelled(await pending, events);
   await pause();
   assert.equal(bodyCancelled, true);
+  assert.equal(events[0].providerRequestStarted, true);
   assert.equal(events.length, 1);
 });
 
@@ -955,4 +957,59 @@ test("success, failure and timeout responses correlate only through the server a
     headerIDs.push(reply.headers.get("x-ichart-recognition-attempt"));
   }
   assert.equal(new Set(headerIDs).size, scenarios.length);
+});
+
+
+for (const phase of ["auth", "quota", "provider"]) {
+  test(`caller cancellation during ${phase} reports whether a provider fetch was attempted`, { timeout: 1_000 }, async () => {
+    const controller = new AbortController(), entered = deferred(), events = [];
+    const held = async () => { entered.resolve(); return new Promise(() => {}); };
+    const options = { observe: (event) => events.push(event) };
+    if (phase === "auth") options.authenticate = held;
+    else if (phase === "quota") options.reserve = held;
+    else options.fetchImpl = held;
+    const { handler } = fixture(options);
+    const pending = handler(request(undefined, { signal: controller.signal }));
+    await entered.promise;
+    controller.abort("PRIVATE-ACCOUNTING-ABORT");
+    await assertCancelled(await pending, events, ["PRIVATE-ACCOUNTING-ABORT"]);
+    assert.equal(events[0].providerRequestStarted, phase === "provider");
+  });
+
+  test(`deadline during ${phase} does not turn an unstarted provider fetch into an attempted one`, { timeout: 1_000 }, async () => {
+    const events = [];
+    const held = async () => new Promise(() => {});
+    const options = { observe: (event) => events.push(event), upstreamTimeoutMilliseconds: 15 };
+    if (phase === "auth") options.authenticate = held;
+    else if (phase === "quota") options.reserve = held;
+    else options.fetchImpl = held;
+    const { handler } = fixture(options);
+    const reply = await handler(request());
+    assert.equal(reply.status, 504);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].providerRequestStarted, phase === "provider");
+    checkTechnicalOnly(events[0]);
+  });
+}
+
+test("preflight failure records no attempted provider request", async () => {
+  const events = [];
+  const { handler, calls } = fixture({ observe: (event) => events.push(event) });
+  const reply = await handler(request({ requestID, imagePNGBase64: "not-a-png" }));
+  assert.equal(reply.status, 400);
+  assert.equal(calls.fetch, 0);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].providerRequestStarted, false);
+  checkTechnicalOnly(events[0]);
+});
+
+test("completed recognition records attempted provider fetch without making a billing claim", async () => {
+  const events = [];
+  const { handler } = fixture({ observe: (event) => events.push(event) });
+  assert.equal((await handler(request())).status, 200);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].providerRequestStarted, true);
+  assert.equal(Object.hasOwn(events[0], "billed"), false);
+  assert.equal(Object.hasOwn(events[0], "refunded"), false);
+  checkTechnicalOnly(events[0]);
 });

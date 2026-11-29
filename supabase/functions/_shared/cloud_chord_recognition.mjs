@@ -181,7 +181,7 @@ export function createCloudChordRecognitionHandler({ authenticate, reserve, apiK
     // An independent random server attempt ID permits duplicate-log detection
     // without retaining the client request ID, source hash or account identity.
     const attemptID = globalThis.crypto.randomUUID();
-    const technical = {};
+    const technical = { providerRequestStarted: false };
     let observed = false;
     const finish = (status, body, outcome = "error") => {
       // Only this allow-listed object reaches the observer. Never pass a request,
@@ -241,6 +241,9 @@ export function createCloudChordRecognitionHandler({ authenticate, reserve, apiK
       if (allowed !== true) failure(429, "recognition_budget_exhausted");
       let upstream;
       try {
+        // Attempted fetch only: this is not provider acceptance, completion,
+        // token usage or proof that any amount was billed.
+        technical.providerRequestStarted = true;
         upstream = await fetchImpl(cloudChordRecognitionEndpoint, {
           method: "POST", signal: controller.signal,
           headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
