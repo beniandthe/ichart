@@ -870,7 +870,7 @@ final class ChordInkRecognitionSession {
         queue: DispatchQueue,
         recognizer: ChordInkRecognizing,
         onlineRecognizer: (any OnlineChordInkRecognizing)? = nil,
-        onlineRecognitionTimeout: TimeInterval = 4,
+        onlineRecognitionTimeout: TimeInterval = 6,
         personalProfile: PersonalInkProfileStore? = nil,
         allowsPersonalInk: Bool = HandwritingPersonalizationProductPolicy.isAvailable,
         automaticFallbackRecognizers: [any ChordInkAutomaticFallbackRecognizing] = [],
@@ -880,7 +880,7 @@ final class ChordInkRecognitionSession {
         self.recognizer = recognizer
         self.onlineRecognizer = onlineRecognizer
         self.onlineRecognitionTimeout = onlineRecognitionTimeout.isFinite
-            ? max(0.01, min(8, onlineRecognitionTimeout)) : 4
+            ? max(0.01, min(8, onlineRecognitionTimeout)) : 6
         self.personalProfile = personalProfile
         self.allowsPersonalInk = allowsPersonalInk
         self.automaticFallbackRecognizers = automaticFallbackRecognizers
@@ -1192,7 +1192,7 @@ final class ChordInkRecognitionSession {
         }
         DispatchQueue.global(qos: .userInitiated).async {
             guard isCurrent() else { return }
-            onlineRecognizer.recognize(strokes: request.strokes, completion: resolve)
+            onlineRecognizer.recognize(strokes: request.strokes, isCurrent: isCurrent, completion: resolve)
         }
     }
 

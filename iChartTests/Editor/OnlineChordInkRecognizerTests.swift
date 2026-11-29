@@ -119,6 +119,150 @@ final class OnlineChordInkRecognizerTests: XCTestCase {
         XCTAssertEqual(fixture.requestCount, 0)
     }
 
+    func testObsoletePrefixesReleaseCapacityForTheCompleteTargetWithoutCooldown() {
+        let oldSourcesAreCurrent = LockedValue(true)
+        let authCalls = LockedValue(0)
+        let held = expectation(description: "four obsolete prefix requests admitted")
+        held.expectedFulfillmentCount = 4
+        let fixture = Fixture { request in (200, try Self.reply(Self.body(request), chord: "Cmaj7")) }
+        defer { fixture.close() }
+        let client = fixture.client(tokenProvider: {
+            let ordinal = authCalls.modify { $0 += 1; return $0 }
+            if ordinal <= 4 {
+                held.fulfill()
+                // Deliberately finish even after cancellation. Its late nil
+                // path must not add a cooldown or finish the newer request.
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+            return "user.jwt.token"
+        })
+        for count in 1...4 {
+            client.recognize(strokes: Array(Self.evolvingSource.prefix(count)),
+                             isCurrent: { oldSourcesAreCurrent.get() }) { _ in
+                XCTFail("An obsolete prefix must not publish or request local fallback")
+            }
+        }
+        wait(for: [held], timeout: 1)
+        oldSourcesAreCurrent.set(false)
+        let full = expectation(description: "complete target reaches online recognition")
+        full.assertForOverFulfill = true
+        client.recognize(strokes: Self.evolvingSource, isCurrent: { true }) { result in
+            XCTAssertEqual(result?.match?.symbol, ChordRecognitionCompendium.match("Cmaj7")?.symbol)
+            XCTAssertNotNil(result?.onlineEvidence)
+            full.fulfill()
+        }
+        wait(for: [full], timeout: 2)
+        XCTAssertEqual(authCalls.get(), 5)
+        XCTAssertEqual(fixture.requestCount, 1)
+    }
+
+    func testSupersessionPreservesAnIndependentCurrentChordRequest() {
+        let oldSourcesAreCurrent = LockedValue(true)
+        let releaseIndependent = LockedValue(false)
+        let authCalls = LockedValue(0)
+        let held = expectation(description: "one independent target and three prefixes admitted")
+        held.expectedFulfillmentCount = 4
+        let fixture = Fixture { request in (200, try Self.reply(Self.body(request), chord: "Cmaj7")) }
+        defer { fixture.close() }
+        let client = fixture.client(tokenProvider: {
+            let ordinal = authCalls.modify { $0 += 1; return $0 }
+            if ordinal <= 4 {
+                held.fulfill()
+                while !releaseIndependent.get() { try await Task.sleep(nanoseconds: 5_000_000) }
+            }
+            return "user.jwt.token"
+        })
+        let independent = expectation(description: "independent target remains owned")
+        independent.assertForOverFulfill = true
+        client.recognize(strokes: Self.strokes, isCurrent: { true }) { result in
+            XCTAssertNotNil(result?.onlineEvidence)
+            independent.fulfill()
+        }
+        for count in 1...3 {
+            client.recognize(strokes: Array(Self.evolvingSource.prefix(count)),
+                             isCurrent: { oldSourcesAreCurrent.get() }) { _ in
+                XCTFail("Obsolete source must not publish")
+            }
+        }
+        wait(for: [held], timeout: 1)
+        oldSourcesAreCurrent.set(false)
+        let latest = expectation(description: "latest target is not starved")
+        latest.assertForOverFulfill = true
+        client.recognize(strokes: Self.evolvingSource, isCurrent: { true }) { result in
+            XCTAssertNotNil(result?.onlineEvidence)
+            latest.fulfill()
+        }
+        wait(for: [latest], timeout: 2)
+        releaseIndependent.set(true)
+        wait(for: [independent], timeout: 2)
+        XCTAssertEqual(authCalls.get(), 5)
+        XCTAssertEqual(fixture.requestCount, 2)
+    }
+
+    func testSharedCropKeepsItsCurrentConsumerWhenAnotherConsumerBecomesObsolete() {
+        let firstIsCurrent = LockedValue(true)
+        let releaseAuth = LockedValue(false)
+        let authCalls = LockedValue(0)
+        let held = expectation(description: "shared crop authentication held")
+        let fixture = Fixture { request in (200, try Self.reply(Self.body(request))) }
+        defer { fixture.close() }
+        let client = fixture.client(tokenProvider: {
+            authCalls.update { $0 += 1 }
+            held.fulfill()
+            while !releaseAuth.get() { try await Task.sleep(nanoseconds: 5_000_000) }
+            return "user.jwt.token"
+        })
+        client.recognize(strokes: Self.strokes, isCurrent: { firstIsCurrent.get() }) { _ in
+            XCTFail("Obsolete consumer must not receive its coalesced answer")
+        }
+        let current = expectation(description: "current consumer receives shared answer")
+        current.assertForOverFulfill = true
+        client.recognize(strokes: Self.strokes, isCurrent: { true }) { result in
+            XCTAssertNotNil(result?.onlineEvidence)
+            current.fulfill()
+        }
+        wait(for: [held], timeout: 1)
+        firstIsCurrent.set(false)
+        releaseAuth.set(true)
+        wait(for: [current], timeout: 2)
+        XCTAssertEqual(authCalls.get(), 1)
+        XCTAssertEqual(fixture.requestCount, 1)
+    }
+
+    func testAReplyWithNoCurrentConsumerIsNotCached() {
+        let sourceIsCurrent = LockedValue(true)
+        let networkCalls = LockedValue(0)
+        let firstNetwork = expectation(description: "first source already reached the network")
+        let obsoleteCallback = expectation(description: "obsolete consumer receives nothing")
+        obsoleteCallback.isInverted = true
+        let fixture = Fixture { request in
+            let ordinal = networkCalls.modify { $0 += 1; return $0 }
+            if ordinal == 1 {
+                firstNetwork.fulfill()
+                Thread.sleep(forTimeInterval: 0.04)
+            }
+            return (200, try Self.reply(Self.body(request)))
+        }
+        defer { fixture.close() }
+        let client = fixture.client()
+        client.recognize(strokes: Self.strokes, isCurrent: { sourceIsCurrent.get() }) { _ in
+            obsoleteCallback.fulfill()
+        }
+        wait(for: [firstNetwork], timeout: 1)
+        sourceIsCurrent.set(false)
+        // Let the first valid HTTP answer finish with zero current consumers,
+        // without admission of another request pruning it first.
+        wait(for: [obsoleteCallback], timeout: 0.2)
+        let current = expectation(description: "new owner performs its own read")
+        current.assertForOverFulfill = true
+        client.recognize(strokes: Self.strokes, isCurrent: { true }) { result in
+            XCTAssertNotNil(result?.onlineEvidence)
+            current.fulfill()
+        }
+        wait(for: [current], timeout: 2)
+        XCTAssertEqual(fixture.requestCount, 2)
+    }
+
     func testRateLimitMalformedAndMismatchedResponsesQuietlyFallBack() {
         for kind in ["rate", "malformed", "wrong-id", "uncertain", "oversized"] {
             let fixture = Fixture { request in
@@ -159,6 +303,14 @@ final class OnlineChordInkRecognizerTests: XCTestCase {
         .init(x: 0, y: 25, timeOffset: 0.2), .init(x: 12, y: 30, timeOffset: 0.3)
     ])]
 
+    /// Public synthetic geometry, never a copy of a user's handwriting.
+    private static let evolvingSource = (0..<6).map { index in
+        InkStroke(points: [
+            .init(x: 30 + Double(index) * 8, y: 5, timeOffset: 0),
+            .init(x: 34 + Double(index) * 8, y: 18, timeOffset: 0.1)
+        ], creationTimeOffset: Double(index) * 0.25)
+    }
+
     private static func body(_ request: URLRequest) throws -> [String: Any] {
         var data = request.httpBody ?? Data()
         if data.isEmpty, let stream = request.httpBodyStream {
@@ -188,6 +340,9 @@ private final class LockedValue<Value>: @unchecked Sendable {
     func get() -> Value { lock.lock(); defer { lock.unlock() }; return value }
     func set(_ newValue: Value) { lock.lock(); value = newValue; lock.unlock() }
     func update(_ transform: (inout Value) -> Void) { lock.lock(); transform(&value); lock.unlock() }
+    func modify<Result>(_ transform: (inout Value) -> Result) -> Result {
+        lock.lock(); defer { lock.unlock() }; return transform(&value)
+    }
 }
 
 private final class Fixture {

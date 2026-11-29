@@ -144,7 +144,7 @@ function parsedRecognition(result) {
   return { status: value.status, chord: value.chord, alternatives: [...new Set(value.alternatives.filter(supportedChordText))] };
 }
 
-export function createCloudChordRecognitionHandler({ authenticate, reserve, apiKey, fetchImpl = fetch, upstreamTimeoutMilliseconds = 2500, observe } = {}) {
+export function createCloudChordRecognitionHandler({ authenticate, reserve, apiKey, fetchImpl = fetch, upstreamTimeoutMilliseconds = 4000, observe } = {}) {
   return async (request) => {
     const startedAt = Date.now();
     const technical = {};
@@ -208,7 +208,7 @@ export function createCloudChordRecognitionHandler({ authenticate, reserve, apiK
       const deadline = new Promise((_, reject) => {
         deadlineTimer = setTimeout(() => {
           controller.abort(); reject(new RequestFailure(504, "recognition_timeout"));
-        }, Math.max(1, Math.min(2800, upstreamTimeoutMilliseconds)));
+        }, Math.max(1, Math.min(4500, upstreamTimeoutMilliseconds)));
       });
       const completed = await Promise.race([work(), deadline]);
       return finish(200, completed.body, completed.outcome);

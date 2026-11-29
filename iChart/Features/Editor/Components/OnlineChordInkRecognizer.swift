@@ -7,9 +7,13 @@ import UIKit
 /// The only remote payload is a bounded crop reconstructed from one prepared
 /// chord target. It contains no chart title, neighboring music or user profile.
 final class OnlineChordInkRecognizer: OnlineChordInkRecognizing {
+    private struct Consumer {
+        let isCurrent: () -> Bool
+        let completion: (ChordInkRecognitionResult?) -> Void
+    }
     private struct Pending {
         let id: UUID
-        var completions: [(ChordInkRecognitionResult?) -> Void]
+        var consumers: [Consumer]
         var work: Task<Void, Never>?
         var deadline: DispatchWorkItem?
     }
@@ -42,7 +46,7 @@ final class OnlineChordInkRecognizer: OnlineChordInkRecognizing {
         session: URLSession? = nil,
         isNetworkAvailable: (() -> Bool)? = nil,
         isEnabled: @escaping () -> Bool = { true },
-        timeout: TimeInterval = 3
+        timeout: TimeInterval = 5
     ) {
         self.publishableKey = publishableKey
         self.tokenProvider = tokenProvider
@@ -91,30 +95,41 @@ final class OnlineChordInkRecognizer: OnlineChordInkRecognizing {
     }
 
     func recognize(strokes: [InkStroke], completion: @escaping (ChordInkRecognitionResult?) -> Void) {
+        recognize(strokes: strokes, isCurrent: { true }, completion: completion)
+    }
+
+    func recognize(strokes: [InkStroke], isCurrent: @escaping () -> Bool,
+                   completion: @escaping (ChordInkRecognitionResult?) -> Void) {
         state.async { [weak self] in
-            guard let self else { completion(nil); return }
+            guard let self else { if isCurrent() { completion(nil) }; return }
+            // A growing target supersedes its exact prior session work ID.
+            // Reclaim only requests which no current consumer still owns;
+            // spatial proximity and stroke-prefix guesses are not ownership.
+            self.pruneObsoleteConsumers()
+            guard isCurrent() else { return }
+            let consumer = Consumer(isCurrent: isCurrent, completion: completion)
             guard self.isEnabled(), self.networkAvailable,
                   self.endpoint != nil, !self.publishableKey.isEmpty,
                   Date() >= self.unavailableUntil,
                   Self.hasBoundedSource(strokes) else {
-                self.deliver(nil, to: [completion]); return
+                self.deliver(nil, to: [consumer]); return
             }
             let encoder = JSONEncoder()
             encoder.outputFormatting = .sortedKeys
             guard let sourceData = try? encoder.encode(strokes) else {
-                self.deliver(nil, to: [completion]); return
+                self.deliver(nil, to: [consumer]); return
             }
             let sourceKey = Self.digest(sourceData)
             if self.pending[sourceKey] != nil {
-                self.pending[sourceKey]?.completions.append(completion)
+                self.pending[sourceKey]?.consumers.append(consumer)
                 return
             }
-            guard self.pending.count < 4 else { self.deliver(nil, to: [completion]); return }
+            guard self.pending.count < 4 else { self.deliver(nil, to: [consumer]); return }
             let requestID = UUID()
             let deadline = DispatchWorkItem { [weak self] in
                 self?.finish(key: sourceKey, id: requestID, result: nil, cooldown: 10)
             }
-            self.pending[sourceKey] = Pending(id: requestID, completions: [completion], deadline: deadline)
+            self.pending[sourceKey] = Pending(id: requestID, consumers: [consumer], deadline: deadline)
             self.state.asyncAfter(deadline: .now() + self.timeout, execute: deadline)
             let work = Task { [weak self] in
                 guard let self else { return }
@@ -195,9 +210,13 @@ final class OnlineChordInkRecognizer: OnlineChordInkRecognizing {
                         cooldown: TimeInterval = 0) {
         state.async {
             guard let entry = self.pending[key], entry.id == id else { return }
+            let currentConsumers = entry.consumers.filter { $0.isCurrent() }
             self.pending.removeValue(forKey: key)
             entry.deadline?.cancel()
             entry.work?.cancel()
+            // Supersession is neither a network failure nor a fallback answer.
+            // Obsolete replies cannot impose a cooldown or seed the cache.
+            guard !currentConsumers.isEmpty else { return }
             if cooldown > 0 { self.unavailableUntil = Date().addingTimeInterval(cooldown) }
             let accepted = self.isEnabled() && self.networkAvailable ? result : nil
             if let accepted, let cacheKey {
@@ -205,12 +224,30 @@ final class OnlineChordInkRecognizer: OnlineChordInkRecognizing {
                 self.cached[cacheKey] = Cached(result: accepted, expiry: Date().addingTimeInterval(60))
                 while self.cacheOrder.count > 192 { self.cached.removeValue(forKey: self.cacheOrder.removeFirst()) }
             }
-            self.deliver(accepted, to: entry.completions)
+            self.deliver(accepted, to: currentConsumers)
         }
     }
 
-    private func deliver(_ result: ChordInkRecognitionResult?, to completions: [(ChordInkRecognitionResult?) -> Void]) {
-        callbackQueue.async { completions.forEach { $0(result) } }
+    private func pruneObsoleteConsumers() {
+        for key in Array(pending.keys) {
+            guard var entry = pending[key] else { continue }
+            entry.consumers.removeAll { !$0.isCurrent() }
+            if entry.consumers.isEmpty {
+                pending.removeValue(forKey: key)
+                entry.deadline?.cancel()
+                entry.work?.cancel()
+            } else {
+                pending[key] = entry
+            }
+        }
+    }
+
+    private func deliver(_ result: ChordInkRecognitionResult?, to consumers: [Consumer]) {
+        callbackQueue.async {
+            for consumer in consumers where consumer.isCurrent() {
+                consumer.completion(result)
+            }
+        }
     }
 
     private static func hasBoundedSource(_ strokes: [InkStroke]) -> Bool {

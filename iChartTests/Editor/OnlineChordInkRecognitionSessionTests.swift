@@ -298,6 +298,126 @@ final class OnlineChordInkRecognitionSessionTests: XCTestCase {
         }
     }
 
+    func testGrowingPrefixesExposeObsoleteConsumerGuardsWithoutCancellingAnIndependentTarget() {
+        let provider = HeldOnlineChordRecognizer()
+        let native = CountingOnlineFallbackRecognizer()
+        let session = makeSession(provider, native, timeout: 6)
+        let prefix = request(0)
+        var independent = request(100)
+        let initial = expectation(description: "first prefix and independent target")
+        initial.expectedFulfillmentCount = 2
+        provider.onRequest = { _ in initial.fulfill() }
+        session.startIncremental(requests: [prefix, independent]) { _ in
+            XCTFail("The superseded census must not receive a result")
+        }
+        wait(for: [initial], timeout: 1)
+        for count in [2, 3, 4, 6] {
+            var growing = prefix
+            growing.requestID = UUID()
+            growing.strokes = (0..<count).map { request(Double($0) * 3).strokes[0] }
+            growing.drawingData = Data([UInt8(count)])
+            independent.requestID = UUID()
+            let admitted = expectation(description: "prefix of \(count) strokes")
+            provider.onRequest = { _ in admitted.fulfill() }
+            session.startIncremental(requests: [growing, independent]) { _ in
+                XCTFail("Only the final census callback may receive an answer")
+            }
+            wait(for: [admitted], timeout: 1)
+            for obsoleteCount in [1, 2, 3, 4] where obsoleteCount < count {
+                XCTAssertEqual(provider.isCurrent(marker: 0, strokeCount: obsoleteCount), false,
+                    "Transport must be able to release the obsolete prefix's consumer")
+            }
+            XCTAssertEqual(provider.isCurrent(marker: 0, strokeCount: count), true)
+            XCTAssertEqual(provider.isCurrent(marker: 100, strokeCount: 1), true,
+                "A neighboring source change must not invalidate the independent target")
+        }
+        var latest = prefix
+        latest.requestID = UUID()
+        latest.strokes = (0..<6).map { request(Double($0) * 3).strokes[0] }
+        latest.drawingData = Data([6])
+        let independentDone = expectation(description: "independent target publishes without waiting")
+        let fullSourceDone = expectation(description: "complete source publishes after its delayed read")
+        let latestIndependentID = independent.requestID
+        session.startIncremental(requests: [latest, independent]) { payload in
+            XCTAssertTrue([latest.requestID, latestIndependentID].contains(payload.requestID))
+            if payload.requestID == latest.requestID {
+                XCTAssertEqual(payload.strokes, latest.strokes)
+                XCTAssertEqual(payload.drawingData, latest.drawingData)
+                fullSourceDone.fulfill()
+            } else {
+                independentDone.fulfill()
+            }
+        }
+        session.cancelBatchWork()
+        XCTAssertEqual(provider.isCurrent(marker: 0, strokeCount: 6), true)
+        XCTAssertEqual(provider.isCurrent(marker: 100, strokeCount: 1), true)
+        for count in [1, 2, 3, 4] { provider.deliver(marker: 0, strokeCount: count, Self.result("F")) }
+        provider.deliver(marker: 100, Self.result("G7"))
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 2) {
+            provider.deliver(marker: 0, strokeCount: 6, Self.result("Cmaj7"))
+        }
+        wait(for: [independentDone], timeout: 1)
+        wait(for: [fullSourceDone], timeout: 3)
+        XCTAssertEqual(provider.requestCount, 6, "Four superseded prefixes, one final prefix, one unchanged target")
+        XCTAssertEqual(native.callCount, 0)
+    }
+
+    func testManualSourceSupersessionExposesOnlyTheLatestOperationAsCurrent() {
+        let provider = HeldOnlineChordRecognizer()
+        let native = CountingOnlineFallbackRecognizer()
+        let session = makeSession(provider, native)
+        let first = expectation(description: "first manual source")
+        provider.onRequest = { _ in first.fulfill() }
+        session.start(request: request(0)) { _ in XCTFail("Obsolete manual source must not publish") }
+        wait(for: [first], timeout: 1)
+        XCTAssertEqual(provider.isCurrent(marker: 0, strokeCount: 1), true)
+        let second = expectation(description: "replacement manual source")
+        provider.onRequest = { _ in second.fulfill() }
+        let current = request(100)
+        let done = expectation(description: "latest manual result")
+        session.start(request: current) { payload in
+            XCTAssertEqual(payload.requestID, current.requestID)
+            XCTAssertEqual(payload.strokes, current.strokes)
+            XCTAssertEqual(payload.result.match?.displayText, "G7")
+            done.fulfill()
+        }
+        wait(for: [second], timeout: 1)
+        XCTAssertEqual(provider.isCurrent(marker: 0, strokeCount: 1), false)
+        XCTAssertEqual(provider.isCurrent(marker: 100, strokeCount: 1), true)
+        provider.deliver(marker: 0, nil)
+        provider.deliver(marker: 100, Self.result("G7"))
+        wait(for: [done], timeout: 1)
+        XCTAssertEqual(native.callCount, 0)
+    }
+
+    func testManualAndBatchCancellationMakeEveryTransportConsumerGuardFalse() {
+        for batch in [false, true] {
+            let provider = HeldOnlineChordRecognizer()
+            let native = CountingOnlineFallbackRecognizer()
+            let session = makeSession(provider, native)
+            let sent = expectation(description: "manual consumers sent")
+            sent.expectedFulfillmentCount = batch ? 2 : 1
+            provider.onRequest = { _ in sent.fulfill() }
+            let unexpected = expectation(description: "cancelled manual result")
+            unexpected.isInverted = true
+            if batch {
+                session.startBatch(requests: [request(0), request(100)]) { _ in unexpected.fulfill() }
+            } else {
+                session.start(request: request(0)) { _ in unexpected.fulfill() }
+            }
+            wait(for: [sent], timeout: 1)
+            session.cancelPendingWork()
+            XCTAssertEqual(provider.isCurrent(marker: 0, strokeCount: 1), false)
+            provider.deliver(marker: 0, Self.result("F"))
+            if batch {
+                XCTAssertEqual(provider.isCurrent(marker: 100, strokeCount: 1), false)
+                provider.deliver(marker: 100, nil)
+            }
+            wait(for: [unexpected], timeout: 0.08)
+            XCTAssertEqual(native.callCount, 0)
+        }
+    }
+
     private func makeSession(_ online: HeldOnlineChordRecognizer, _ native: CountingOnlineFallbackRecognizer,
                              timeout: TimeInterval = 2) -> ChordInkRecognitionSession {
         ChordInkRecognitionSession(queue: DispatchQueue(label: "ichart.tests.online.session.\(UUID())"),
@@ -320,7 +440,12 @@ final class OnlineChordInkRecognitionSessionTests: XCTestCase {
 
 private final class HeldOnlineChordRecognizer: OnlineChordInkRecognizing {
     private let lock = NSLock()
-    private var requests: [([InkStroke], (ChordInkRecognitionResult?) -> Void)] = []
+    private struct Request {
+        let strokes: [InkStroke]
+        let isCurrent: () -> Bool
+        let completion: (ChordInkRecognitionResult?) -> Void
+    }
+    private var requests: [Request] = []
     private var requestHandler: ((Int) -> Void)?
     var onRequest: ((Int) -> Void)? {
         get {
@@ -343,25 +468,45 @@ private final class HeldOnlineChordRecognizer: OnlineChordInkRecognizing {
     var receivedStrokes: [[InkStroke]] {
         lock.lock()
         defer { lock.unlock() }
-        return requests.map(\.0)
+        return requests.map(\.strokes)
     }
     func recognize(strokes: [InkStroke], completion: @escaping (ChordInkRecognitionResult?) -> Void) {
+        recognize(strokes: strokes, isCurrent: { true }, completion: completion)
+    }
+    func recognize(strokes: [InkStroke], isCurrent: @escaping () -> Bool,
+                   completion: @escaping (ChordInkRecognitionResult?) -> Void) {
         lock.lock()
         let index = requests.count
-        requests.append((strokes, completion))
+        requests.append(.init(strokes: strokes, isCurrent: isCurrent, completion: completion))
         let callback = requestHandler
         lock.unlock()
         callback?(index)
     }
+    func isCurrent(marker: Double, strokeCount: Int) -> Bool? {
+        lock.lock()
+        let predicate = requests.first {
+            $0.strokes.first?.points.first?.x == marker && $0.strokes.count == strokeCount
+        }?.isCurrent
+        lock.unlock()
+        return predicate?()
+    }
     func deliver(_ index: Int, _ result: ChordInkRecognitionResult?) {
         lock.lock()
-        let completion = requests[index].1
+        let completion = requests[index].completion
         lock.unlock()
         completion(result)
     }
     func deliver(marker: Double, _ result: ChordInkRecognitionResult?) {
+        deliverMatching(marker: marker, strokeCount: nil, result)
+    }
+    func deliver(marker: Double, strokeCount: Int, _ result: ChordInkRecognitionResult?) {
+        deliverMatching(marker: marker, strokeCount: strokeCount, result)
+    }
+    private func deliverMatching(marker: Double, strokeCount: Int?, _ result: ChordInkRecognitionResult?) {
         lock.lock()
-        let completion = requests.first { $0.0.first?.points.first?.x == marker }?.1
+        let completion = requests.first {
+            $0.strokes.first?.points.first?.x == marker && (strokeCount == nil || $0.strokes.count == strokeCount)
+        }?.completion
         lock.unlock()
         guard let completion else { XCTFail("No such pending target"); return }
         completion(result)

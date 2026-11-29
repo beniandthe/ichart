@@ -642,3 +642,35 @@ for (const alternatives of [null, {}, "G7", [null], [7], ["G7", false]]) {
     assert.deepEqual(await reply.json(), { error: "invalid_recognition" });
   });
 }
+
+
+test("a valid provider read beyond the former 2.5-second margin completes within the new total deadline", { timeout: 6_000 }, async () => {
+  const events = [];
+  const { handler } = fixture({ observe: (event) => events.push(event), fetchImpl: async () => {
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    return providerResponse({ status: "recognized", chord: "Cmaj7", alternatives: [] });
+  } });
+  const reply = await handler(request());
+  assert.equal(reply.status, 200);
+  assert.equal((await reply.json()).chord, "Cmaj7");
+  assert.equal(events.length, 1);
+  assert.equal(events[0].outcome, "recognized");
+  assert.ok(events[0].latencyMilliseconds >= 2_900);
+  checkTechnicalOnly(events[0], ["Cmaj7"]);
+});
+
+test("an oversized server deadline cannot allow an upstream request to wait indefinitely", { timeout: 6_500 }, async () => {
+  const events = [];
+  let providerSignal;
+  const { handler } = fixture({ observe: (event) => events.push(event), upstreamTimeoutMilliseconds: 60_000,
+    fetchImpl: async (_url, init) => { providerSignal = init.signal; return new Promise(() => {}); } });
+  const began = performance.now();
+  const reply = await handler(request());
+  const elapsed = performance.now() - began;
+  assert.equal(reply.status, 504);
+  assert.ok(elapsed >= 4_200 && elapsed < 6_000);
+  assert.equal(providerSignal.aborted, true);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].errorCode, "recognition_timeout");
+  checkTechnicalOnly(events[0]);
+});
