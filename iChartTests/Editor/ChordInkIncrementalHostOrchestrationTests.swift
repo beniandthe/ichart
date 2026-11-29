@@ -11,6 +11,230 @@ import XCTest
 final class ChordInkIncrementalHostOrchestrationTests: XCTestCase {
     private let pageSize = CGSize(width: 900, height: 1_400)
 
+    func testEarlierCommitReusesLaterHTTPRequestInSimpleAutomaticFlow() async throws {
+        try await exerciseOriginHandoff(style: .simpleChordSheet, manual: false)
+    }
+
+    func testEarlierCommitReusesLaterHTTPRequestInRhythmAutomaticFlow() async throws {
+        try await exerciseOriginHandoff(style: .rhythmSectionSheet, manual: false)
+    }
+
+    func testEarlierEraseReusesLaterHTTPRequestInSimpleManualFlow() async throws {
+        try await exerciseOriginHandoff(style: .simpleChordSheet, manual: true)
+    }
+
+    func testEarlierEraseReusesLaterHTTPRequestInRhythmManualFlow() async throws {
+        try await exerciseOriginHandoff(style: .rhythmSectionSheet, manual: true)
+    }
+
+    func testScopeReplacementKeepsBothUnchangedTrailingHTTPRequestsBeforePruning() async throws {
+        try await exerciseWholeCensusHandoff(finishesInsideHandoff: false)
+        try await exerciseWholeCensusHandoff(finishesInsideHandoff: true)
+    }
+
+    private func exerciseWholeCensusHandoff(finishesInsideHandoff: Bool) async throws {
+        let firstG = expectation(description: "G HTTP is held")
+        let firstF = expectation(description: "F read completes before scope replacement")
+        let survivors = expectation(description: "both replacement envelopes receive their shared reads")
+        survivors.expectedFulfillmentCount = 2
+        survivors.assertForOverFulfill = true
+        let fixture = OriginHandoffTransport(onFirstG: { firstG.fulfill() })
+        let session = ChordInkRecognitionSession(queue: .init(label: "scope-http-handoff"),
+            recognizer: ChordInkRecognizer(), onlineRecognizer: fixture, allowsPersonalInk: false)
+        defer { session.cancelPendingWork(); fixture.close() }
+        let f = fStroke(), g = gStroke()
+        let a = stroke([CGPoint(x: 440, y: 44), CGPoint(x: 452, y: 12), CGPoint(x: 465, y: 44),
+            CGPoint(x: 458, y: 29), CGPoint(x: 446, y: 29)], seed: 19)
+        let page = PKDrawing(strokes: [f, g, a])
+        let prepared = PencilKitInkAdapter.inkStrokes(from: page)
+        XCTAssertEqual(prepared.count, 3)
+        let requests = prepared.enumerated().map { index, source in
+            ChordInkRecognitionSessionRequest(requestID: UUID(), scheduledAt: Date(), requestedDelay: 0,
+                strokes: [source], drawingData: PKDrawing(strokes: [[f, g, a][index]]).dataRepresentation(),
+                target: (UUID(), 0.3), options: .live)
+        }
+        var originalPublications: [UUID] = []
+        session.startIncremental(requests: requests) { payload in
+            originalPublications.append(payload.requestID)
+            if payload.result.match?.displayText == "F" { firstF.fulfill() }
+        }
+        await fulfillment(of: [firstG, firstF], timeout: 3)
+        let bothStarted = await eventually { fixture.aPOSTCount == 1 }
+        XCTAssertTrue(bothStarted)
+        let remaining = PencilKitInkAdapter.inkStrokes(from: PKDrawing(strokes: [g, a]))
+        var latest = Array(requests.dropFirst())
+        for index in latest.indices {
+            latest[index].requestID = UUID()
+            latest[index].target.measureID = UUID()
+            latest[index].strokes = [remaining[index]]
+        }
+        // The host already validated these successor sources before its
+        // layout/scope reset; old work IDs are invalid in either ordering.
+        session.cancelIncrementalWork(replacingOnlineSources: latest)
+        if finishesInsideHandoff {
+            fixture.releaseG()
+            let completedInsideGap = await eventually { fixture.heldResponseCount == 2 }
+            XCTAssertTrue(completedInsideGap,
+                "Both HTTP answers must actually complete while no replacement publication work exists")
+            XCTAssertEqual(originalPublications, [requests[0].requestID])
+        }
+        var currentPublications: [ChordInkRecognitionProposalPayload] = []
+        session.startIncremental(requests: latest) { payload in
+            currentPublications.append(payload); survivors.fulfill()
+        }
+        let replacementCallsStarted = await eventually { fixture.gLogicalCallCount >= 2 }
+        XCTAssertTrue(replacementCallsStarted)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(fixture.gPOSTCount, 1)
+        XCTAssertEqual(fixture.aPOSTCount, 1,
+            "Attaching G must not prune unchanged A before A's replacement consumer reaches transport")
+        fixture.releaseG()
+        await fulfillment(of: [survivors], timeout: 3)
+        XCTAssertEqual(originalPublications, [requests[0].requestID],
+            "Obsolete G/A work IDs may keep resource leases but must never publish old placement")
+        XCTAssertEqual(Set(currentPublications.map(\.requestID)), Set(latest.map(\.requestID)))
+        for payload in currentPublications {
+            let current = try XCTUnwrap(latest.first { $0.requestID == payload.requestID })
+            XCTAssertEqual(payload.strokes, current.strokes)
+            XCTAssertEqual(payload.drawingData, current.drawingData)
+            XCTAssertEqual(payload.target.measureID, current.target.measureID)
+        }
+        XCTAssertEqual(fixture.gPOSTCount, 1)
+        XCTAssertEqual(fixture.aPOSTCount, 1)
+    }
+
+    /// The real URLSession transport holds G while the normal canvas consumes
+    /// (Automatic) or the user erases (Manual) the earlier F. A new current
+    /// envelope may replace the old one; its unchanged crop must retain one
+    /// HTTP request, then commit with the latest original source ownership.
+    private func exerciseOriginHandoff(style: ChartLayoutStyle, manual: Bool) async throws {
+        let gStarted = expectation(description: "later source reached the intercepted HTTP boundary")
+        let fRendered = manual ? nil : expectation(description: "earlier chord rendered independently")
+        let allRendered = expectation(description: "current later source rendered and cleared")
+        let fixture = OriginHandoffTransport(onFirstG: { gStarted.fulfill() })
+        let host = try makeHost(ChordInkRecognizer(), style: style, manual: manual)
+        host.view.chordInkOnlineRecognizer = fixture
+        defer {
+            host.view.onChordInkDraftPreviewChanged = nil
+            host.view.recognizesChordInk = false
+            host.window.isHidden = true
+            fixture.close()
+        }
+        let f = fStroke()
+        let g = gStroke()
+        var didRenderF = false
+        var didRenderG = false
+        var gPublications = 0
+        host.view.onChordInkDraftPreviewChanged = { payloads in
+            let state = self.previewState(payloads, chart: host.view.chart)
+            host.view.chordPreviewState = state
+            if let payload = payloads.first(where: { $0.result.match?.displayText == "G" }) {
+                gPublications += 1
+                XCTAssertEqual(payload.strokes.map(\.creationTimeOffset), [0],
+                    "Publication must carry the current source envelope, not the obsolete page clock")
+                XCTAssertEqual(payload.targetLifecycle?.ownership.preparedStrokes, payload.strokes)
+                XCTAssertTrue(ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(
+                    expected: PKDrawing(strokes: [g]),
+                    current: try! PKDrawing(data: payload.drawingData)))
+            }
+            if manual {
+                guard !didRenderG, state.draftChords.contains(where: { $0.previewText == "G" }),
+                    let outcome = host.view.renderChordDraftAtomically(chart: host.view.chart, state: state) else { return }
+                didRenderG = true
+                host.view.chart = outcome.chart
+                XCTAssertEqual(outcome.result.renderedChordCount, 1)
+                allRendered.fulfill()
+            } else {
+                guard let input = host.coordinator.lastInputAt else { return }
+                if !didRenderF, state.draftChords.contains(where: { $0.previewText == "F" }),
+                   let outcome = host.view.renderChordDraftAutomatically(chart: host.view.chart,
+                        state: state, now: Date(), lastInputAt: input) {
+                    didRenderF = true
+                    XCTAssertEqual(outcome.result.renderedChordCount, 1)
+                    fRendered?.fulfill()
+                } else if !didRenderG, state.draftChords.contains(where: { $0.previewText == "G" }),
+                          let outcome = host.view.renderChordDraftAutomatically(chart: host.view.chart,
+                            state: state, now: Date(), lastInputAt: input) {
+                    didRenderG = true
+                    XCTAssertEqual(outcome.result.renderedChordCount, 1)
+                    allRendered.fulfill()
+                }
+            }
+        }
+        host.view.canvasViewDidBeginUsingTool(host.canvas)
+        host.canvas.drawing = PKDrawing(strokes: [f, g])
+        host.view.canvasViewDrawingDidChange(host.canvas)
+        host.view.canvasViewDidEndUsingTool(host.canvas)
+        await fulfillment(of: [gStarted], timeout: 4)
+        if manual {
+            host.view.canvasViewDidBeginUsingTool(host.canvas)
+            host.canvas.drawing = PKDrawing(strokes: [g])
+            host.view.canvasViewDrawingDidChange(host.canvas)
+            host.view.canvasViewDidEndUsingTool(host.canvas)
+            let preparedAgain = await eventually { fixture.gLogicalCallCount >= 2 }
+            XCTAssertTrue(preparedAgain, "The manual source change must prepare its new current envelope")
+        } else {
+            await fulfillment(of: [try XCTUnwrap(fRendered)], timeout: 4)
+            let currentCensus = await eventually { host.view.hasCurrentAutomaticChordCensus }
+            XCTAssertTrue(currentCensus)
+        }
+        // Allow asynchronous transport admission/pruning to observe that
+        // current census while G's network response remains deliberately held.
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(fixture.gPOSTCount, 1,
+            "Unchanged later ink must not pay for a restarted HTTP request after the page clock rebases")
+        XCTAssertEqual(host.view.chart.measures.flatMap(\.chordEvents).map(\.rawInput), manual ? [] : ["F"])
+        XCTAssertTrue(ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(
+            expected: PKDrawing(strokes: [g]), current: host.canvas.drawing))
+        fixture.releaseG()
+        if !manual {
+            // The real editor retries a trailing target at its existing
+            // automatic deadline; this component fixture drives that timer
+            // with real elapsed time, without forging Pencil input times.
+            _ = await eventually(timeout: 3) {
+                if didRenderG { return true }
+                guard host.view.chordPreviewState.draftChords.contains(where: { $0.previewText == "G" }),
+                    let input = host.coordinator.lastInputAt,
+                    let outcome = host.view.renderChordDraftAutomatically(chart: host.view.chart,
+                        state: host.view.chordPreviewState, now: Date(), lastInputAt: input) else { return false }
+                didRenderG = true
+                XCTAssertEqual(outcome.result.renderedChordCount, 1)
+                allRendered.fulfill()
+                return true
+            }
+        }
+        await fulfillment(of: [allRendered], timeout: 4)
+        XCTAssertEqual(fixture.gPOSTCount, 1)
+        XCTAssertEqual(gPublications, 1, "Only the latest current envelope may publish the answer")
+        let events = host.view.chart.measures.flatMap(\.chordEvents)
+        XCTAssertEqual(events.map(\.rawInput), manual ? ["G"] : ["F", "G"])
+        XCTAssertNil(host.view.chart.pageHandwrittenChordData)
+        XCTAssertTrue(host.canvas.drawing.strokes.isEmpty)
+        for (event, original) in zip(events, manual ? [g] : [f, g]) {
+            let archived = try PKDrawing(data: XCTUnwrap(event.sourceInkData))
+            XCTAssertTrue(ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(
+                expected: PKDrawing(strokes: [original]), current: archived))
+            XCTAssertEqual(archived.strokes.first?.path.creationDate, original.path.creationDate,
+                "Recognition identity must not rewrite the original archive clock")
+            XCTAssertTrue(event.sourceRecognitionPipelineVersion?.contains("online:openai@gpt-6.1-terra") == true)
+        }
+        let reopened = try ChartPersistenceCoders.decoder.decode(Chart.self,
+            from: ChartPersistenceCoders.encoder.encode(host.view.chart))
+        XCTAssertEqual(reopened, host.view.chart)
+        print("ORIGIN_HANDOFF_HTTP", "style", style, "manual", manual,
+            "G_POST_count", fixture.gPOSTCount, "G_session_calls", fixture.gLogicalCallCount,
+            "G_publications", gPublications, "draft_clear", host.canvas.drawing.strokes.isEmpty)
+    }
+
+    private func eventually(timeout: TimeInterval = 3, _ predicate: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if predicate() { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return predicate()
+    }
+
     func testActualInputRendersFWhileGReaderIsStillBlockedAndRetainsExactGSource() async throws {
         let gStarted = expectation(description: "G entered its reader")
         let fRendered = expectation(description: "F rendered independently of G")
@@ -148,15 +372,16 @@ final class ChordInkIncrementalHostOrchestrationTests: XCTestCase {
         let coordinator: ChordInkDraftRenderCoordinator
     }
 
-    private func makeHost(_ recognizer: any ChordInkRecognizing) throws -> Host {
-        var chart = Chart.draft(title: "Incremental host orchestration", layoutStyle: .simpleChordSheet)
+    private func makeHost(_ recognizer: any ChordInkRecognizing,
+        style: ChartLayoutStyle = .simpleChordSheet, manual: Bool = false) throws -> Host {
+        var chart = Chart.draft(title: "Incremental host orchestration", layoutStyle: style)
         chart.completeInitialSetup(title: chart.title, key: .cMajor,
             meter: Meter(numerator: 4, denominator: 4), staffStyle: .fiveLine, startingMeasureCount: 4)
         let view = LeadSheetCanvasUIKitView(frame: CGRect(origin: .zero, size: pageSize),
             chordInkRecognizer: recognizer)
         view.chart = chart
         view.interactionMode = .chordEntry
-        view.manualRenderWithPreview = false
+        view.manualRenderWithPreview = manual
         let coordinator = ChordInkDraftRenderCoordinator()
         view.chordDraftRenderCoordinator = coordinator
         let controller = UIViewController()
@@ -214,6 +439,149 @@ final class ChordInkIncrementalHostOrchestrationTests: XCTestCase {
                 creationDate: Date(timeIntervalSinceReferenceDate: Double(seed))),
             transform: .identity, mask: nil, randomSeed: seed)
     }
+}
+
+/// All HTTP traffic is intercepted in memory. This counts actual POSTs from
+/// the production client rather than mistaking session envelopes for uploads.
+private final class OriginHandoffTransport: OnlineChordInkRecognizing {
+    private let host: String
+    private let lock = NSLock()
+    private var labels: [String: String] = [:]
+    private var heldG: [(OriginHandoffURLProtocol, String)] = []
+    private var released = false
+    private var gCalls = 0
+    private var gPOSTs = 0
+    private var aPOSTs = 0
+    private var completedHeldResponses = 0
+    private let onFirstG: () -> Void
+    private let networkSession: URLSession
+    private let reader: OnlineChordInkRecognizer
+
+    init(onFirstG: @escaping () -> Void) {
+        let host = "origin-handoff-\(UUID().uuidString.lowercased()).invalid"
+        self.host = host
+        self.onFirstG = onFirstG
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OriginHandoffURLProtocol.self]
+        networkSession = URLSession(configuration: configuration)
+        reader = OnlineChordInkRecognizer(backendURL: URL(string: "https://\(host)")!,
+            publishableKey: "synthetic-test-project", tokenProvider: { "synthetic.user.token" },
+            session: networkSession, isNetworkAvailable: { true }, timeout: 5)
+        OriginHandoffURLProtocol.install(host: host) { [weak self] request in self?.receive(request) }
+    }
+    var gLogicalCallCount: Int { lock.withLock { gCalls } }
+    var gPOSTCount: Int { lock.withLock { gPOSTs } }
+    var aPOSTCount: Int { lock.withLock { aPOSTs } }
+    var heldResponseCount: Int { lock.withLock { completedHeldResponses } }
+    func recognize(strokes: [InkStroke], completion: @escaping (ChordInkRecognitionResult?) -> Void) {
+        recognize(strokes: strokes, isCurrent: { true }, completion: completion)
+    }
+    func recognize(strokes: [InkStroke], isCurrent: @escaping () -> Bool,
+        completion: @escaping (ChordInkRecognitionResult?) -> Void) {
+        let x = strokes.first?.bounds.minX ?? 0
+        let label = x < 100 ? "F" : (x < 400 ? "G" : "A")
+        if let png = OnlineChordInkRasterizer.pngData(strokes: strokes) {
+            lock.withLock {
+                labels[png.base64EncodedString()] = label
+                if label == "G" { gCalls += 1 }
+            }
+        }
+        reader.recognize(strokes: strokes, isCurrent: isCurrent) { [weak self] result in
+            if label != "F" { self?.lock.withLock { self?.completedHeldResponses += 1 } }
+            completion(result)
+        }
+    }
+    func releaseG() {
+        let requests = lock.withLock { () -> [(OriginHandoffURLProtocol, String)] in
+            released = true
+            let result = heldG; heldG.removeAll(); return result
+        }
+        requests.forEach { $0.0.respond(chord: $0.1) }
+    }
+    func close() {
+        releaseG()
+        networkSession.invalidateAndCancel()
+        OriginHandoffURLProtocol.remove(host: host)
+    }
+    private func receive(_ protocolRequest: OriginHandoffURLProtocol) {
+        do {
+            let body = try protocolRequest.body()
+            let image = try XCTUnwrap(body["imagePNGBase64"] as? String)
+            let label = try XCTUnwrap(lock.withLock { labels[image] })
+            if label != "F" {
+                let action = lock.withLock { () -> (Bool, Bool) in
+                    if label == "G" { gPOSTs += 1 } else { aPOSTs += 1 }
+                    if !released { heldG.append((protocolRequest, label)) }
+                    return (label == "G" && gPOSTs == 1, released)
+                }
+                if action.0 { onFirstG() }
+                if action.1 { protocolRequest.respond(chord: label) }
+            } else {
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.06) {
+                    protocolRequest.respond(chord: "F")
+                }
+            }
+        } catch {
+            XCTFail("Invalid intercepted production HTTP request: \(error)")
+            protocolRequest.fail(error)
+        }
+    }
+}
+
+private final class OriginHandoffURLProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    private static var handlers: [String: (OriginHandoffURLProtocol) -> Void] = [:]
+    private let responseLock = NSLock()
+    private var stopped = false
+    private var parsedBody: [String: Any]?
+    static func install(host: String, handler: @escaping (OriginHandoffURLProtocol) -> Void) {
+        lock.withLock { handlers[host] = handler }
+    }
+    static func remove(host: String) { lock.withLock { handlers.removeValue(forKey: host) } }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let handler = Self.lock.withLock { Self.handlers[request.url?.host ?? ""] }
+        guard let handler else { fail(URLError(.unsupportedURL)); return }
+        handler(self)
+    }
+    override func stopLoading() { responseLock.withLock { stopped = true } }
+    func body() throws -> [String: Any] {
+        if let parsedBody { return parsedBody }
+        let data: Data
+        if let direct = request.httpBody { data = direct }
+        else {
+            let stream = try XCTUnwrap(request.httpBodyStream)
+            stream.open(); defer { stream.close() }
+            var result = Data(); var buffer = [UInt8](repeating: 0, count: 4_096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                result.append(buffer, count: count)
+            }
+            data = result
+        }
+        let parsed = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        parsedBody = parsed
+        return parsed
+    }
+    func respond(chord: String) {
+        responseLock.lock(); defer { responseLock.unlock() }
+        guard !stopped else { return }
+        do {
+            let body = try body()
+            let data = try JSONSerialization.data(withJSONObject: [
+                "requestID": try XCTUnwrap(body["requestID"]), "status": "recognized", "chord": chord,
+                "alternatives": [], "provider": "openai", "model": "gpt-6.1-terra"
+            ])
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch { client?.urlProtocol(self, didFailWithError: error) }
+    }
+    func fail(_ error: Error) { client?.urlProtocol(self, didFailWithError: error) }
 }
 
 private final class HostOrchestrationBlockingRecognizer: ChordInkRecognizing {

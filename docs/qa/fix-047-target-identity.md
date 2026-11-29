@@ -1,0 +1,33 @@
+# FIX-047: retain one online read for an unchanged surviving chord
+
+Task: focused source-identity and transport-resource handoff repair. Owner: Codex pipeline audit; recipient: the FIX-047 integration owner. Checkout: `/private/tmp/ichart-cloud-recognition-20261129/readonly-native-origin/source`; branch: `codex/fix-047-stable-target-identity`; base: `417b7c5c233e40564ff32af40da428ed2654a3a2`.
+
+## Problem and change
+
+The page-wide PencilKit adapter clock rebases when earlier ink is consumed or erased. An unchanged later chord therefore changed from, for example, creation offset `1` to `0`. That offset was included in the incremental/cache identity and the online client's exact input hash. Separately, committing a neighbor legitimately changes the full page-layout scope and invalidates old publication work. Session calls after that reset are new envelopes, not necessarily new uploads.
+
+The initial native component regression observed two session requests for unchanged G after F committed. A subsequent regression at the production URLSession boundary confirmed **two actual G POSTs** on unchanged base 417b in Simple Chord Sheet / Automatic. It uses public synthetic F/G geometry and an in-memory URLProtocol server, never the paid API. The exact original component-only red, the HTTP red patch, and receipts remain in `.build/cloud-recognition-20261129/api-audit-20261129/native-origin-rebase/`. Do not read the original component assertion that the old publication guard must stay true as the final contract: scope resets must continue to invalidate obsolete publication work.
+
+Production recognition identity and online transport input now use a target-relative creation clock. Original request strokes, point times, point order, bounds, source ownership, archive bytes, and lifecycle/publication payloads remain unchanged. Within-target timing differences and genuine geometry/point/mask edits still invalidate identity. Inputs with incomplete or nonfinite timing are retained exactly rather than guessed; frozen evaluation contexts keep their original exact clock and remain local.
+
+A whole validated incremental census installs its source resource leases atomically before transport considers pruning any old consumers. The exact work-ID/key checks still decide whether a callback may publish. To close the background-completion race at a legitimate layout-scope reset, the already-validated successor census is handed into `cancelIncrementalWork(replacingOnlineSources:)`: that single lock transition invalidates old work and replaces its resource leases with only those successor sources. A successful HTTP answer inside that transition can finish/cache for unchanged input, while an obsolete placement callback cannot publish. Ordinary resets, chart exit, mode changes, and explicit cancellation still clear all leases. No grace period, timeout change, retry loop, spatial tolerance, or UI stop is introduced.
+
+Owned production files are `ChordInkRecognitionSession.swift` and the validated-census/reset bridge in `LeadSheetCanvasHostView.swift`. Host layout/source/revision guards remain intact. The server, transport protocol/client, pricing, authentication, model/policy allowlists, and ML lane are unchanged.
+
+## User guidance check
+
+This is a behavior-preserving reliability repair with no new tool action or setting. Reviewed `EditorCanvasMode.activeToolInstruction`, the online recognition guide in the same file, and the Write & Render / online-recognition entries in `LibraryView` How To and Settings. They still describe Automatic and Manual, current-chord crops when signed in/online, on-device fallback, source retention, and local barlines/endings accurately in both chart styles. No instruction copy needed changing.
+
+## Validation and limits
+
+- Native HTTP regressions exercise Simple and Rhythm, Automatic (F consumed before held G finishes) and Manual (F erased while G remains pending). They require one G POST, one current G publication, original source archive/creation date, empty live/saved draft after rendering, and equivalent chart encode/decode reopen.
+- A three-target native session/transport regression covers F completion with G and A still pending. It runs with both normal consumer replacement and both HTTP answers finishing inside the validated-handoff interval. Each surviving source must use one POST; obsolete envelopes cannot publish, and the current envelopes retain their own source/archive/placement.
+- Focused identity/session tests cover uniform-origin reuse, genuine interstroke/per-point timing and geometry/order/count changes, a real PencilKit mask edit, missing/nonfinite metadata, anchor/options/review/evaluation separation, local cache input/payload integrity, whole-census lease replacement, and explicit cancellation.
+- All HTTP is intercepted locally; no paid request, credential action, physical Pencil claim, device installation, backend deployment, or general recognition-accuracy claim is part of these checks.
+- Relative-clock equality is exact. Floating-point differences that fail exact equality remain conservative cache misses; no broad timing tolerance is added.
+
+Final candidate native result: **14 executed, 14 passed, zero failed, zero skipped**, xcodebuild exit 0. Result bundle: `/private/tmp/ichart-cloud-recognition-20261129/readonly-native-origin/origin-rebase-focused-green-v4.xcresult`. The durable summary, exact command, source hashes, and final handoff receipt are in `.build/cloud-recognition-20261129/api-audit-20261129/native-origin-rebase/`. The command selected the full `ChordInkIncrementalHostOrchestrationTests` and `ChordInkTargetClockIdentityTests` classes on the disposable iPad 26.5 Simulator; the result is not a zero-selected filter.
+
+The preceding v3 focused run executed 14 tests: 13 passed, including all four HTTP style/mode flows and the two-survivor HTTP case; one test-only lease selector failed because synthetic points were edited without recomputing stored bounds. That selector was corrected before v4. The v3 run predates the final atomic validated-handoff bridge and does not certify it. The initial actual-HTTP red fixture also lacked the editor's trailing deadline tick; its duplicate-POST assertion remains causal red evidence, while final draining is assessed using the real elapsed-time deadline loop in the passing candidate.
+
+Integration is a separate gate: the recipient must review and acknowledge the exact candidate HEAD before cherry-pick. The broader combined native suite, physical iPad writing, deployment and preservation readback belong to that integration/release work, not this focused handoff.

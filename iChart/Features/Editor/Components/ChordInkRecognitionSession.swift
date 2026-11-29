@@ -10,6 +10,26 @@ enum ChordInkRecognitionTargetLifecycleStage: Int, Hashable {
     case committed
 }
 
+/// A target's page-wide clock origin changes when earlier ink is consumed.
+/// Recognition identity needs only that target's own chronology. Keep the
+/// original source everywhere else: this copy changes no points, point times,
+/// bounds, stroke order or within-target creation-time differences.
+enum ChordInkRecognitionTargetClock {
+    static func relativeStrokes(_ strokes: [InkStroke]) -> [InkStroke] {
+        let offsets = strokes.compactMap(\.creationTimeOffset)
+        guard offsets.count == strokes.count,
+              offsets.allSatisfy(\.isFinite),
+              let origin = offsets.min() else { return strokes }
+        let relative = offsets.map { $0 - origin }
+        guard relative.allSatisfy(\.isFinite) else { return strokes }
+        return zip(strokes, relative).map { source, offset in
+            var stroke = source
+            stroke.creationTimeOffset = offset
+            return stroke
+        }
+    }
+}
+
 struct ChordInkRecognitionTargetOwnership: Hashable {
     var preparedStrokes: [InkStroke]
 }
@@ -95,6 +115,35 @@ struct ChordInkRecognitionIncrementalTargetKey: Hashable {
         requiresManualReviewOnly = request.requiresManualReviewOnly
         evaluationRunID = request.evaluationContext?.runID
         evaluationProfileRevision = request.evaluationContext?.profile.profile.revision
+    }
+
+    private var identityStrokes: [InkStroke] {
+        // Frozen evaluation requests keep their original experimental input
+        // identity. The production routing change must not rewrite that scope.
+        guard evaluationRunID == nil, evaluationProfileRevision == nil else {
+            return target.ownership.preparedStrokes
+        }
+        return ChordInkRecognitionTargetClock.relativeStrokes(target.ownership.preparedStrokes)
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.target.anchor == rhs.target.anchor
+            && lhs.identityStrokes == rhs.identityStrokes
+            && lhs.options == rhs.options
+            && lhs.requiresEditReview == rhs.requiresEditReview
+            && lhs.requiresManualReviewOnly == rhs.requiresManualReviewOnly
+            && lhs.evaluationRunID == rhs.evaluationRunID
+            && lhs.evaluationProfileRevision == rhs.evaluationProfileRevision
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(target.anchor)
+        hasher.combine(identityStrokes)
+        hasher.combine(options)
+        hasher.combine(requiresEditReview)
+        hasher.combine(requiresManualReviewOnly)
+        hasher.combine(evaluationRunID)
+        hasher.combine(evaluationProfileRevision)
     }
 }
 
@@ -772,6 +821,23 @@ final class ChordInkRecognitionSession {
     private struct CacheKey: Hashable {
         var strokes: [InkStroke]
         var options: ChordInkRecognitionOptions
+        var preservesAbsoluteClock = false
+
+        private var identityStrokes: [InkStroke] {
+            preservesAbsoluteClock ? strokes : ChordInkRecognitionTargetClock.relativeStrokes(strokes)
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.options == rhs.options
+                && lhs.preservesAbsoluteClock == rhs.preservesAbsoluteClock
+                && lhs.identityStrokes == rhs.identityStrokes
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(identityStrokes)
+            hasher.combine(options)
+            hasher.combine(preservesAbsoluteClock)
+        }
     }
 
     /// Request/archive generations are envelopes, not target identity. A
@@ -856,6 +922,11 @@ final class ChordInkRecognitionSession {
     // Exact unchanged source may retain its HTTP lease across that replacement;
     // only the new operation ID can publish its result.
     private var activeManualSources: Set<CacheKey> = []
+    // A scope/publication envelope may change for several surviving targets at
+    // once. Install the entire validated census before transport prunes any old
+    // consumers; an unchanged crop may keep its resource lease, never its old
+    // placement/work-ID permission to publish.
+    private var activeIncrementalSources: Set<CacheKey> = []
     private var incrementalEntries: [IncrementalKey: IncrementalEntry] = [:]
     private var incrementalTargetHandler: ((ChordInkRecognitionProposalPayload) -> Void)?
     private var cachedResults: [CacheKey: ChordInkRecognitionResult] = [:]
@@ -1066,6 +1137,7 @@ final class ChordInkRecognitionSession {
         operationLock.lock()
         activeOperationID = nil
         activeManualSources.removeAll()
+        activeIncrementalSources = Set(requests.map { CacheKey(strokes: $0.strokes, options: $0.options) })
         incrementalTargetHandler = onTarget
         incrementalEntries = incrementalEntries.filter { currentRequests[$0.key] != nil }
         for key in orderedKeys {
@@ -1093,7 +1165,8 @@ final class ChordInkRecognitionSession {
             if onlineRecognizer != nil {
                 guard let request = incrementalRequest(key: key, workID: workID) else { continue }
                 resolveOnlineRecognition(request: request,
-                    isCurrent: { [weak self] in self?.incrementalRequest(key: key, workID: workID) != nil }) {
+                    isCurrent: { [weak self] in self?.incrementalRequest(key: key, workID: workID) != nil },
+                    isSourceCurrent: { [weak self] in self?.isIncrementalSourceCurrent(request) == true }) {
                         [weak self] read, usedOnline in
                     guard let self, self.incrementalRequest(key: key, workID: workID) != nil else { return }
                     if !usedOnline,
@@ -1202,7 +1275,12 @@ final class ChordInkRecognitionSession {
         }
         DispatchQueue.global(qos: .userInitiated).async {
             guard isCurrent() else { return }
-            onlineRecognizer.recognize(strokes: request.strokes, isCurrent: sourceIsCurrent, completion: resolve)
+            // The provider hashes its prepared input before rasterizing. Give
+            // that key the same target-relative clock as the session identity;
+            // the image uses unchanged geometry, while publication still owns
+            // the unmodified request source and archive.
+            onlineRecognizer.recognize(strokes: ChordInkRecognitionTargetClock.relativeStrokes(request.strokes),
+                isCurrent: sourceIsCurrent, completion: resolve)
         }
     }
 
@@ -1418,8 +1496,15 @@ final class ChordInkRecognitionSession {
 
     /// Input changes reconcile the census instead. Use this for a chart/scope,
     /// mode or workflow change which invalidates every pending target.
-    func cancelIncrementalWork() {
+    func cancelIncrementalWork(
+        replacingOnlineSources requests: [ChordInkRecognitionSessionRequest]? = nil
+    ) {
+        // Only a caller that already validated a successor census may replace
+        // its resource leases while invalidating the old publication work.
+        // Ordinary cancellation, chart exit and privacy changes still clear all.
+        let successorSources = Set((requests ?? []).map { CacheKey(strokes: $0.strokes, options: $0.options) })
         operationLock.lock()
+        activeIncrementalSources = successorSources
         incrementalEntries.removeAll()
         incrementalTargetHandler = nil
         operationLock.unlock()
@@ -1464,6 +1549,7 @@ final class ChordInkRecognitionSession {
         operationLock.lock()
         activeOperationID = nil
         activeManualSources.removeAll()
+        activeIncrementalSources.removeAll()
         incrementalEntries.removeAll()
         incrementalTargetHandler = nil
         operationLock.unlock()
@@ -1484,6 +1570,7 @@ final class ChordInkRecognitionSession {
         operationLock.lock()
         activeOperationID = operationID
         activeManualSources = sources
+        activeIncrementalSources.removeAll()
         incrementalEntries.removeAll()
         incrementalTargetHandler = nil
         operationLock.unlock()
@@ -1494,6 +1581,12 @@ final class ChordInkRecognitionSession {
         operationLock.lock()
         defer { operationLock.unlock() }
         return activeManualSources.contains(CacheKey(strokes: request.strokes, options: request.options))
+    }
+
+    private func isIncrementalSourceCurrent(_ request: ChordInkRecognitionSessionRequest) -> Bool {
+        operationLock.lock()
+        defer { operationLock.unlock() }
+        return activeIncrementalSources.contains(CacheKey(strokes: request.strokes, options: request.options))
     }
 
     private func isActive(_ operationID: UUID) -> Bool {
@@ -1529,9 +1622,10 @@ final class ChordInkRecognitionSession {
         // may reserialize an unchanged drawing with different archive metadata,
         // so raw drawing bytes make a valid cache miss every time an earlier
         // chord is revisited in a growing row. Key the cache by the exact
-        // recognition input instead; request.drawingData still flows through
+        // target-relative recognition input instead; request.drawingData still flows through
         // the payload for persistence and correction evidence.
-        let key = CacheKey(strokes: request.strokes, options: request.options)
+        let key = CacheKey(strokes: request.strokes, options: request.options,
+            preservesAbsoluteClock: request.evaluationContext != nil)
         let profile = allowsPersonalInk
             ? (request.evaluationContext?.profile ?? personalProfile?.snapshot())
             : nil

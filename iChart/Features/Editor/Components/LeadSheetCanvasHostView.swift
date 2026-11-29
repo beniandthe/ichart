@@ -8519,7 +8519,9 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         rhythmicNotationAnalysisSession.cancelPendingWork()
     }
 
-    private func resetIncrementalChordRecognition() {
+    private func resetIncrementalChordRecognition(
+        replacingOnlineSources requests: [ChordInkRecognitionSessionRequest]? = nil
+    ) {
         chordDraftRenderCoordinator?.renderSessionReadyAt = nil
         incrementalChordDraftState.reset()
         incrementalChordCensusRevision = nil
@@ -8527,7 +8529,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         incrementalChordCensusScope = nil
         incrementalChordProfileRevision = nil
         incrementalChordOptions = nil
-        chordInkRecognitionSession.cancelIncrementalWork()
+        chordInkRecognitionSession.cancelIncrementalWork(replacingOnlineSources: requests)
     }
 
     private func scheduleFreshAutomaticChordCensusIfNeeded() {
@@ -9328,7 +9330,10 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         }
         if incrementalChordCensusScope != context || incrementalChordProfileRevision != profileRevision
             || incrementalChordOptions != chordInkRecognitionOptions {
-            resetIncrementalChordRecognition()
+            // These successor requests have passed the current source/revision
+            // checks above. Invalidate old placement work while atomically
+            // leasing only the unchanged inputs in this validated census.
+            resetIncrementalChordRecognition(replacingOnlineSources: requests)
         }
         incrementalChordCensusScope = context
         incrementalChordCensusRevision = revision
