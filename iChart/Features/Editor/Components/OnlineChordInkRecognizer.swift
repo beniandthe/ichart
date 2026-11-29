@@ -102,28 +102,34 @@ final class OnlineChordInkRecognizer: OnlineChordInkRecognizing {
                    completion: @escaping (ChordInkRecognitionResult?) -> Void) {
         state.async { [weak self] in
             guard let self else { if isCurrent() { completion(nil) }; return }
-            // A growing target supersedes its exact prior session work ID.
-            // Reclaim only requests which no current consumer still owns;
-            // spatial proximity and stroke-prefix guesses are not ownership.
-            self.pruneObsoleteConsumers()
-            guard isCurrent() else { return }
+            guard isCurrent() else { self.pruneObsoleteConsumers(); return }
             let consumer = Consumer(isCurrent: isCurrent, completion: completion)
             guard self.isEnabled(), self.networkAvailable,
                   self.endpoint != nil, !self.publishableKey.isEmpty,
                   Date() >= self.unavailableUntil,
                   Self.hasBoundedSource(strokes) else {
+                self.pruneObsoleteConsumers()
                 self.deliver(nil, to: [consumer]); return
             }
             let encoder = JSONEncoder()
             encoder.outputFormatting = .sortedKeys
             guard let sourceData = try? encoder.encode(strokes) else {
+                self.pruneObsoleteConsumers()
                 self.deliver(nil, to: [consumer]); return
             }
             let sourceKey = Self.digest(sourceData)
             if self.pending[sourceKey] != nil {
+                // A new manual operation may replace its consumer while this
+                // exact crop's HTTP request is still useful. Attach that owner
+                // before pruning, so unchanged source keeps its one request.
                 self.pending[sourceKey]?.consumers.append(consumer)
+                self.pruneObsoleteConsumers()
                 return
             }
+            // Different source reclaims only requests with no current owners.
+            // Independent chords and other editors retain their own consumers.
+            self.pruneObsoleteConsumers()
+            guard isCurrent() else { return }
             guard self.pending.count < 4 else { self.deliver(nil, to: [consumer]); return }
             let requestID = UUID()
             let deadline = DispatchWorkItem { [weak self] in

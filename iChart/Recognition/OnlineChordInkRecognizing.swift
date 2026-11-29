@@ -4,7 +4,7 @@ import Foundation
 /// the existing local reader; it never erases ink or changes an editor target.
 protocol OnlineChordInkRecognizing: AnyObject {
     func recognize(strokes: [InkStroke], completion: @escaping (ChordInkRecognitionResult?) -> Void)
-    /// The predicate belongs to one editor/session work identity. A provider
+    /// The predicate describes one editor/session consumer's current source ownership. A provider
     /// may release obsolete work without cancelling another current consumer
     /// of the same source or an independent chord in another editor.
     func recognize(strokes: [InkStroke], isCurrent: @escaping () -> Bool,

@@ -199,6 +199,43 @@ final class OnlineChordInkRecognizerTests: XCTestCase {
         XCTAssertEqual(fixture.requestCount, 2)
     }
 
+    func testSameSourceNewOperationTakesOverAnAlreadyHeldHTTPRequest() {
+        let oldOperationIsCurrent = LockedValue(true)
+        let releaseNetwork = LockedValue(false)
+        let authCalls = LockedValue(0)
+        let firstNetwork = expectation(description: "original exact-source HTTP request is held")
+        let duplicateAuth = expectation(description: "handoff does not start a replacement request")
+        duplicateAuth.isInverted = true
+        let fixture = Fixture { request in
+            firstNetwork.fulfill()
+            while !releaseNetwork.get() { Thread.sleep(forTimeInterval: 0.005) }
+            return (200, try Self.reply(Self.body(request)))
+        }
+        defer { releaseNetwork.set(true); fixture.close() }
+        let client = fixture.client(tokenProvider: {
+            if authCalls.modify({ $0 += 1; return $0 }) > 1 { duplicateAuth.fulfill() }
+            return "user.jwt.token"
+        })
+        client.recognize(strokes: Self.strokes, isCurrent: { oldOperationIsCurrent.get() }) { _ in
+            XCTFail("The replaced operation must not receive the answer")
+        }
+        wait(for: [firstNetwork], timeout: 1)
+        // This is the missing ordering case: the old consumer becomes stale
+        // BEFORE a new operation asks for the same still-in-flight source.
+        oldOperationIsCurrent.set(false)
+        let current = expectation(description: "new operation inherits the exact-source request")
+        current.assertForOverFulfill = true
+        client.recognize(strokes: Self.strokes, isCurrent: { true }) { result in
+            XCTAssertNotNil(result?.onlineEvidence)
+            current.fulfill()
+        }
+        wait(for: [duplicateAuth], timeout: 0.1)
+        releaseNetwork.set(true)
+        wait(for: [current], timeout: 2)
+        XCTAssertEqual(authCalls.get(), 1)
+        XCTAssertEqual(fixture.requestCount, 1)
+    }
+
     func testSharedCropKeepsItsCurrentConsumerWhenAnotherConsumerBecomesObsolete() {
         let firstIsCurrent = LockedValue(true)
         let releaseAuth = LockedValue(false)

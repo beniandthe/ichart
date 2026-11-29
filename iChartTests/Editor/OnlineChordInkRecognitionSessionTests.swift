@@ -390,31 +390,97 @@ final class OnlineChordInkRecognitionSessionTests: XCTestCase {
         XCTAssertEqual(native.callCount, 0)
     }
 
+    func testManualBatchRetainsUnchangedSourceLeaseButPublishesOnlyTheNewOperation() throws {
+        let provider = HeldOnlineChordRecognizer()
+        let native = CountingOnlineFallbackRecognizer()
+        let session = makeSession(provider, native)
+        let a = request(0)
+        let b = request(100)
+        let initial = expectation(description: "initial manual source census")
+        initial.expectedFulfillmentCount = 2
+        provider.onRequest = { _ in initial.fulfill() }
+        session.startBatch(requests: [a, b]) { _ in XCTFail("The old batch envelope must not publish") }
+        wait(for: [initial], timeout: 1)
+        let oldAIndex = try XCTUnwrap(provider.requestIndices(marker: 0, strokeCount: 1).first)
+        let oldBIndex = try XCTUnwrap(provider.requestIndices(marker: 100, strokeCount: 1).first)
+        var currentA = a
+        currentA.requestID = UUID()
+        currentA.drawingData = Data([0xAA])
+        var grownB = b
+        grownB.requestID = UUID()
+        grownB.strokes.append(request(110).strokes[0])
+        grownB.drawingData = Data([0xBB])
+        let replaced = expectation(description: "replacement consumers")
+        replaced.expectedFulfillmentCount = 2
+        provider.onRequest = { _ in replaced.fulfill() }
+        let done = expectation(description: "current manual batch")
+        session.startBatch(requests: [currentA, grownB]) { payloads in
+            XCTAssertEqual(payloads.map(\.requestID), [currentA.requestID, grownB.requestID])
+            XCTAssertEqual(payloads.map(\.drawingData), [currentA.drawingData, grownB.drawingData])
+            XCTAssertEqual(payloads.compactMap { $0.result.match?.displayText }, ["F", "G7"])
+            done.fulfill()
+        }
+        wait(for: [replaced], timeout: 1)
+        XCTAssertEqual(provider.isCurrent(marker: 0, strokeCount: 1), true,
+            "The old A consumer must keep its exact unchanged HTTP source leased until the new owner attaches")
+        XCTAssertEqual(provider.isCurrent(marker: 100, strokeCount: 1), false,
+            "The old B prefix is no longer part of the manual source census")
+        XCTAssertEqual(provider.isCurrent(marker: 100, strokeCount: 2), true)
+        // A resource lease is not publication permission for the old envelope.
+        provider.deliver(oldAIndex, Self.result("C7"))
+        provider.deliver(oldBIndex, nil)
+        let currentAIndex = try XCTUnwrap(provider.requestIndices(marker: 0, strokeCount: 1).last)
+        XCTAssertNotEqual(currentAIndex, oldAIndex)
+        provider.deliver(currentAIndex, Self.result("F"))
+        provider.deliver(marker: 100, strokeCount: 2, Self.result("G7"))
+        wait(for: [done], timeout: 1)
+        XCTAssertEqual(provider.isCurrent(marker: 0, strokeCount: 1), false,
+            "Finishing the current batch releases every manual source lease")
+        XCTAssertEqual(provider.isCurrent(marker: 100, strokeCount: 2), false)
+        session.cancelPendingWork()
+        XCTAssertEqual(provider.isCurrent(marker: 0, strokeCount: 1), false)
+        XCTAssertEqual(native.callCount, 0)
+    }
+
     func testManualAndBatchCancellationMakeEveryTransportConsumerGuardFalse() {
         for batch in [false, true] {
-            let provider = HeldOnlineChordRecognizer()
-            let native = CountingOnlineFallbackRecognizer()
-            let session = makeSession(provider, native)
-            let sent = expectation(description: "manual consumers sent")
-            sent.expectedFulfillmentCount = batch ? 2 : 1
-            provider.onRequest = { _ in sent.fulfill() }
-            let unexpected = expectation(description: "cancelled manual result")
-            unexpected.isInverted = true
-            if batch {
-                session.startBatch(requests: [request(0), request(100)]) { _ in unexpected.fulfill() }
-            } else {
-                session.start(request: request(0)) { _ in unexpected.fulfill() }
+            for cancellation in 0..<4 {
+                let provider = HeldOnlineChordRecognizer()
+                let native = CountingOnlineFallbackRecognizer()
+                let session = makeSession(provider, native)
+                let sent = expectation(description: "manual consumers sent")
+                sent.expectedFulfillmentCount = batch ? 2 : 1
+                provider.onRequest = { _ in sent.fulfill() }
+                let unexpected = expectation(description: "cancelled manual result")
+                unexpected.isInverted = true
+                if batch {
+                    session.startBatch(requests: [request(0), request(100)]) { _ in unexpected.fulfill() }
+                } else {
+                    session.start(request: request(0)) { _ in unexpected.fulfill() }
+                }
+                wait(for: [sent], timeout: 1)
+                switch cancellation {
+                case 0: session.cancelPendingWork()
+                case 1: session.cancelBatchWork()
+                case 2:
+                    let empty = expectation(description: "empty manual source census")
+                    session.startBatch(requests: []) { payloads in
+                        XCTAssertTrue(payloads.isEmpty)
+                        empty.fulfill()
+                    }
+                    wait(for: [empty], timeout: 1)
+                default:
+                    session.startIncremental(requests: []) { _ in XCTFail("Empty automatic census cannot publish") }
+                }
+                XCTAssertEqual(provider.isCurrent(marker: 0, strokeCount: 1), false)
+                provider.deliver(marker: 0, Self.result("F"))
+                if batch {
+                    XCTAssertEqual(provider.isCurrent(marker: 100, strokeCount: 1), false)
+                    provider.deliver(marker: 100, nil)
+                }
+                wait(for: [unexpected], timeout: 0.08)
+                XCTAssertEqual(native.callCount, 0)
             }
-            wait(for: [sent], timeout: 1)
-            session.cancelPendingWork()
-            XCTAssertEqual(provider.isCurrent(marker: 0, strokeCount: 1), false)
-            provider.deliver(marker: 0, Self.result("F"))
-            if batch {
-                XCTAssertEqual(provider.isCurrent(marker: 100, strokeCount: 1), false)
-                provider.deliver(marker: 100, nil)
-            }
-            wait(for: [unexpected], timeout: 0.08)
-            XCTAssertEqual(native.callCount, 0)
         }
     }
 
@@ -481,6 +547,13 @@ private final class HeldOnlineChordRecognizer: OnlineChordInkRecognizing {
         let callback = requestHandler
         lock.unlock()
         callback?(index)
+    }
+    func requestIndices(marker: Double, strokeCount: Int) -> [Int] {
+        lock.lock()
+        defer { lock.unlock() }
+        return requests.indices.filter {
+            requests[$0].strokes.first?.points.first?.x == marker && requests[$0].strokes.count == strokeCount
+        }
     }
     func isCurrent(marker: Double, strokeCount: Int) -> Bool? {
         lock.lock()
