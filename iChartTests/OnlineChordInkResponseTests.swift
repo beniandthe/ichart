@@ -38,13 +38,48 @@ final class OnlineChordInkResponseTests: XCTestCase {
         XCTAssertNil(OnlineChordInkResponse.result(from: response(id: id, model: "client-supplied"), requestID: id))
     }
 
+    func testBothExplicitlyTrustedModelsRetainActualResponseProvenance() throws {
+        let id = UUID()
+        for model in ["gpt-6-luna", "gpt-6.1-terra"] {
+            let result = try XCTUnwrap(OnlineChordInkResponse.result(
+                from: response(id: id, chord: "Cmaj7", model: model), requestID: id))
+            XCTAssertEqual(result.match?.symbol, ChordRecognitionCompendium.match("Cmaj7")?.symbol)
+            XCTAssertEqual(result.onlineEvidence, OnlineChordInkEvidence(provider: "openai", model: model))
+            XCTAssertEqual(result.confidence, 0)
+            XCTAssertTrue(result.glyphCandidates.isEmpty)
+        }
+        XCTAssertNil(OnlineChordInkResponse.result(from: response(id: id, model: "gpt-6.1-terra-extra"), requestID: id))
+        XCTAssertNil(OnlineChordInkResponse.result(from: response(id: id, model: "gpt-6"), requestID: id))
+    }
+
     func testAlternativesAreSupportedBoundedAndDeduplicatedByParsedSpelling() throws {
         let id = UUID()
         let result = try XCTUnwrap(OnlineChordInkResponse.result(
             from: response(id: id, alternatives: ["C", "C", "G7"]), requestID: id))
         XCTAssertEqual(result.rawCandidates, ["C", "G7"])
         XCTAssertNil(OnlineChordInkResponse.result(from: response(id: id, alternatives: ["G", "D", "E", "F"]), requestID: id))
-        XCTAssertNil(OnlineChordInkResponse.result(from: response(id: id, alternatives: ["G", "not a chord"]), requestID: id))
+        XCTAssertEqual(OnlineChordInkResponse.result(from: response(id: id, alternatives: ["G", "not a chord"]), requestID: id)?.rawCandidates,
+                       ["C", "G"])
+    }
+
+    func testUnsupportedAlternativesCannotDiscardValidPrimaryChord() throws {
+        let id = UUID()
+        for model in ["gpt-6-luna", "gpt-6.1-terra"] {
+            let result = try XCTUnwrap(OnlineChordInkResponse.result(
+                from: response(id: id, chord: "Cmaj7", alternatives: ["CM", "probably C", "C\nG"], model: model), requestID: id))
+            XCTAssertEqual(result.match?.symbol, ChordRecognitionCompendium.match("Cmaj7")?.symbol)
+            XCTAssertEqual(result.rawCandidates, [try XCTUnwrap(result.match?.displayText)])
+            XCTAssertEqual(result.onlineEvidence?.model, model)
+        }
+        XCTAssertNil(OnlineChordInkResponse.result(from: response(id: id, chord: "not a chord", alternatives: ["Cmaj7"]), requestID: id))
+        XCTAssertNil(OnlineChordInkResponse.result(from: response(id: id, chord: "Cmaj7", alternatives: ["G", "D", "E", "F"]), requestID: id))
+    }
+
+    func testMalformedWireAlternativeTypesStillRejectTheSchema() throws {
+        let id = UUID()
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: response(id: id, chord: "Cmaj7")) as? [String: Any])
+        object["alternatives"] = ["G", 12] as [Any]
+        XCTAssertNil(OnlineChordInkResponse.result(from: try JSONSerialization.data(withJSONObject: object), requestID: id))
     }
 
     func testUnexpectedFieldsAndOversizedBodiesAreRejected() throws {

@@ -13,6 +13,9 @@ const publishableKey = configuredKey("SUPABASE_PUBLISHABLE_KEYS", "SUPABASE_ANON
 const configured = /^https:\/\/[^/]+$/.test(backend) && secretKey.length > 0 && publishableKey.length > 0;
 const handler = createCloudChordRecognitionHandler({
   apiKey: env.get("OPENAI_API_KEY") ?? "",
+  // Technical-only inference diagnostic. The handler constructs an explicit
+  // allow-list: outcome, numeric status/latency/usage and fixed generic codes.
+  observe: (event) => console.info(JSON.stringify({ event: "cloud_chord_recognition", ...event })),
   authenticate: configured ? async (request, signal) => {
     const authorization = request.headers.get("authorization") ?? "";
     if (!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(authorization)) return null;

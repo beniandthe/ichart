@@ -59,6 +59,7 @@ function request(payload = body(), overrides = {}) {
 function providerResponse(value = { status: "recognized", chord: "Bbmaj7", alternatives: [] }, overrides = {}) {
   return Response.json({
     status: "completed",
+    model: "gpt-6.1-terra",
     output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(value) }] }],
     ...overrides,
   });
@@ -96,7 +97,7 @@ test("recognizes a valid bounded crop and preserves exact request identity", asy
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     requestID, status: "recognized", chord: "Bbmaj7", alternatives: [],
-    provider: "openai", model: "gpt-6-luna",
+    provider: "openai", model: "gpt-6.1-terra",
   });
   assert.equal(calls.authenticate, 1);
   assert.equal(calls.reserve, 1);
@@ -107,7 +108,7 @@ test("recognizes a valid bounded crop and preserves exact request identity", asy
   const headers = new Headers(init.headers);
   assert.equal(headers.get("Authorization"), `Bearer ${apiKey}`);
   const forwarded = JSON.parse(init.body);
-  assert.equal(forwarded.model, "gpt-6-luna");
+  assert.equal(forwarded.model, "gpt-6.1-terra");
   assert.equal(forwarded.store, false);
   assert.deepEqual(forwarded.reasoning, { effort: "none" });
   assert.equal(forwarded.max_output_tokens, 192);
@@ -123,7 +124,7 @@ test("recognizes a valid bounded crop and preserves exact request identity", asy
 
 test("OpenAI request is fixed-model strict structured output without tools or retained conversation", () => {
   const value = buildOpenAIRequest(imagePNGBase64);
-  assert.equal(value.model, "gpt-6-luna");
+  assert.equal(value.model, "gpt-6.1-terra");
   assert.equal(value.store, false);
   assert.equal(value.tools, undefined);
   assert.equal(value.conversation, undefined);
@@ -138,7 +139,7 @@ for (const status of ["uncertain", "no_match"]) {
     const { handler } = fixture({ fetchImpl: async () => providerResponse({ status, chord: null, alternatives: [] }) });
     const response = await handler(request());
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { requestID, status, chord: null, alternatives: [], provider: "openai", model: "gpt-6-luna" });
+    assert.deepEqual(await response.json(), { requestID, status, chord: null, alternatives: [], provider: "openai", model: "gpt-6.1-terra" });
   });
 }
 
@@ -500,3 +501,144 @@ test("deployed wrapper treats auth revocation as401 and never spends inference b
   });
   assert.equal(calls, 1);
 });
+
+const allowedDiagnosticKeys = new Set(["outcome", "httpStatus", "latencyMilliseconds", "upstreamHTTPStatus", "providerStatus", "inputTokens", "outputTokens", "totalTokens", "errorCode"]);
+function checkTechnicalOnly(event, secrets = []) {
+  assert.equal(Object.isFrozen(event), true);
+  assert.ok(Object.keys(event).every((key) => allowedDiagnosticKeys.has(key)));
+  assert.ok(Number.isSafeInteger(event.latencyMilliseconds) && event.latencyMilliseconds >= 0);
+  const serialized = JSON.stringify(event);
+  for (const value of [requestID, userID, apiKey, imagePNGBase64, ...secrets]) assert.equal(serialized.includes(value), false);
+}
+
+test("observer reports recognized status and numeric token usage without any private source or answer", async () => {
+  const events = [];
+  const { handler } = fixture({ observe: (event) => events.push(event), fetchImpl: async () => providerResponse(
+    { status: "recognized", chord: "Db9/E", alternatives: ["Dbmaj9/E"] },
+    { usage: { input_tokens: 812, output_tokens: 31, total_tokens: 843, prompt: "PRIVATE-PROMPT", source: imagePNGBase64, owner: userID } },
+  ) });
+  const response = await handler(request());
+  const wire = await response.json();
+  assert.equal(wire.chord, "Db9/E");
+  assert.deepEqual(Object.keys(wire).sort(), ["requestID", "status", "chord", "alternatives", "provider", "model"].sort());
+  assert.equal(events.length, 1);
+  checkTechnicalOnly(events[0], ["Db9/E", "Dbmaj9/E", "PRIVATE-PROMPT"]);
+  assert.deepEqual({ ...events[0], latencyMilliseconds: 0 }, { outcome: "recognized", httpStatus: 200, latencyMilliseconds: 0,
+    upstreamHTTPStatus: 200, providerStatus: "completed", inputTokens: 812, outputTokens: 31, totalTokens: 843 });
+});
+
+for (const status of ["uncertain", "no_match"]) {
+  test(`observer distinguishes successful ${status} without logging alternatives`, async () => {
+    const events = [];
+    const { handler } = fixture({ observe: (event) => events.push(event), fetchImpl: async () => providerResponse({ status, chord: null, alternatives: ["Bbmaj7"] }) });
+    assert.equal((await handler(request())).status, 200);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].outcome, status);
+    checkTechnicalOnly(events[0], ["Bbmaj7"]);
+  });
+}
+
+test("observer records incomplete/parse failure and sanitized usage without provider body text", async () => {
+  const events = [];
+  const { handler } = fixture({ observe: (event) => events.push(event), fetchImpl: async () => providerResponse(undefined, {
+    status: "incomplete", error: { message: "SECRET-PROVIDER-ERROR" },
+    usage: { input_tokens: "SECRET-USAGE", output_tokens: -2, total_tokens: 19, extra: "SECRET-PROMPT" },
+  }) });
+  assert.equal((await handler(request())).status, 502);
+  assert.equal(events.length, 1);
+  checkTechnicalOnly(events[0], ["SECRET-PROVIDER-ERROR", "SECRET-USAGE", "SECRET-PROMPT"]);
+  assert.deepEqual({ ...events[0], latencyMilliseconds: 0 }, { outcome: "error", httpStatus: 502, latencyMilliseconds: 0,
+    upstreamHTTPStatus: 200, providerStatus: "incomplete", totalTokens: 19, errorCode: "invalid_recognition" });
+});
+
+test("observer reports upstream HTTP failure without parsing or logging its error body", async () => {
+  const events = [];
+  const { handler } = fixture({ observe: (event) => events.push(event), fetchImpl: async () => new Response("SECRET-PROVIDER-ERROR", { status: 429 }) });
+  assert.equal((await handler(request())).status, 503);
+  assert.equal(events.length, 1);
+  checkTechnicalOnly(events[0], ["SECRET-PROVIDER-ERROR"]);
+  assert.equal(events[0].upstreamHTTPStatus, 429);
+  assert.equal(events[0].errorCode, "recognition_unavailable");
+});
+
+test("timeout observer fires once and cannot be followed by a late successful diagnostic", async () => {
+  const events = [];
+  let release;
+  const { handler } = fixture({ observe: (event) => events.push(event), upstreamTimeoutMilliseconds: 10,
+    fetchImpl: async () => new Promise((resolve) => { release = resolve; }) });
+  assert.equal((await handler(request())).status, 504);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].errorCode, "recognition_timeout");
+  checkTechnicalOnly(events[0]);
+  release(providerResponse());
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.equal(events.length, 1);
+});
+
+test("throwing observer cannot fail recognition or alter the wire response", async () => {
+  const { handler } = fixture({ observe: () => { throw new Error("SECRET-OBSERVER-ERROR"); } });
+  const response = await handler(request());
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).chord, "Bbmaj7");
+});
+
+test("actual deployed wrapper emits only allow-listed technical JSON", async () => {
+  const logs = [], previousInfo = console.info;
+  console.info = (line) => logs.push(line);
+  try {
+    await withWrapper(wrapperEnv(), async (url) => {
+      if (String(url).endsWith("/auth/v1/user")) return Response.json({ id: userID, is_anonymous: false });
+      if (String(url).includes("/rest/v1/rpc/")) return Response.json(true);
+      return providerResponse({ status: "recognized", chord: "Db9/E", alternatives: [] }, { usage: { input_tokens: 61, output_tokens: 9, total_tokens: 70 } });
+    }, async (handler) => assert.equal((await handler(signedRequest())).status, 200));
+  } finally { console.info = previousInfo; }
+  assert.equal(logs.length, 1);
+  const parsed = JSON.parse(logs[0]);
+  assert.equal(parsed.event, "cloud_chord_recognition");
+  delete parsed.event;
+  checkTechnicalOnly(Object.freeze(parsed), ["Db9/E", "sb_secret_server_test", "sb_publishable_client_test", "Bearer a.b.c"]);
+  assert.equal(parsed.outcome, "recognized");
+  assert.equal(parsed.inputTokens, 61);
+});
+
+
+test("controlled provider requests and reports the fixed Terra alias instead of labeling it Luna", async () => {
+  const { handler, calls } = fixture();
+  const reply = await handler(request());
+  assert.equal(reply.status, 200);
+  assert.equal(JSON.parse(calls.requests[0].init.body).model, "gpt-6.1-terra");
+  assert.equal((await reply.json()).model, "gpt-6.1-terra");
+});
+
+
+test("a resolved provider snapshot does not reject recognition or change the configured request alias", async () => {
+  let requestedModel;
+  const { handler } = fixture({ fetchImpl: async (_url, init) => {
+    requestedModel = JSON.parse(init.body).model;
+    return providerResponse(undefined, { model: "gpt-6.1-terra-2026-11-01" });
+  } });
+  const reply = await handler(request());
+  assert.equal(reply.status, 200);
+  assert.equal(requestedModel, "gpt-6.1-terra");
+  assert.equal((await reply.json()).model, "gpt-6.1-terra");
+});
+
+test("unsupported optional alternative strings cannot discard a valid primary chord", async () => {
+  const { handler } = fixture({ fetchImpl: async () => providerResponse({
+    status: "recognized", chord: "Cmaj7", alternatives: ["not a supported chord", "G7", "C | G"],
+  }) });
+  const reply = await handler(request());
+  assert.equal(reply.status, 200);
+  const value = await reply.json();
+  assert.equal(value.chord, "Cmaj7");
+  assert.deepEqual(value.alternatives, ["G7"]);
+});
+
+for (const alternatives of [null, {}, "G7", [null], [7], ["G7", false]]) {
+  test(`malformed alternative schema types still fail closed: ${JSON.stringify(alternatives)}`, async () => {
+    const { handler } = fixture({ fetchImpl: async () => providerResponse({ status: "recognized", chord: "Cmaj7", alternatives }) });
+    const reply = await handler(request());
+    assert.equal(reply.status, 502);
+    assert.deepEqual(await reply.json(), { error: "invalid_recognition" });
+  });
+}

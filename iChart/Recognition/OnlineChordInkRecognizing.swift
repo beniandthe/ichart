@@ -15,7 +15,10 @@ struct OnlineChordInkEvidence: Hashable {
 struct OnlineChordInkResponse: Decodable {
     static let maximumResponseBytes = 16 * 1_024
     static let provider = "openai"
+    /// Keep the default for callers/tests, while preserving the model actually
+    /// used by the broker in each accepted result's provenance.
     static let model = "gpt-6-luna"
+    static let supportedModels: Set<String> = ["gpt-6-luna", "gpt-6.1-terra"]
 
     let requestID: UUID
     let status: String
@@ -31,7 +34,7 @@ struct OnlineChordInkResponse: Decodable {
               let reply = try? JSONDecoder().decode(Self.self, from: data),
               reply.requestID == requestID,
               reply.provider == Self.provider,
-              reply.model == Self.model,
+              supportedModels.contains(reply.model),
               reply.status == "recognized",
               let chord = reply.chord,
               let match = strictMatch(chord),
@@ -40,7 +43,9 @@ struct OnlineChordInkResponse: Decodable {
         var seen = Set([match.displayText])
         var candidates = [match.displayText]
         for alternative in reply.alternatives {
-            guard let alternativeMatch = strictMatch(alternative) else { return nil }
+            // Alternatives are optional review suggestions. An unsupported
+            // suggestion must not throw away an otherwise valid primary read.
+            guard let alternativeMatch = strictMatch(alternative) else { continue }
             if seen.insert(alternativeMatch.displayText).inserted {
                 candidates.append(alternativeMatch.displayText)
             }

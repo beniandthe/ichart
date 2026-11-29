@@ -1,6 +1,6 @@
 // Inference only: no source images, chord answers, account metadata, or provider
 // error bodies are logged or stored. The caller retains all original ink.
-export const cloudChordRecognitionModel = "gpt-6-luna";
+export const cloudChordRecognitionModel = "gpt-6.1-terra";
 export const cloudChordRecognitionEndpoint = "https://api.openai.com/v1/responses";
 const maximumImageBytes = 256 * 1024;
 const maximumBodyBytes = 360 * 1024;
@@ -137,16 +137,36 @@ function parsedRecognition(result) {
   let value;
   try { value = JSON.parse(texts[0]); } catch { failure(502, "invalid_recognition"); }
   if (!exactKeys(value, ["status", "chord", "alternatives"]) || !["recognized", "uncertain", "no_match"].includes(value.status)
-      || !Array.isArray(value.alternatives) || value.alternatives.length > 3 || !value.alternatives.every(supportedChordText)
+      || !Array.isArray(value.alternatives) || value.alternatives.length > 3 || !value.alternatives.every((item) => typeof item === "string")
       || (value.status === "recognized" ? !supportedChordText(value.chord) : value.chord !== null)) failure(502, "invalid_recognition");
-  return { status: value.status, chord: value.chord, alternatives: [...new Set(value.alternatives)] };
+  // Alternatives are optional suggestions. A bad string must not discard a
+  // valid primary chord; malformed array/item types still reject the response.
+  return { status: value.status, chord: value.chord, alternatives: [...new Set(value.alternatives.filter(supportedChordText))] };
 }
 
-export function createCloudChordRecognitionHandler({ authenticate, reserve, apiKey, fetchImpl = fetch, upstreamTimeoutMilliseconds = 2500 } = {}) {
+export function createCloudChordRecognitionHandler({ authenticate, reserve, apiKey, fetchImpl = fetch, upstreamTimeoutMilliseconds = 2500, observe } = {}) {
   return async (request) => {
-    if (request.method !== "POST") return response(405, { error: "method_not_allowed" });
-    if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return response(415, { error: "json_required" });
-    if (typeof apiKey !== "string" || apiKey.trim().length === 0 || typeof authenticate !== "function" || typeof reserve !== "function") return response(503, { error: "recognition_unavailable" });
+    const startedAt = Date.now();
+    const technical = {};
+    let observed = false;
+    const finish = (status, body, outcome = "error") => {
+      // Only this allow-listed object reaches the observer. Never pass a request,
+      // result, user identity, source crop, response body or arbitrary Error.
+      if (!observed && typeof observe === "function") {
+        observed = true;
+        const event = Object.freeze({
+          outcome, httpStatus: status,
+          latencyMilliseconds: Math.max(0, Date.now() - startedAt),
+          ...technical,
+          ...(outcome === "error" ? { errorCode: body.error } : {}),
+        });
+        try { observe(event); } catch { /* Diagnostics cannot change recognition. */ }
+      }
+      return response(status, body);
+    };
+    if (request.method !== "POST") return finish(405, { error: "method_not_allowed" });
+    if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return finish(415, { error: "json_required" });
+    if (typeof apiKey !== "string" || apiKey.trim().length === 0 || typeof authenticate !== "function" || typeof reserve !== "function") return finish(503, { error: "recognition_unavailable" });
     const controller = new AbortController();
     let deadlineTimer;
     const work = async () => {
@@ -170,10 +190,19 @@ export function createCloudChordRecognitionHandler({ authenticate, reserve, apiK
           body: JSON.stringify(buildOpenAIRequest(body.imagePNGBase64)),
         });
       } catch { failure(controller.signal.aborted ? 504 : 502, "recognition_unavailable"); }
+      technical.upstreamHTTPStatus = upstream.status;
       if (!upstream.ok) failure(upstream.status === 429 ? 503 : 502, "recognition_unavailable");
-      const recognition = parsedRecognition(await boundedJSON(upstream, maximumProviderBytes, controller.signal, 502));
+      const providerResult = await boundedJSON(upstream, maximumProviderBytes, controller.signal, 502);
+      if (["completed", "incomplete", "failed", "cancelled", "queued", "in_progress"].includes(providerResult?.status)) {
+        technical.providerStatus = providerResult.status;
+      }
+      for (const [source, destination] of [["input_tokens", "inputTokens"], ["output_tokens", "outputTokens"], ["total_tokens", "totalTokens"]]) {
+        const value = providerResult?.usage?.[source];
+        if (Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000_000) technical[destination] = value;
+      }
+      const recognition = parsedRecognition(providerResult);
       if (controller.signal.aborted) failure(504, "recognition_timeout");
-      return response(200, { requestID: body.requestID, ...recognition, provider: "openai", model: cloudChordRecognitionModel });
+      return { body: { requestID: body.requestID, ...recognition, provider: "openai", model: cloudChordRecognitionModel }, outcome: recognition.status };
     };
     try {
       const deadline = new Promise((_, reject) => {
@@ -181,9 +210,10 @@ export function createCloudChordRecognitionHandler({ authenticate, reserve, apiK
           controller.abort(); reject(new RequestFailure(504, "recognition_timeout"));
         }, Math.max(1, Math.min(2800, upstreamTimeoutMilliseconds)));
       });
-      return await Promise.race([work(), deadline]);
+      const completed = await Promise.race([work(), deadline]);
+      return finish(200, completed.body, completed.outcome);
     } catch (error) {
-      return response(error instanceof RequestFailure ? error.status : 503,
+      return finish(error instanceof RequestFailure ? error.status : 503,
         { error: error instanceof RequestFailure ? error.code : "recognition_unavailable" });
     } finally { clearTimeout(deadlineTimer); controller.abort(); }
   };
