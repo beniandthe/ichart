@@ -53,6 +53,196 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
         }
     }
 
+    func testOutOfOrderOnlineRepliesPreserveMusicalOrderInBothStylesAndModes() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for manual in [false, true] {
+                let provider = MatrixWorkflowOnlineProvider { pointCount in
+                    .init(chord: pointCount == 21 ? "Cmaj7" : "G7",
+                          delay: pointCount == 21 ? 0.9 : 0.03)
+                }
+                let host = try await mount(style: style, manual: manual, provider: provider)
+                defer { host.close() }
+                let geometry = try firstLane(host)
+                let c = try captured("CCaptured01", fraction: 0.16, geometry: geometry, seed: 5_101)
+                let g = try captured("GCaptured01", fraction: 0.65, geometry: geometry, seed: 5_201)
+                enter([divider(0.04, geometry: geometry, seed: 5_010)] + c
+                    + [divider(0.49, geometry: geometry, seed: 5_110)] + g
+                    + [divider(0.95, geometry: geometry, seed: 5_210)], host: host)
+                try await finishMatrix(host, manual: manual, expected: ["Cmaj7", "G7"],
+                    sources: [c, g], online: [true, true])
+                let completed = provider.completedPointCounts
+                XCTAssertEqual(completed.first, 22,
+                    "The later G target must actually finish before the held earlier C target")
+                XCTAssertTrue(completed.contains(21))
+                XCTAssertGreaterThanOrEqual(provider.maximumPending, 2,
+                    "One slow target must not serialize independent online recognition")
+                print("ONLINE_FLOW_MATRIX", style.rawValue, "manual", manual,
+                      "scenario", "out-of-order", "maximumPending", provider.maximumPending,
+                      "completionMilliseconds", provider.completionMilliseconds)
+            }
+        }
+    }
+
+    func testUncertainResponseUsesNativeReadWithoutStoppingBothStylesAndModes() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for manual in [false, true] {
+                let provider = MatrixWorkflowOnlineProvider { pointCount in
+                    pointCount == 21 ? .init(chord: "Cmaj7", delay: 0.03)
+                        : .init(chord: nil, delay: 0.03)
+                }
+                let host = try await mount(style: style, manual: manual, provider: provider)
+                defer { host.close() }
+                let geometry = try firstLane(host)
+                let c = try captured("CCaptured01", fraction: 0.16, geometry: geometry, seed: 6_101)
+                let g = try captured("GCaptured01", fraction: 0.65, geometry: geometry, seed: 6_201)
+                enter([divider(0.04, geometry: geometry, seed: 6_010)] + c
+                    + [divider(0.49, geometry: geometry, seed: 6_110)] + g
+                    + [divider(0.95, geometry: geometry, seed: 6_210)], host: host)
+                try await finishMatrix(host, manual: manual, expected: ["Cmaj7", "G"],
+                    sources: [c, g], online: [true, false])
+                XCTAssertTrue(provider.completedPointCounts.contains(22),
+                    "The real uncertain wire answer must be exercised before native fallback")
+            }
+        }
+    }
+
+    func testContinuedSixChordBarlineWritingClearsAndReopensInBothStylesAndModes() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for manual in [false, true] {
+                let provider = MatrixWorkflowOnlineProvider { pointCount in
+                    .init(chord: pointCount == 21 ? "Cmaj7" : "G7", delay: 0.8)
+                }
+                let host = try await mount(style: style, manual: manual, provider: provider)
+                defer { host.close() }
+                let geometry = try firstLane(host)
+                var originals = [[PKStroke]]()
+                var expected = [String]()
+                var inputMilliseconds = [Double]()
+                var acceptedInputWhileOnlinePending = false
+                var renderedBeforeWritingFinished = false
+                for index in 0..<6 {
+                    let boundary = 0.04 + CGFloat(index) * 0.15
+                    let name = index.isMultiple(of: 2) ? "CCaptured01" : "GCaptured01"
+                    let original = try captured(name, fraction: boundary + 0.035,
+                        geometry: geometry, seed: 7_100 + UInt32(index * 100))
+                    originals.append(original)
+                    expected.append(index.isMultiple(of: 2) ? "Cmaj7" : "G7")
+                    for addition in [[divider(boundary, geometry: geometry, seed: 7_010 + UInt32(index))], original] {
+                        acceptedInputWhileOnlinePending = acceptedInputWhileOnlinePending || provider.pendingCount > 0
+                        let began = Date()
+                        enter(host.ink.drawing.strokes + addition, host: host)
+                        inputMilliseconds.append(Date().timeIntervalSince(began) * 1_000)
+                        try await Task.sleep(nanoseconds: 220_000_000)
+                        renderedBeforeWritingFinished = renderedBeforeWritingFinished || !events(host.model.chart).isEmpty
+                    }
+                }
+                enter(host.ink.drawing.strokes + [divider(0.94, geometry: geometry, seed: 7_990)], host: host)
+                XCTAssertTrue(acceptedInputWhileOnlinePending,
+                    "Later Pencil notifications must be delivered while earlier online work remains in flight")
+                if manual { XCTAssertTrue(events(host.model.chart).isEmpty) }
+                else {
+                    XCTAssertTrue(renderedBeforeWritingFinished,
+                        "Eligible earlier chords must render before continuous later writing stops")
+                }
+                try await finishMatrix(host, manual: manual, expected: expected,
+                    sources: originals, online: Array(repeating: true, count: 6))
+                XCTAssertEqual(events(host.model.chart).count, 6)
+                XCTAssertTrue(provider.receivedPointCounts.allSatisfy { $0 == 21 || $0 == 22 },
+                    "The seven two-point barline paths must stay local")
+                // A generous freeze guard accompanies measured timings. This is
+                // controlled Simulator responsiveness, not an iPad FPS claim.
+                XCTAssertLessThan(inputMilliseconds.max() ?? 0, 500,
+                    "A callback must not synchronously wait for the 800ms provider")
+                print("ONLINE_FLOW_MATRIX", style.rawValue, "manual", manual,
+                      "scenario", "six-chords-seven-barlines", "inputMilliseconds", inputMilliseconds,
+                      "renderedBeforeWritingFinished", renderedBeforeWritingFinished,
+                      "maximumPending", provider.maximumPending)
+            }
+        }
+    }
+
+    func testOfflineThenOnlineWritingKeepsRenderedChordAndResumesCloudInBothStylesAndModes() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for manual in [false, true] {
+                let provider = MatrixWorkflowOnlineProvider(isOnline: false) { pointCount in
+                    .init(chord: pointCount == 21 ? "Cmaj7" : "G7", delay: 0.03)
+                }
+                let host = try await mount(style: style, manual: manual, provider: provider)
+                defer { host.close() }
+                let geometry = try firstLane(host)
+                let c = try captured("CCaptured01", fraction: 0.16, geometry: geometry, seed: 8_101)
+                enter([divider(0.04, geometry: geometry, seed: 8_010)] + c
+                    + [divider(0.49, geometry: geometry, seed: 8_110)], host: host)
+                try await finishMatrix(host, manual: manual, expected: ["C"], sources: [c], online: [false])
+                let alreadyRendered = try XCTUnwrap(events(host.model.chart).first)
+                provider.setOnline(true)
+                let g = try captured("GCaptured01", fraction: 0.65, geometry: geometry, seed: 8_201)
+                enter(g + [divider(0.95, geometry: geometry, seed: 8_210)], host: host)
+                try await finishMatrix(host, manual: manual, expected: ["C", "G7"],
+                    sources: [c, g], online: [false, true], pendingCount: 1)
+                XCTAssertEqual(events(host.model.chart).first, alreadyRendered,
+                    "Restoring cloud access must not rewrite a native chord that was already rendered")
+                XCTAssertTrue(provider.completedPointCounts.contains(22))
+            }
+        }
+    }
+
+    private func enter(_ strokes: [PKStroke], host: Host) {
+        host.view.canvasViewDidBeginUsingTool(host.ink)
+        host.ink.drawing = LeadSheetPersistentInkColorPolicy.normalizedDrawing(PKDrawing(strokes: strokes))
+        host.view.canvasViewDrawingDidChange(host.ink)
+        host.view.canvasViewDidEndUsingTool(host.ink)
+    }
+
+    private func finishMatrix(_ host: Host, manual: Bool, expected: [String],
+                              sources: [[PKStroke]], online: [Bool], pendingCount: Int? = nil) async throws {
+        let display = expected.map { ChordRecognitionCompendium.match($0)?.displayText ?? $0 }
+        let pending = pendingCount ?? expected.count
+        let pendingDisplay = Array(display.suffix(pending))
+        if manual {
+            assertTrue(await eventually(timeout: 7) {
+                host.view.chordPreviewState.draftChords.count == pending
+                    && host.view.chordPreviewState.draftChords.compactMap(\.previewText) == pendingDisplay
+                    && ChordInkDraftSourceCoveragePolicy.hasCompleteCoverage(
+                        chart: host.model.chart, state: host.view.chordPreviewState)
+            }, "Every current source must have its preview without a network recovery action")
+            XCTAssertEqual(events(host.model.chart).count, expected.count - pending)
+            try await activate(["Review & Render", "Render Chords"], host: host)
+            assertTrue(await eventually(timeout: 5) {
+                self.events(host.model.chart).count == expected.count
+                    || host.window.rootViewController?.presentedViewController != nil
+            })
+            if host.window.rootViewController?.presentedViewController != nil {
+                try await activate(["Render All"], host: host)
+            }
+        }
+        assertTrue(await eventually(timeout: 8) {
+            self.events(host.model.chart).map(\.symbol.displayText) == display
+                && host.ink.drawing.strokes.isEmpty
+                && host.window.rootViewController?.presentedViewController == nil
+        }, "The existing render transaction must drain every completed target")
+        let actual = events(host.model.chart)
+        XCTAssertEqual(actual.map(\.symbol.displayText), display)
+        XCTAssertEqual(actual.count, sources.count)
+        XCTAssertNil(host.model.chart.pageHandwrittenChordData)
+        XCTAssertTrue(host.ink.drawing.strokes.isEmpty)
+        XCTAssertNil(host.window.rootViewController?.presentedViewController)
+        for index in actual.indices {
+            guard sources.indices.contains(index), online.indices.contains(index) else { continue }
+            assertSameInk(PKDrawing(strokes: sources[index]),
+                try PKDrawing(data: XCTUnwrap(actual[index].sourceInkData)))
+            XCTAssertEqual(actual[index].sourceRecognitionPipelineVersion?.contains("+online:") == true, online[index])
+            if online[index] {
+                XCTAssertTrue(actual[index].sourceRecognitionPipelineVersion?.contains("openai@gpt-6.1-terra") == true)
+            }
+        }
+        XCTAssertEqual(host.model.chart.measures.filter { !$0.chordEvents.isEmpty }.count, expected.count)
+        let reopened = try ChartPersistenceCoders.decoder.decode(Chart.self,
+            from: ChartPersistenceCoders.encoder.encode(host.model.chart))
+        XCTAssertEqual(reopened, host.model.chart,
+            "Chords, measure ownership, exact source and online/native provenance must survive save/reopen")
+    }
+
     private func drive(style: ChartLayoutStyle, manual: Bool, online: Bool,
                        model: String = "gpt-6-luna", replyDelay: TimeInterval = 0.03) async throws {
         let provider = EditorWorkflowOnlineProvider(isOnline: online, model: model, replyDelay: replyDelay)
@@ -158,7 +348,7 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
     }
 
     private func mount(style: ChartLayoutStyle, manual: Bool,
-                       provider: EditorWorkflowOnlineProvider) async throws -> Host {
+                       provider: any OnlineChordInkRecognizing) async throws -> Host {
         let defaults = IChartStorageNamespace.defaults
         let key = ChordInkWorkflowSettings.manualRenderWithPreviewKey
         let previous = defaults.object(forKey: key)
@@ -321,6 +511,45 @@ private final class EditorWorkflowOnlineProvider: OnlineChordInkRecognizing {
             onlineEvidence: .init(provider: "openai", model: model)
         ) : nil
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + replyDelay) { completion(result) }
+    }
+}
+
+private final class MatrixWorkflowOnlineProvider: OnlineChordInkRecognizing {
+    struct Reply { let chord: String?; let delay: TimeInterval }
+    private let lock = NSLock()
+    private let plan: (Int) -> Reply
+    private var received = [Int]()
+    private var completed = [Int]()
+    private var milliseconds = [Double]()
+    private var pending = 0
+    private var maximum = 0
+    private var isOnline: Bool
+    init(isOnline: Bool = true, plan: @escaping (Int) -> Reply) { self.isOnline = isOnline; self.plan = plan }
+    var receivedPointCounts: [Int] { lock.lock(); defer { lock.unlock() }; return received }
+    var completedPointCounts: [Int] { lock.lock(); defer { lock.unlock() }; return completed }
+    var completionMilliseconds: [Double] { lock.lock(); defer { lock.unlock() }; return milliseconds }
+    var pendingCount: Int { lock.lock(); defer { lock.unlock() }; return pending }
+    var maximumPending: Int { lock.lock(); defer { lock.unlock() }; return maximum }
+    func setOnline(_ online: Bool) { lock.lock(); isOnline = online; lock.unlock() }
+
+    func recognize(strokes: [InkStroke], completion: @escaping (ChordInkRecognitionResult?) -> Void) {
+        let count = strokes.reduce(0) { $0 + $1.points.count }
+        let reply = plan(count)
+        let began = Date()
+        lock.lock(); let available = isOnline
+        received.append(count); pending += 1; maximum = max(maximum, pending); lock.unlock()
+        let requestID = UUID()
+        let body: [String: Any] = ["requestID": requestID.uuidString,
+            "status": reply.chord == nil ? "uncertain" : "recognized",
+            "chord": reply.chord.map { $0 as Any } ?? NSNull(), "alternatives": [],
+            "provider": "openai", "model": "gpt-6.1-terra"]
+        let result = available ? (try? JSONSerialization.data(withJSONObject: body))
+            .flatMap { OnlineChordInkResponse.result(from: $0, requestID: requestID) } : nil
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + reply.delay) { [self] in
+            lock.lock(); pending -= 1; completed.append(count)
+            milliseconds.append(Date().timeIntervalSince(began) * 1_000); lock.unlock()
+            completion(result)
+        }
     }
 }
 #endif
