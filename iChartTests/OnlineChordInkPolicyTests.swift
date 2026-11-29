@@ -20,15 +20,39 @@ final class OnlineChordInkPolicyTests: XCTestCase {
         XCTAssertNil(read.trustEvidence)
     }
 
+    func testTerraReadUsesOnlineDecisionWithoutPretendingToHaveNativeConfidence() {
+        var read = result("Cmaj7")
+        read.onlineEvidence = .init(provider: "openai", model: "gpt-6.1-terra")
+        let decision = ChordInkRecognitionPolicy.decision(for: read)
+        XCTAssertEqual(decision.action, .trusted)
+        XCTAssertEqual(decision.acceptedText, read.match?.displayText)
+        XCTAssertEqual(decision.reason, "Online chord read.")
+        XCTAssertEqual(read.confidence, 0)
+        XCTAssertTrue(read.glyphCandidates.isEmpty)
+        XCTAssertNil(read.trustEvidence)
+    }
+
     func testPartialEraseReviewCannotBeBypassedByCloud() {
-        var read = result()
-        read.requiresEditReview = true
-        XCTAssertEqual(ChordInkRecognitionPolicy.decision(for: read).action, .confirm)
+        for model in OnlineChordInkResponse.supportedModels {
+            var read = result()
+            read.onlineEvidence = .init(provider: "openai", model: model)
+            read.requiresEditReview = true
+            XCTAssertEqual(ChordInkRecognitionPolicy.decision(for: read).action, .confirm, model)
+        }
     }
 
     func testUnclearTriangleReviewCannotBeBypassedByCloud() {
-        var read = result()
-        read.requiresTriangleQualityReview = true
+        for model in OnlineChordInkResponse.supportedModels {
+            var read = result()
+            read.onlineEvidence = .init(provider: "openai", model: model)
+            read.requiresTriangleQualityReview = true
+            XCTAssertEqual(ChordInkRecognitionPolicy.decision(for: read).action, .confirm, model)
+        }
+    }
+
+    func testUnknownModelCannotUseOnlineTrustEvenWithTheCorrectProvider() {
+        var read = result("Cmaj7")
+        read.onlineEvidence = .init(provider: "openai", model: "unsupported-model")
         XCTAssertEqual(ChordInkRecognitionPolicy.decision(for: read).action, .confirm)
     }
 

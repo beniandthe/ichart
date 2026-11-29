@@ -49,7 +49,7 @@ enum IChartOnlineChordRecognitionSmoke {
             return InkStroke(points: points, bounds: InkBounds.enclosing(points), creationTimeOffset: Double(index))
         }
         reader.recognize(strokes: strokes) { result in
-            record([
+            recordRecognition([
                 "completed": true,
                 "online": result?.onlineEvidence != nil,
                 "expectedMatch": result?.match?.symbol == ChordRecognitionCompendium.match("Cmaj7")?.symbol,
@@ -57,7 +57,7 @@ enum IChartOnlineChordRecognitionSmoke {
                 "provider": result?.onlineEvidence?.provider ?? "",
                 "model": result?.onlineEvidence?.model ?? "",
                 "source": "synthetic-C-major7-v1"
-            ], began: began)
+            ], result: result, began: began)
         }
     }
 
@@ -101,7 +101,7 @@ enum IChartOnlineChordRecognitionSmoke {
             }
             let sourceSHA256 = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             reader.recognize(strokes: strokes) { result in
-                record([
+                recordRecognition([
                     "completed": true,
                     "online": result?.onlineEvidence != nil,
                     "expectedMatch": result?.match?.symbol == ChordRecognitionCompendium.match("Cmaj7")?.symbol,
@@ -115,13 +115,33 @@ enum IChartOnlineChordRecognitionSmoke {
                     "sourceStrokeCount": drawing.strokes.count,
                     "visibleStrokeCount": strokes.count,
                     "visiblePointCount": strokes.reduce(0) { $0 + $1.points.count }
-                ], began: began)
+                ], result: result, began: began)
             }
         }
     }
 
+    private static func recordRecognition(_ fields: [String: Any],
+                                          result: ChordInkRecognitionResult?, began: Date) {
+        var report = fields
+        let expected = ChordRecognitionCompendium.match("Cmaj7")?.symbol
+        let decision = result.map { ChordInkRecognitionPolicy.decision(for: $0) }
+        let accepted = decision?.acceptedText.flatMap { ChordRecognitionCompendium.match($0)?.symbol }
+        // An API answer alone is not successful authoring. Observe the actual
+        // production policy after inference; never substitute a synthetic score
+        // or provider/model allowlist for the renderer's decision.
+        let renderPolicyAccepted = decision?.action == .trusted && accepted == expected
+        report["policyAction"] = decision?.action.rawValue ?? "unavailable"
+        report["renderPolicyAccepted"] = renderPolicyAccepted
+        report["probePassed"] = result?.onlineEvidence != nil
+            && result?.match?.symbol == expected && renderPolicyAccepted
+        record(report, began: began)
+    }
+
     private static func record(_ fields: [String: Any], began: Date) {
         var report = fields
+        if report["policyAction"] == nil { report["policyAction"] = "unavailable" }
+        if report["renderPolicyAccepted"] == nil { report["renderPolicyAccepted"] = false }
+        if report["probePassed"] == nil { report["probePassed"] = false }
         report["finishedUTC"] = ISO8601DateFormatter().string(from: Date())
         report["durationMilliseconds"] = Date().timeIntervalSince(began) * 1000
         report["version"] = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String

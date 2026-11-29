@@ -416,7 +416,8 @@ enum ChordInkRecognitionPolicy {
         // inventing local glyph scores or calibrated model confidence. Edited
         // source and unclear-triangle review above remain authoritative.
         if let online = result.onlineEvidence,
-           online.provider == "openai", online.model == "gpt-6-luna" {
+           online.provider == OnlineChordInkResponse.provider,
+           OnlineChordInkResponse.supportedModels.contains(online.model) {
             return ChordInkRecognitionDecision(
                 action: .trusted,
                 acceptedText: match.displayText,

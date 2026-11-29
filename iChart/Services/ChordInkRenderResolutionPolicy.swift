@@ -84,7 +84,7 @@ enum ChordInkRenderResolutionPolicy {
         guard !result.requiresTriangleQualityReview else { return [] }
         if let online = result.onlineEvidence,
            online.provider == OnlineChordInkResponse.provider,
-           online.model == OnlineChordInkResponse.model {
+           OnlineChordInkResponse.supportedModels.contains(online.model) {
             // Online offers already passed the server/client chord grammar.
             // Preserve their order without inventing native confidence scores,
             // and keep the same three-choice limit as the ordinary review UI.

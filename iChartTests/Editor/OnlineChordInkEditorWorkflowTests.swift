@@ -27,16 +27,43 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
         try await drive(style: .rhythmSectionSheet, manual: true, online: true)
     }
 
+    func testAutomaticSimpleChartUsesDelayedTerraAnswerAndPreservesOriginalInk() async throws {
+        try await drive(style: .simpleChordSheet, manual: false, online: true,
+            model: "gpt-6.1-terra", replyDelay: 2)
+    }
+
+    func testAutomaticRhythmChartUsesDelayedTerraAnswerAndPreservesOriginalInk() async throws {
+        try await drive(style: .rhythmSectionSheet, manual: false, online: true,
+            model: "gpt-6.1-terra", replyDelay: 2)
+    }
+
+    func testManualSimpleChartUsesDelayedTerraPreviewAndNormalRenderAction() async throws {
+        try await drive(style: .simpleChordSheet, manual: true, online: true,
+            model: "gpt-6.1-terra", replyDelay: 2)
+    }
+
+    func testManualRhythmChartUsesDelayedTerraPreviewAndNormalRenderAction() async throws {
+        try await drive(style: .rhythmSectionSheet, manual: true, online: true,
+            model: "gpt-6.1-terra", replyDelay: 2)
+    }
+
     func testOfflineProviderFallsBackToActualLocalReaderInBothStyles() async throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             try await drive(style: style, manual: false, online: false)
         }
     }
 
-    private func drive(style: ChartLayoutStyle, manual: Bool, online: Bool) async throws {
-        let provider = EditorWorkflowOnlineProvider(isOnline: online)
+    private func drive(style: ChartLayoutStyle, manual: Bool, online: Bool,
+                       model: String = "gpt-6-luna", replyDelay: TimeInterval = 0.03) async throws {
+        let provider = EditorWorkflowOnlineProvider(isOnline: online, model: model, replyDelay: replyDelay)
         let host = try await mount(style: style, manual: manual, provider: provider)
         defer { host.close() }
+        var publishedOnlineReads: [ChordInkRecognitionResult] = []
+        let normalPreviewCallback = host.view.onChordInkDraftPreviewChanged
+        host.view.onChordInkDraftPreviewChanged = { payloads in
+            publishedOnlineReads.append(contentsOf: payloads.map(\.result).filter { $0.onlineEvidence != nil })
+            normalPreviewCallback?(payloads)
+        }
         let geometry = try firstLane(host)
         let c = try captured("CCaptured01", fraction: 0.16, geometry: geometry, seed: 2_101)
         let g = try captured("GCaptured01", fraction: 0.65, geometry: geometry, seed: 2_201)
@@ -85,10 +112,21 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
             assertSameInk(PKDrawing(strokes: original),
                 try PKDrawing(data: XCTUnwrap(event.sourceInkData)))
             if online {
-                XCTAssertTrue(event.sourceRecognitionPipelineVersion?.contains("online:openai@gpt-6-luna") == true,
+                XCTAssertTrue(event.sourceRecognitionPipelineVersion?.contains("online:openai@\(model)") == true,
                     "The committed event must retain the actual provider, not claim a native read")
             } else {
                 XCTAssertFalse(event.sourceRecognitionPipelineVersion?.contains("+online:") == true)
+            }
+        }
+        if online {
+            XCTAssertFalse(publishedOnlineReads.isEmpty, "The real preview callback must receive the online result")
+            for read in publishedOnlineReads {
+                XCTAssertEqual(read.onlineEvidence?.model, model)
+                XCTAssertEqual(ChordInkRecognitionPolicy.decision(for: read).action, .trusted,
+                    "An accepted supported model must use the online decision rather than native zero-score confirmation")
+                XCTAssertEqual(read.confidence, 0)
+                XCTAssertTrue(read.glyphCandidates.isEmpty)
+                XCTAssertNil(read.trustEvidence)
             }
         }
         let requests = provider.requests
@@ -269,7 +307,13 @@ private final class EditorWorkflowOnlineProvider: OnlineChordInkRecognizing {
     private let lock = NSLock()
     private var captured: [[InkStroke]] = []
     private let isOnline: Bool
-    init(isOnline: Bool) { self.isOnline = isOnline }
+    private let model: String
+    private let replyDelay: TimeInterval
+    init(isOnline: Bool, model: String, replyDelay: TimeInterval) {
+        self.isOnline = isOnline
+        self.model = model
+        self.replyDelay = replyDelay
+    }
     var requests: [[InkStroke]] { lock.lock(); defer { lock.unlock() }; return captured }
 
     func recognize(strokes: [InkStroke], completion: @escaping (ChordInkRecognitionResult?) -> Void) {
@@ -277,9 +321,9 @@ private final class EditorWorkflowOnlineProvider: OnlineChordInkRecognizing {
         let result: ChordInkRecognitionResult? = isOnline ? .init(
             rawCandidates: ["Bbmaj7"], glyphCandidates: [],
             match: ChordRecognitionCompendium.match("Bbmaj7"), confidence: 0,
-            onlineEvidence: .init(provider: "openai", model: "gpt-6-luna")
+            onlineEvidence: .init(provider: "openai", model: model)
         ) : nil
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.03) { completion(result) }
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + replyDelay) { completion(result) }
     }
 }
 #endif

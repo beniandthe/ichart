@@ -20,6 +20,21 @@ final class ChordInkRenderResolutionPolicyTests: XCTestCase {
         XCTAssertNil(result.trustEvidence)
     }
 
+    func testTerraReviewKeepsActualAlternativeOffersVisibleWithoutNativeScores() throws {
+        let primary = try XCTUnwrap(ChordRecognitionCompendium.match("Cmaj7"))
+        let result = ChordInkRecognitionResult(
+            rawCandidates: ["Cmaj7", "C7", "C6/9"], glyphCandidates: [],
+            match: primary, confidence: 0,
+            onlineEvidence: .init(provider: "openai", model: "gpt-6.1-terra"))
+        let resolution = ChordInkRenderResolutionPolicy.resolution(for: result,
+            drawingData: Data([1, 2, 3]), correctionMemory: ChordInkUserCorrectionMemory())
+        XCTAssertEqual(resolution.candidateTexts, [primary.displayText, "C7", "C6/9"])
+        XCTAssertEqual(resolution.decision.action, .trusted)
+        XCTAssertEqual(resolution.bestCandidateText, primary.displayText)
+        XCTAssertTrue(result.candidateScores.isEmpty)
+        XCTAssertEqual(result.confidence, 0)
+    }
+
     func testOnlineReviewKeepsPrimaryFirstNormalizesDuplicateOffersAndBoundsValidAlternatives() throws {
         let primary = try XCTUnwrap(ChordRecognitionCompendium.match("Cmaj7"))
         let result = ChordInkRecognitionResult(
