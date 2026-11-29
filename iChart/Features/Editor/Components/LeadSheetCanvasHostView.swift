@@ -2893,8 +2893,10 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         LeadSheetLiveInkCanvasAppearancePolicy.configure(pageInkCanvasView)
         pageInkCanvasView.delegate = self
         pageInkCanvasView.liveInkInputBeganHandler = { [weak self] in
-            self?.cancelPendingInkSessionScheduledWork()
-            self?.beginChordInkEvaluationInputIfNeeded()
+            guard let self else { return }
+            self.cancelPendingInkSessionScheduledWork(
+                preservingManualSourcesIn: self.currentManualResourceLeaseDrawing())
+            self.beginChordInkEvaluationInputIfNeeded()
         }
         pageInkCanvasView.manualEraseHandler = { [weak self] startPoint, endPoint in
             self?.eraseActiveInk(from: startPoint, to: endPoint)
@@ -8470,7 +8472,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         activeRole: LeadSheetInkAuthoringSessionRole?
     ) {
         cancelPendingInkSessionScheduledWork(preservesIncrementalTargets: usesIncrementalChordRecognition,
-            preservesAutomaticPreparation: usesIncrementalChordRecognition)
+            preservesAutomaticPreparation: usesIncrementalChordRecognition,
+            preservingManualSourcesIn: activeRole == .chord ? currentManualResourceLeaseDrawing() : nil)
         guard !hasDeferredActiveInkGeometrySync else { return }
         let evaluationRequestID: UUID?
         if activeRole == .chord {
@@ -8500,8 +8503,17 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         )
     }
 
+    private func currentManualResourceLeaseDrawing() -> PKDrawing? {
+        guard manualRenderWithPreview, recognizesChordInk,
+              interactionMode.allowsChordInkEditing,
+              activeInkAuthoringSessionRole() == .chord,
+              !hasDeferredActiveInkGeometrySync else { return nil }
+        return pageInkCanvasView.drawing
+    }
+
     private func cancelPendingInkSessionScheduledWork(
-        preservesIncrementalTargets: Bool = false, preservesAutomaticPreparation: Bool = false
+        preservesIncrementalTargets: Bool = false, preservesAutomaticPreparation: Bool = false,
+        preservingManualSourcesIn manualSourceDrawing: PKDrawing? = nil
     ) {
         inkSchedulingCoordinator.cancelAll()
         if !preservesAutomaticPreparation || !usesIncrementalChordRecognition {
@@ -8513,7 +8525,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         if preservesIncrementalTargets {
             chordInkRecognitionSession.cancelBatchWork()
         } else {
-            chordInkRecognitionSession.cancelPendingWork()
+            chordInkRecognitionSession.cancelPendingWork(preservingManualSourcesIn: manualSourceDrawing)
             resetIncrementalChordRecognition()
         }
         rhythmicNotationAnalysisSession.cancelPendingWork()

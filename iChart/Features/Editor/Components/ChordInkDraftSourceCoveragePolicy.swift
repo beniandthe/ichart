@@ -24,6 +24,23 @@ enum ChordInkDraftSourceCoveragePolicy {
         return priorInk.isEmpty && !added.isEmpty ? added : nil
     }
 
+    /// Resource-lease proof for a bounded set of previously prepared targets.
+    /// Scan only cheap source seeds across the page; fingerprint points/masks
+    /// only for candidates of those targets, never unrelated page handwriting.
+    /// This grants no publication or ink-clearing authority.
+    static func containsVisibleSourceDrawings(_ expected: [PKDrawing], in current: PKDrawing) -> [Bool] {
+        guard !expected.isEmpty else { return [] }
+        let seeds = Set(expected.flatMap { $0.strokes.map(\.randomSeed) })
+        let candidates = PKDrawing(strokes: current.strokes.filter { seeds.contains($0.randomSeed) })
+        guard let currentInk = visibleStrokeMultiset(candidates) else {
+            return Array(repeating: false, count: expected.count)
+        }
+        return expected.map { target in
+            guard let required = visibleStrokeMultiset(target), !required.isEmpty else { return false }
+            return required.allSatisfy { identity, count in (currentInk[identity] ?? 0) >= count }
+        }
+    }
+
     static func hasCompleteCoverage(chart: Chart, state: ChordPreviewState) -> Bool {
         hasCoverage(chart: chart, state: state, requiresCompleteCoverage: true)
     }

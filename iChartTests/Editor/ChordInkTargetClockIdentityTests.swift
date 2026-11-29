@@ -173,6 +173,78 @@ final class ChordInkTargetClockIdentityTests: XCTestCase {
         XCTAssertTrue(provider.calls.allSatisfy { !$0.isCurrent() })
     }
 
+    @MainActor
+    func testManualDrawingChangeKeepsOnlyExactSurvivingSourceLeasesAndNeverOldPublication() async throws {
+        let provider = ClockIdentityLeaseProvider()
+        let session = ChordInkRecognitionSession(queue: .init(label: "manual-visible-resource-lease"),
+            recognizer: ClockIdentityNativeReader(), onlineRecognizer: provider, allowsPersonalInk: false)
+        let f = pencilStroke(x: 0, seed: 40), g = pencilStroke(x: 100, seed: 41)
+        let sourceStrokes = PencilKitInkAdapter.inkStrokes(from: PKDrawing(strokes: [f, g]))
+        let requests = [f, g].enumerated().map { index, stroke in
+            var value = request([sourceStrokes[index]])
+            value.drawingData = PKDrawing(strokes: [stroke]).dataRepresentation()
+            return value
+        }
+        var oldPublished = false
+        session.startBatch(requests: requests) { _ in oldPublished = true }
+        await provider.waitForCalls(2)
+        let calls = provider.calls
+        let fLease = try XCTUnwrap(calls.first { $0.strokes[0].points[0].x == 0 })
+        let gLease = try XCTUnwrap(calls.first { $0.strokes[0].points[0].x == 100 })
+        // Ordinary Pencil begin still has both exact old targets visible.
+        session.cancelPendingWork(preservingManualSourcesIn: PKDrawing(strokes: [f, g]))
+        XCTAssertTrue(fLease.isCurrent()); XCTAssertTrue(gLease.isCurrent())
+        // The following erase callback proves that only G still exists.
+        session.cancelPendingWork(preservingManualSourcesIn: PKDrawing(strokes: [g]))
+        XCTAssertFalse(fLease.isCurrent()); XCTAssertTrue(gLease.isCurrent())
+        calls.forEach { $0.completion(ClockIdentityLeaseProvider.answer) }
+        try await Task.sleep(nanoseconds: 30_000_000)
+        XCTAssertFalse(oldPublished, "Keeping a resource lease must not reactivate the canceled Manual operation")
+        let clipped = PKStroke(ink: g.ink, path: g.path, transform: g.transform,
+            mask: UIBezierPath(rect: CGRect(x: 98, y: -2, width: 8, height: 28)), randomSeed: g.randomSeed)
+        session.cancelPendingWork(preservingManualSourcesIn: PKDrawing(strokes: [clipped]))
+        XCTAssertFalse(gLease.isCurrent(), "A real bitmap/mask edit must release the obsolete crop")
+        session.startBatch(requests: [requests[1]]) { _ in }
+        await provider.waitForCalls(3)
+        XCTAssertTrue(try XCTUnwrap(provider.calls.last).isCurrent())
+        session.cancelPendingWork()
+        XCTAssertTrue(provider.calls.allSatisfy { !$0.isCurrent() },
+            "Explicit cancellation must clear leases, even when the same drawing remains visible")
+    }
+
+    func testResourceContainmentUsesExactVisibleIdentityAndMultiplicity() {
+        let original = pencilStroke(x: 100, seed: 51)
+        let target = PKDrawing(strokes: [original])
+        let unrelated = pencilStroke(x: 300, seed: 52)
+        XCTAssertEqual(ChordInkDraftSourceCoveragePolicy.containsVisibleSourceDrawings(
+            [target], in: PKDrawing(strokes: [unrelated, original])), [true])
+        XCTAssertEqual(ChordInkDraftSourceCoveragePolicy.containsVisibleSourceDrawings(
+            [PKDrawing(strokes: [original, original])], in: target), [false])
+        let edited = pencilStroke(x: 101, seed: 51)
+        XCTAssertEqual(ChordInkDraftSourceCoveragePolicy.containsVisibleSourceDrawings(
+            [target], in: PKDrawing(strokes: [edited])), [false])
+        let clipped = PKStroke(ink: original.ink, path: original.path, transform: original.transform,
+            mask: UIBezierPath(rect: CGRect(x: 98, y: -2, width: 8, height: 28)), randomSeed: original.randomSeed)
+        let clippedDrawing = PKDrawing(strokes: [clipped])
+        XCTAssertEqual(ChordInkDraftSourceCoveragePolicy.containsVisibleSourceDrawings(
+            [target], in: clippedDrawing), [false])
+        XCTAssertEqual(ChordInkDraftSourceCoveragePolicy.containsVisibleSourceDrawings(
+            [clippedDrawing], in: clippedDrawing), [true])
+        XCTAssertEqual(ChordInkDraftSourceCoveragePolicy.containsVisibleSourceDrawings(
+            [target], in: PKDrawing()), [false])
+    }
+
+    private func pencilStroke(x: CGFloat, seed: UInt32) -> PKStroke {
+        let locations = [CGPoint(x: x, y: 0), CGPoint(x: x, y: 20), CGPoint(x: x + 20, y: 20)]
+        let points = locations.enumerated().map { index, point in
+            PKStrokePoint(location: point, timeOffset: Double(index) * 0.05,
+                size: CGSize(width: 2, height: 2), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+        }
+        return PKStroke(ink: PKInk(.pen, color: .black),
+            path: PKStrokePath(controlPoints: points, creationDate: Date(timeIntervalSinceReferenceDate: Double(seed))),
+            transform: .identity, mask: nil, randomSeed: seed)
+    }
+
     private func source(origin: Double) -> [InkStroke] {
         [InkStroke(points: [.init(x: 0, y: 0, timeOffset: 0), .init(x: 12, y: 24, timeOffset: 0.05)],
                    creationTimeOffset: origin),

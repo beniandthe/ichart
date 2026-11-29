@@ -167,10 +167,13 @@ final class ChordInkIncrementalHostOrchestrationTests: XCTestCase {
         host.view.canvasViewDidEndUsingTool(host.canvas)
         await fulfillment(of: [gStarted], timeout: 4)
         if manual {
+            (host.canvas as? LeadSheetScopedInkCanvasView)?.liveInkInputBeganHandler?()
             host.view.canvasViewDidBeginUsingTool(host.canvas)
             host.canvas.drawing = PKDrawing(strokes: [g])
             host.view.canvasViewDrawingDidChange(host.canvas)
             host.view.canvasViewDidEndUsingTool(host.canvas)
+            XCTAssertTrue(fixture.firstGSourceIsCurrent,
+                "The exact surviving G source must keep its resource lease through Manual debounce, before new preparation")
             let preparedAgain = await eventually { fixture.gLogicalCallCount >= 2 }
             XCTAssertTrue(preparedAgain, "The manual source change must prepare its new current envelope")
         } else {
@@ -450,6 +453,7 @@ private final class OriginHandoffTransport: OnlineChordInkRecognizing {
     private var heldG: [(OriginHandoffURLProtocol, String)] = []
     private var released = false
     private var gCalls = 0
+    private var gSourceGuards: [() -> Bool] = []
     private var gPOSTs = 0
     private var aPOSTs = 0
     private var completedHeldResponses = 0
@@ -470,6 +474,10 @@ private final class OriginHandoffTransport: OnlineChordInkRecognizing {
         OriginHandoffURLProtocol.install(host: host) { [weak self] request in self?.receive(request) }
     }
     var gLogicalCallCount: Int { lock.withLock { gCalls } }
+    var firstGSourceIsCurrent: Bool {
+        let guardCheck = lock.withLock { gSourceGuards.first }
+        return guardCheck?() == true
+    }
     var gPOSTCount: Int { lock.withLock { gPOSTs } }
     var aPOSTCount: Int { lock.withLock { aPOSTs } }
     var heldResponseCount: Int { lock.withLock { completedHeldResponses } }
@@ -483,7 +491,7 @@ private final class OriginHandoffTransport: OnlineChordInkRecognizing {
         if let png = OnlineChordInkRasterizer.pngData(strokes: strokes) {
             lock.withLock {
                 labels[png.base64EncodedString()] = label
-                if label == "G" { gCalls += 1 }
+                if label == "G" { gCalls += 1; gSourceGuards.append(isCurrent) }
             }
         }
         reader.recognize(strokes: strokes, isCurrent: isCurrent) { [weak self] result in

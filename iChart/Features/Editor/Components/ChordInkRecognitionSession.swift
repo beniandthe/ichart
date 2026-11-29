@@ -922,6 +922,10 @@ final class ChordInkRecognitionSession {
     // Exact unchanged source may retain its HTTP lease across that replacement;
     // only the new operation ID can publish its result.
     private var activeManualSources: Set<CacheKey> = []
+    // Decode bounded current-target archives once when prepared work starts,
+    // never during Pencil drawing callbacks or under the operation lock.
+    private var manualSourceDrawings: [CacheKey: [PKDrawing]] = [:]
+    private var manualSourceRevision: UInt64 = 0
     // A scope/publication envelope may change for several surviving targets at
     // once. Install the entire validated census before transport prunes any old
     // consumers; an unchanged crop may keep its resource lease, never its old
@@ -1137,6 +1141,8 @@ final class ChordInkRecognitionSession {
         operationLock.lock()
         activeOperationID = nil
         activeManualSources.removeAll()
+        manualSourceDrawings.removeAll()
+        manualSourceRevision &+= 1
         activeIncrementalSources = Set(requests.map { CacheKey(strokes: $0.strokes, options: $0.options) })
         incrementalTargetHandler = onTarget
         incrementalEntries = incrementalEntries.filter { currentRequests[$0.key] != nil }
@@ -1545,13 +1551,40 @@ final class ChordInkRecognitionSession {
             requiresManualReviewOnly: request.requiresManualReviewOnly))
     }
 
-    func cancelPendingWork() {
+    func cancelPendingWork(preservingManualSourcesIn drawing: PKDrawing? = nil) {
         operationLock.lock()
         activeOperationID = nil
-        activeManualSources.removeAll()
-        activeIncrementalSources.removeAll()
         incrementalEntries.removeAll()
         incrementalTargetHandler = nil
+        activeIncrementalSources.removeAll()
+        let previousSources = manualSourceDrawings
+        manualSourceRevision &+= 1
+        let proofRevision = manualSourceRevision
+        if drawing == nil {
+            activeManualSources.removeAll()
+            manualSourceDrawings.removeAll()
+        }
+        operationLock.unlock()
+        guard let drawing else { return }
+
+        // Only resource leases may survive a normal drawing change. The old
+        // operation is already invalid, so none of its payloads can publish.
+        // Compare exact surviving visible paths outside the lock, retaining
+        // only bounded archives from the immediately preceding current work.
+        let records = previousSources.flatMap { key, drawings in drawings.map { (key, $0) } }
+        let contained = ChordInkDraftSourceCoveragePolicy.containsVisibleSourceDrawings(
+            records.map { $0.1 }, in: drawing)
+        var retained: [CacheKey: [PKDrawing]] = [:]
+        for (index, record) in records.enumerated() where contained[index] {
+            retained[record.0, default: []].append(record.1)
+        }
+        operationLock.lock()
+        // Normal editor input is serialized on main. If another operation was
+        // explicitly started while the proof ran, its fresh ownership wins.
+        if activeOperationID == nil, manualSourceRevision == proofRevision {
+            manualSourceDrawings = retained
+            activeManualSources = Set(retained.keys)
+        }
         operationLock.unlock()
     }
 
@@ -1561,15 +1594,29 @@ final class ChordInkRecognitionSession {
         operationLock.lock()
         activeOperationID = nil
         activeManualSources.removeAll()
+        manualSourceDrawings.removeAll()
+        manualSourceRevision &+= 1
         operationLock.unlock()
     }
 
     private func beginOperation(requests: [ChordInkRecognitionSessionRequest]) -> UUID {
         let operationID = UUID()
         let sources = Set(requests.map { CacheKey(strokes: $0.strokes, options: $0.options) })
+        var archives: [CacheKey: [PKDrawing]] = [:]
+        if onlineRecognizer != nil {
+            for request in requests.prefix(ChordInkBatchClusterer.maximumClusterCount)
+            where request.evaluationContext == nil && !request.requiresManualReviewOnly {
+                guard let drawing = try? PKDrawing(data: request.drawingData),
+                      !drawing.strokes.isEmpty, drawing.strokes.count <= 128,
+                      drawing.strokes.reduce(0, { $0 + $1.path.count }) <= 20_000 else { continue }
+                archives[CacheKey(strokes: request.strokes, options: request.options), default: []].append(drawing)
+            }
+        }
         operationLock.lock()
         activeOperationID = operationID
         activeManualSources = sources
+        manualSourceDrawings = archives
+        manualSourceRevision &+= 1
         activeIncrementalSources.removeAll()
         incrementalEntries.removeAll()
         incrementalTargetHandler = nil
@@ -1603,6 +1650,8 @@ final class ChordInkRecognitionSession {
         }
         activeOperationID = nil
         activeManualSources.removeAll()
+        manualSourceDrawings.removeAll()
+        manualSourceRevision &+= 1
         return true
     }
 
