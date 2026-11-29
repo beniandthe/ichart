@@ -234,6 +234,62 @@ final class ChordInkTargetClockIdentityTests: XCTestCase {
             [target], in: PKDrawing()), [false])
     }
 
+    func testResourceProofRejectsDenseAndDuplicateSeedCandidatesBeforeFingerprinting() {
+        let original = pencilStroke(x: 100, seed: 71)
+        let target = PKDrawing(strokes: [original])
+        let maximumStrokes = ChordInkResourceLeaseProofBudget.maximumStrokeCount
+        XCTAssertEqual(ChordInkDraftSourceCoveragePolicy.containsVisibleSourceDrawings([target],
+            in: PKDrawing(strokes: Array(repeating: original, count: maximumStrokes - 1))), [true])
+        XCTAssertEqual(ChordInkDraftSourceCoveragePolicy.containsVisibleSourceDrawings([target],
+            in: PKDrawing(strokes: Array(repeating: original, count: maximumStrokes))), [false],
+            "Copied paths sharing the desired seed must not cause an unbounded candidate fingerprint pass")
+        let dense = denseStroke(seed: 71,
+            pointCount: ChordInkResourceLeaseProofBudget.maximumPointCount + 1)
+        XCTAssertEqual(ChordInkDraftSourceCoveragePolicy.containsVisibleSourceDrawings([target],
+            in: PKDrawing(strokes: [original, dense])), [false],
+            "Even though the original survives, an oversized duplicate-seed candidate releases the optional lease")
+        XCTAssertEqual(ChordInkDraftSourceCoveragePolicy.containsVisibleSourceDrawings(
+            [PKDrawing(strokes: [dense])], in: PKDrawing(strokes: [dense])), [false],
+            "The expected side has the same conservative allocation budget")
+    }
+
+    func testRecordsRepresentativeDenseResourceProofCostWithoutATimingGate() throws {
+        let wanted = (0..<24).map { denseStroke(seed: UInt32(10_000 + $0), pointCount: 64) }
+        let targets = stride(from: 0, to: wanted.count, by: 2).map {
+            PKDrawing(strokes: Array(wanted[$0..<($0 + 2)]))
+        }
+        let unrelated = (0..<500).map { denseStroke(seed: UInt32(50_000 + $0), pointCount: 8) }
+        let current = PKDrawing(strokes: unrelated + wanted)
+        let expected = Array(repeating: true, count: targets.count)
+        XCTAssertEqual(ChordInkDraftSourceCoveragePolicy.containsVisibleSourceDrawings(targets, in: current), expected)
+        var milliseconds: [Double] = []
+        for _ in 0..<7 {
+            let started = ProcessInfo.processInfo.systemUptime
+            let actual = ChordInkDraftSourceCoveragePolicy.containsVisibleSourceDrawings(targets, in: current)
+            milliseconds.append((ProcessInfo.processInfo.systemUptime - started) * 1_000)
+            XCTAssertEqual(actual, expected)
+        }
+        let sorted = milliseconds.sorted()
+        let report: [String: Any] = ["targets": 12, "expectedPaths": 24, "expectedPoints": 1_536,
+            "currentPagePaths": 524, "candidatePaths": 24, "candidatePoints": 1_536,
+            "unrelatedPagePoints": 4_000, "iterations": milliseconds.count,
+            "milliseconds": milliseconds, "medianMilliseconds": sorted[sorted.count / 2],
+            "maximumMilliseconds": sorted.last!, "scope": "Simulator synthetic local proof cost; observational, no timing assertion"]
+        print("RESOURCE_PROOF_COST " + String(data: try JSONSerialization.data(withJSONObject: report,
+            options: [.sortedKeys]), encoding: .utf8)!)
+    }
+
+    private func denseStroke(seed: UInt32, pointCount: Int) -> PKStroke {
+        let points = (0..<pointCount).map { index in
+            PKStrokePoint(location: CGPoint(x: Double(index % 100), y: Double(index % 13)),
+                timeOffset: Double(index) * 0.001, size: CGSize(width: 2, height: 2),
+                opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+        }
+        return PKStroke(ink: PKInk(.pen, color: .black),
+            path: PKStrokePath(controlPoints: points, creationDate: Date(timeIntervalSinceReferenceDate: Double(seed))),
+            transform: .identity, mask: nil, randomSeed: seed)
+    }
+
     private func pencilStroke(x: CGFloat, seed: UInt32) -> PKStroke {
         let locations = [CGPoint(x: x, y: 0), CGPoint(x: x, y: 20), CGPoint(x: x + 20, y: 20)]
         let points = locations.enumerated().map { index, point in
