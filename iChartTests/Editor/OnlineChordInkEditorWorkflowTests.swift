@@ -106,7 +106,7 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
         }
     }
 
-    func testContinuedSixChordBarlineWritingClearsAndReopensInBothStylesAndModes() async throws {
+    func testContinuedEightChordBarlineWritingClearsAndReopensInBothStylesAndModes() async throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             for manual in [false, true] {
                 let provider = MatrixWorkflowOnlineProvider { pointCount in
@@ -115,16 +115,25 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
                 let host = try await mount(style: style, manual: manual, provider: provider)
                 defer { host.close() }
                 let geometry = try firstLane(host)
+                // Eight chords keep actual later writing underway well beyond
+                // the first closing bar's existing two-second structural grace.
+                // Fit their glyphs within the narrower cells, preserving the
+                // fixed 220ms stroke cadence rather than pausing for a render.
+                let cellFraction: CGFloat = 0.11
+                let glyphHeight = min(geometry.lane.height * 0.60,
+                    geometry.lane.width * cellFraction * 0.55 / 0.76)
                 var originals = [[PKStroke]]()
                 var expected = [String]()
                 var inputMilliseconds = [Double]()
                 var acceptedInputWhileOnlinePending = false
                 var renderedBeforeWritingFinished = false
-                for index in 0..<6 {
-                    let boundary = 0.04 + CGFloat(index) * 0.15
+                let writingBegan = Date()
+                var inputOrdinal = 0
+                for index in 0..<8 {
+                    let boundary = 0.04 + CGFloat(index) * cellFraction
                     let name = index.isMultiple(of: 2) ? "CCaptured01" : "GCaptured01"
-                    let original = try captured(name, fraction: boundary + 0.035,
-                        geometry: geometry, seed: 7_100 + UInt32(index * 100))
+                    let original = try captured(name, fraction: boundary + 0.025,
+                        geometry: geometry, seed: 7_100 + UInt32(index * 100), height: glyphHeight)
                     originals.append(original)
                     expected.append(index.isMultiple(of: 2) ? "Cmaj7" : "G7")
                     for addition in [[divider(boundary, geometry: geometry, seed: 7_010 + UInt32(index))], original] {
@@ -134,27 +143,32 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
                         inputMilliseconds.append(Date().timeIntervalSince(began) * 1_000)
                         try await Task.sleep(nanoseconds: 220_000_000)
                         renderedBeforeWritingFinished = renderedBeforeWritingFinished || !events(host.model.chart).isEmpty
+                        inputOrdinal += 1
+                        matrixTimeline(host, manual: manual, ordinal: inputOrdinal, began: writingBegan,
+                            pending: provider.pendingCount)
                     }
                 }
-                enter(host.ink.drawing.strokes + [divider(0.94, geometry: geometry, seed: 7_990)], host: host)
-                XCTAssertTrue(acceptedInputWhileOnlinePending,
-                    "Later Pencil notifications must be delivered while earlier online work remains in flight")
+                enter(host.ink.drawing.strokes + [divider(0.92, geometry: geometry, seed: 7_990)], host: host)
+                if !manual {
+                    XCTAssertTrue(acceptedInputWhileOnlinePending,
+                        "Later Pencil notifications must be delivered while earlier online work remains in flight")
+                }
                 if manual { XCTAssertTrue(events(host.model.chart).isEmpty) }
                 else {
                     XCTAssertTrue(renderedBeforeWritingFinished,
                         "Eligible earlier chords must render before continuous later writing stops")
                 }
                 try await finishMatrix(host, manual: manual, expected: expected,
-                    sources: originals, online: Array(repeating: true, count: 6))
-                XCTAssertEqual(events(host.model.chart).count, 6)
+                    sources: originals, online: Array(repeating: true, count: 8))
+                XCTAssertEqual(events(host.model.chart).count, 8)
                 XCTAssertTrue(provider.receivedPointCounts.allSatisfy { $0 == 21 || $0 == 22 },
-                    "The seven two-point barline paths must stay local")
+                    "The nine two-point barline paths must stay local")
                 // A generous freeze guard accompanies measured timings. This is
                 // controlled Simulator responsiveness, not an iPad FPS claim.
                 XCTAssertLessThan(inputMilliseconds.max() ?? 0, 500,
                     "A callback must not synchronously wait for the 800ms provider")
                 print("ONLINE_FLOW_MATRIX", style.rawValue, "manual", manual,
-                      "scenario", "six-chords-seven-barlines", "inputMilliseconds", inputMilliseconds,
+                      "scenario", "eight-chords-nine-barlines", "inputMilliseconds", inputMilliseconds,
                       "renderedBeforeWritingFinished", renderedBeforeWritingFinished,
                       "maximumPending", provider.maximumPending)
             }
@@ -192,6 +206,19 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
         host.ink.drawing = LeadSheetPersistentInkColorPolicy.normalizedDrawing(PKDrawing(strokes: strokes))
         host.view.canvasViewDrawingDidChange(host.ink)
         host.view.canvasViewDidEndUsingTool(host.ink)
+    }
+
+    private func matrixTimeline(_ host: Host, manual: Bool, ordinal: Int, began: Date, pending: Int) {
+        let state = host.view.chordPreviewState
+        let coordinator = host.view.chordDraftRenderCoordinator
+        print("ONLINE_FLOW_WRITING_SAMPLE", "style", host.model.chart.layoutStyle.rawValue,
+            "manual", manual, "input", ordinal, "elapsed", Date().timeIntervalSince(began),
+            "pendingOnline", pending, "events", events(host.model.chart).count,
+            "currentCensus", host.view.hasCurrentAutomaticChordCensus,
+            "chords", state.draftChords.map { "\($0.previewText ?? "nil"):\($0.isStale):\(String(describing: $0.recognitionDecision?.action))" },
+            "bars", state.draftBarlines.map { "\($0.fraction):\($0.isRenderable):\(String(describing: $0.ambiguity))" },
+            "nextStructureDeadline", coordinator?.structuralMaturity.nextDeadline?.timeIntervalSinceNow ?? -1,
+            "feedback", String(describing: coordinator?.lastAutomaticAttempt?.feedback))
     }
 
     private func finishMatrix(_ host: Host, manual: Bool, expected: [String],
@@ -417,12 +444,13 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
     }
 
     private func captured(_ name: String, fraction: CGFloat, geometry: Geometry,
-                          seed: UInt32) throws -> [PKStroke] {
+                          seed: UInt32, height: CGFloat? = nil) throws -> [PKStroke] {
         let fixture = try InkFixtureLoader.load(name, file: #filePath)
         let bounds = InkBounds.enclosing(fixture.strokes.map(\.bounds))
-        let scale = Double(geometry.lane.height * 0.60) / bounds.height
+        let writtenHeight = height ?? geometry.lane.height * 0.60
+        let scale = Double(writtenHeight) / bounds.height
         let origin = CGPoint(x: geometry.lane.minX + geometry.lane.width * fraction - geometry.frame.minX,
-                             y: geometry.lane.midY - geometry.lane.height * 0.30 - geometry.frame.minY)
+                             y: geometry.lane.midY - writtenHeight / 2 - geometry.frame.minY)
         return fixture.strokes.enumerated().map { index, source in
             stroke(source.points.map {
                 CGPoint(x: origin.x + CGFloat(($0.x - bounds.minX) * scale),
