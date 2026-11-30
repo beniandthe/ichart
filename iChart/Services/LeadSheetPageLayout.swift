@@ -839,11 +839,39 @@ enum LeadSheetPageLayoutEngine {
 
         for page in layout.pages {
             let indices = page.systemIDs.compactMap { systemIndices[$0] }
-            var placedCueFrames: [CGRect] = []
             let paperTop = page.includesHeader
                 ? max(page.frame.minY + annotationTopEdgeClearance, layout.header.handwrittenFrame.maxY + annotationTopEdgeClearance)
                 : page.frame.minY + annotationTopEdgeClearance
             let paperBottom = page.frame.maxY - systemBottomInset
+            // Freeze the displayed zero-offset cue baseline before applying
+            // any authored Y. Legacy nudges are relative to what is visible,
+            // while explicit manual offsets retain their original raw origin.
+            var automaticCues: [UUID: LeadSheetCueTextLayout] = [:]
+            var automaticFrames: [CGRect] = []
+            for index in indices {
+                let baseline = baselineSystem(at: index)
+                let defaultForms = baseline.roadmapMarkerLayouts.filter {
+                    (chart.roadmapObject(id: $0.roadmapObjectID)?.resolvedVerticalOffset ?? 0) == 0
+                }.map(LeadSheetRoadmapMarkerLabelGeometry.labelFrame)
+                let fixed = defaultForms + baseline.endingLayouts.map(\.occupiedFrame)
+                    + [baseline.sectionTextFrame, baseline.roadmapTextFrame].compactMap { $0 }
+                for measure in baseline.measures {
+                    for originalCue in measure.cueTextLayouts {
+                        let cue = horizontal[originalCue.id].map {
+                            horizontallyPlacedCue(originalCue, model: $0, measure: measure,
+                                system: baseline, paperFrame: page.frame)
+                        } ?? originalCue
+                        let y = paperClampedAutomaticCueY(for: cue.frame,
+                            paperTop: page.frame.minY + annotationTopEdgeClearance,
+                            paperBottom: paperBottom, obstacles: fixed + automaticFrames)
+                        var automatic = cue
+                        automatic.frame = cue.frame.offsetBy(dx: 0, dy: y - cue.frame.minY)
+                        automatic.hitFrame = cue.hitFrame.offsetBy(dx: 0, dy: y - cue.frame.minY)
+                        automaticCues[cue.id] = automatic
+                        automaticFrames.append(automatic.frame)
+                    }
+                }
+            }
             for (row, index) in indices.enumerated() {
                 let original = layout.systems[index]
                 guard original.measures.contains(where: { !$0.cueTextLayouts.isEmpty }) else { continue }
@@ -888,26 +916,22 @@ enum LeadSheetPageLayoutEngine {
                         if manualOffset != nil {
                             y = paperClampedCueY(for: cue.frame, offset: CGFloat(authoredOffset),
                                 paperTop: page.frame.minY + annotationTopEdgeClearance, paperBottom: paperBottom)
-                        } else if authoredOffset == 0 {
-                            let defaultForms = baseline.roadmapMarkerLayouts.filter {
-                                (chart.roadmapObject(id: $0.roadmapObjectID)?.resolvedVerticalOffset ?? 0) == 0
-                            }.map(LeadSheetRoadmapMarkerLabelGeometry.labelFrame)
-                            y = paperClampedAutomaticCueY(for: cue.frame,
-                                paperTop: page.frame.minY + annotationTopEdgeClearance, paperBottom: paperBottom,
-                                obstacles: defaultForms + baseline.endingLayouts.map(\.occupiedFrame)
-                                    + [baseline.sectionTextFrame, baseline.roadmapTextFrame].compactMap { $0 }
-                                    + placedCueFrames)
                         } else {
-                            y = constrainedCueY(for: cue.frame, offset: CGFloat(authoredOffset),
+                            let automatic = automaticCues[cue.id] ?? cue
+                            if authoredOffset == 0 {
+                                y = automatic.frame.minY
+                            } else {
+                                y = constrainedCueY(for: automatic.frame, offset: CGFloat(authoredOffset),
                                     rowTop: rowTop, rowBottom: rowBottom,
                                     paperTop: paperTop, paperBottom: paperBottom,
-                                    otherCues: cues.filter { $0.id != cue.id }.map(\.frame), obstacles: obstacles)
+                                    otherCues: automaticCues.values.filter { $0.id != cue.id }.map(\.frame),
+                                    obstacles: obstacles)
+                            }
                         }
                         let dy = y - cue.frame.minY
                         placed.frame = cue.frame.offsetBy(dx: 0, dy: dy)
                         placed.hitFrame = cue.hitFrame.offsetBy(dx: 0, dy: dy)
                         placed.verticalOffsetFromDefault = dy
-                        placedCueFrames.append(placed.frame)
                         result.systems[index].measures[measureIndex].cueTextLayouts[cueIndex] = placed
                     }
                 }
@@ -2556,7 +2580,23 @@ enum LeadSheetPageLayoutEngine {
                     baseMarkerTopOffset = containsNotationGlyph ? -10 : -5
                 }
                 let markerScale = CGFloat(roadmapObject.resolvedScale) * chart.notationReadability.navigationScale
-                let markerHeight = baseMarkerHeight * markerScale
+                let movementWidth = max(1, measureLayout.staffFrame.width - 12)
+                let markerWidth = roadmapMarkerWidth(
+                    for: text,
+                    type: roadmapObject.type,
+                    maxWidth: movementWidth,
+                    isSimpleChordSheet: isSimpleChordSheet,
+                    scale: markerScale
+                )
+                var markerHeight = baseMarkerHeight * markerScale
+                #if canImport(UIKit)
+                if !containsNotationGlyph {
+                    let textHeight = LeadSheetNotationRenderer(chart: chart).roadmapMarkerTextHeight(
+                        text: text, type: roadmapObject.type, scale: markerScale,
+                        maximumWidth: max(1, markerWidth - 4))
+                    markerHeight = max(markerHeight, ceil(textHeight) + 2)
+                }
+                #endif
                 let markerTopOffset = baseMarkerTopOffset - (markerHeight - baseMarkerHeight) / 2
                 let labelOverhang = containsNotationGlyph ? max(4, markerHeight * 0.18) : 0
                 let markerTop = min(systemFrame.minY + markerTopOffset,
@@ -2564,15 +2604,8 @@ enum LeadSheetPageLayoutEngine {
                 let movementFrame = CGRect(
                     x: measureLayout.staffFrame.minX + 6,
                     y: markerTop,
-                    width: max(1, measureLayout.staffFrame.width - 12),
+                    width: movementWidth,
                     height: markerHeight
-                )
-                let markerWidth = roadmapMarkerWidth(
-                    for: text,
-                    type: roadmapObject.type,
-                    maxWidth: movementFrame.width,
-                    isSimpleChordSheet: isSimpleChordSheet,
-                    scale: markerScale
                 )
                 let horizontalOffset = roadmapObject.resolvedHorizontalOffsetWithinMeasure
                 let availableWidth = max(0, movementFrame.width - markerWidth)

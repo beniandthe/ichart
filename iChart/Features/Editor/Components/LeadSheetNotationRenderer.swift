@@ -622,6 +622,17 @@ enum LeadSheetChordTextFitting {
     }
 }
 
+enum LeadSheetCueTextFontMatrix {
+    static func italicTransform(inheriting matrix: CGAffineTransform) -> CGAffineTransform {
+        let components = [matrix.a, matrix.b, matrix.c, matrix.d, matrix.tx, matrix.ty]
+        let determinant = matrix.a * matrix.d - matrix.b * matrix.c
+        let inherited = components.allSatisfy(\.isFinite) && determinant.isFinite
+            && abs(determinant) > CGFloat.ulpOfOne ? matrix : .identity
+        let shear = CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0)
+        return inherited.concatenating(shear)
+    }
+}
+
 struct LeadSheetCueTextTypesetter {
     private let framesetter: CTFramesetter
     private let range: CFRange
@@ -870,9 +881,8 @@ struct LeadSheetNotationRenderer {
         // Single-face chart fonts can lack an italic companion. Slant that
         // same face rather than switching the cue to an unrelated family.
         if formatting.isItalic && !font.fontDescriptor.symbolicTraits.contains(.traitItalic) {
-            let shear = CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0)
-            font = UIFont(descriptor: font.fontDescriptor.withMatrix(font.fontDescriptor.matrix.concatenating(shear)),
-                size: font.pointSize)
+            let matrix = LeadSheetCueTextFontMatrix.italicTransform(inheriting: font.fontDescriptor.matrix)
+            font = UIFont(descriptor: font.fontDescriptor.withMatrix(matrix), size: font.pointSize)
         }
         return font
     }
@@ -1011,6 +1021,31 @@ struct LeadSheetNotationRenderer {
             )
         }
         return attributedText
+    }
+
+    /// Plain form labels reserve their full typographic line, including the
+    /// selected chart font's ascenders, descenders and PDF selection bounds.
+    /// This measures decoration only; staff and measure geometry stay fixed.
+    func roadmapMarkerTextHeight(text: String, type: RoadmapType, scale: CGFloat, maximumWidth: CGFloat) -> CGFloat {
+        guard !type.containsNotationMarkerGlyph else { return 0 }
+        let label = text.uppercased()
+        let baseFontSize = LeadSheetRoadmapMarkerTypography.baseFontSize(
+            layoutStyle: chart.layoutStyle, type: type, scale: scale)
+        let minimumFontSize = LeadSheetRoadmapMarkerTypography.minimumFontSize(
+            layoutStyle: chart.layoutStyle, type: type, scale: scale)
+        let width = maximumWidth.isFinite ? max(1, maximumWidth) : CGFloat.greatestFiniteMagnitude
+        let pointSize = LeadSheetRoadmapLabelFitting.fittedBaseFontSize(for: label,
+            in: CGRect(x: 0, y: 0, width: width, height: CGFloat.greatestFiniteMagnitude),
+            baseFontSize: baseFontSize, minimumFontSize: minimumFontSize,
+            baseFontProvider: { navigationFont(size: $0) },
+            symbolFontProvider: roadmapSymbolFont(for:baseFont:))
+        let font = navigationFont(size: pointSize)
+        let attributed = LeadSheetRoadmapLabelFitting.attributedText(label, baseFont: font,
+            color: .black, alignment: .center, symbolFontProvider: roadmapSymbolFont(for:baseFont:))
+        let line = CTLineCreateWithAttributedString(attributed)
+        var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
+        CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
+        return max(1, ceil(max(font.lineHeight, ascent + descent + leading)))
     }
 
     func drawRoadmapMarker(_ markerLayout: LeadSheetRoadmapMarkerLayout) {

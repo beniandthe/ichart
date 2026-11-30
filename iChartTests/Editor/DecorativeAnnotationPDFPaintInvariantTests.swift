@@ -1,4 +1,5 @@
 #if canImport(UIKit) && canImport(PDFKit)
+import CoreText
 import PDFKit
 import UIKit
 import XCTest
@@ -130,12 +131,15 @@ final class DecorativeAnnotationPDFPaintInvariantTests: XCTestCase {
                 let baseFont = renderer.cueTextFont(emphasis: .normal, scale: 1.5)
                 let baseMetrics = renderer.cueTextRenderMetrics(for: cue, maximumWidth: 300)
                 let plain = try cueRaster(cue, formatting: nil, renderer: renderer)
+                try assertVisibleCuePaint(plain)
                 var explicitlyPlain = cue
                 explicitlyPlain.formatting = CueTextFormatting()
                 let falseMetrics = renderer.cueTextRenderMetrics(for: explicitlyPlain, maximumWidth: 300)
                 XCTAssertEqual(falseMetrics.size, baseMetrics.size)
                 XCTAssertEqual(falseMetrics.lineCount, baseMetrics.lineCount)
-                XCTAssertEqual(try XCTUnwrap(cueRaster(cue, formatting: CueTextFormatting(), renderer: renderer).pngData()),
+                let falsePaint = try cueRaster(cue, formatting: CueTextFormatting(), renderer: renderer)
+                try assertVisibleCuePaint(falsePaint)
+                XCTAssertEqual(try XCTUnwrap(falsePaint.pngData()),
                     try XCTUnwrap(plain.pngData()), "Explicit false formatting must preserve legacy pixels")
 
                 for formatting in [CueTextFormatting(isBold: true), CueTextFormatting(isItalic: true)] {
@@ -143,12 +147,28 @@ final class DecorativeAnnotationPDFPaintInvariantTests: XCTestCase {
                     XCTAssertEqual(styledFont.familyName, baseFont.familyName,
                         "Styling must preserve the chart's text family, including single-face bundled fonts")
                     XCTAssertEqual(styledFont.pointSize, baseFont.pointSize)
+                    assertFiniteNonsingular(CTFontGetMatrix(styledFont as CTFont))
                     let styled = try cueRaster(cue, formatting: formatting, renderer: renderer)
+                    try assertVisibleCuePaint(styled)
                     XCTAssertNotEqual(try XCTUnwrap(styled.pngData()), try XCTUnwrap(plain.pngData()),
                         "Bold and Italic must each produce a visible change rather than silently retaining plain paint")
                 }
             }
         }
+    }
+
+    func testItalicFallbackNormalizesZeroAndNonfiniteInheritedFontMatrices() {
+        let shear = CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0)
+        for inherited in [
+            CGAffineTransform(a: 0, b: 0, c: 0, d: 0, tx: 0, ty: 0),
+            CGAffineTransform(a: .nan, b: 0, c: 0, d: 1, tx: 0, ty: 0)
+        ] {
+            let transformed = LeadSheetCueTextFontMatrix.italicTransform(inheriting: inherited)
+            assertFiniteNonsingular(transformed)
+            XCTAssertEqual(transformed, shear,
+                "An omitted/default or invalid font matrix must not turn explicit italic styling into a singular transform")
+        }
+        assertFiniteNonsingular(LeadSheetCueTextFontMatrix.italicTransform(inheriting: .identity))
     }
 
     private func fixture(_ style: ChartLayoutStyle) throws -> Chart {
@@ -189,7 +209,57 @@ final class DecorativeAnnotationPDFPaintInvariantTests: XCTestCase {
         let expectedMeasures = expected.systems.flatMap(\.measures)
         XCTAssertEqual(actualMeasures.map(\.staffFrame), expectedMeasures.map(\.staffFrame), file: file, line: line)
         XCTAssertEqual(actualMeasures.map(\.chordLayouts), expectedMeasures.map(\.chordLayouts), file: file, line: line)
-        XCTAssertEqual(actualMeasures.map(\.noteLayouts), expectedMeasures.map(\.noteLayouts), file: file, line: line)
+        // Slash/rest layout IDs are generated per layout pass. Compare every
+        // paint/style input rather than treating those ephemeral IDs as music.
+        XCTAssertEqual(actualMeasures.map { $0.noteLayouts.map(NotePaintGeometry.init) },
+            expectedMeasures.map { $0.noteLayouts.map(NotePaintGeometry.init) }, file: file, line: line)
+    }
+
+    private struct NotePaintGeometry: Equatable {
+        let symbolStyle: LeadSheetNoteLayout.SymbolStyle
+        let noteheadSymbol: NotationGlyphCatalog.Symbol?
+        let noteheadFrame: CGRect
+        let staffSpace: CGFloat
+        let headStyle: LeadSheetNoteLayout.HeadStyle
+        let stemStart: CGPoint?
+        let stemEnd: CGPoint?
+        let stemGoesUp: Bool
+        let flagStyle: LeadSheetNoteLayout.FlagStyle
+        let dotFrame: CGRect?
+        let tieFrame: CGRect?
+        let beamEndPoint: CGPoint?
+
+        init(_ note: LeadSheetNoteLayout) {
+            symbolStyle = note.symbolStyle
+            noteheadSymbol = note.noteheadSymbol
+            noteheadFrame = note.noteheadFrame
+            staffSpace = note.staffSpace
+            headStyle = note.headStyle
+            stemStart = note.stemStart
+            stemEnd = note.stemEnd
+            stemGoesUp = note.stemGoesUp
+            flagStyle = note.flagStyle
+            dotFrame = note.dotFrame
+            tieFrame = note.tieFrame
+            beamEndPoint = note.beamEndPoint
+        }
+    }
+
+    private func assertVisibleCuePaint(_ image: UIImage, file: StaticString = #filePath, line: UInt = #line) throws {
+        let bitmap = try XCTUnwrap(image.cgImage, file: file, line: line)
+        let mask = try darkMask(bitmap, in: CGRect(x: 0, y: 0, width: bitmap.width, height: bitmap.height))
+        XCTAssertGreaterThan(mask.filter { $0 }.count, 6,
+            "A style succeeds only if it paints visible cue text; a blank image differing from plain is a failure",
+            file: file, line: line)
+    }
+
+    private func assertFiniteNonsingular(_ matrix: CGAffineTransform,
+                                        file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue([matrix.a, matrix.b, matrix.c, matrix.d, matrix.tx, matrix.ty].allSatisfy(\.isFinite),
+            "The actual text transform must be finite", file: file, line: line)
+        let determinant = matrix.a * matrix.d - matrix.b * matrix.c
+        XCTAssertTrue(determinant.isFinite && abs(determinant) > 0.000_001,
+            "A singular text transform makes styled cues invisible", file: file, line: line)
     }
 
     private func cue(_ id: UUID, in layout: LeadSheetPageLayout) throws -> LeadSheetCueTextLayout {

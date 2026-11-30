@@ -300,7 +300,7 @@ final class EditorToolGuidanceTests: XCTestCase {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             let form = EditorCanvasMode.formMarkerEdit.toolGuidance(
                 layoutStyle: style, manualRenderWithPreview: false)
-            XCTAssertEqual(form.steps, ["Tap a measure, then choose a form marker."])
+            XCTAssertEqual(form.steps, ["Tap a measure, then choose a form marker. Moving or resizing a marker leaves staff positions and spacing fixed."])
             XCTAssertTrue(form.referenceText.contains("Tap a marker button to add it to the selected measure"))
             let meter = EditorCanvasMode.timeSignatureEdit.toolGuidance(
                 layoutStyle: style, manualRenderWithPreview: false)

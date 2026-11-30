@@ -131,6 +131,10 @@ final class FinalCueTextExportCompletenessTests: XCTestCase {
                     let originalChart = chart
                     let layout = LeadSheetPageLayoutEngine.pageLayout(for: chart, pageSize: CGSize(width: 932, height: 1_100))
                     XCTAssertGreaterThan(layout.pages.count, 1)
+                    XCTAssertEqual(layout.pages.map(\.systemIDs), cueFreeLayout.pages.map(\.systemIDs),
+                        "Decorative cue size and position must not repaginate the music")
+                    XCTAssertEqual(layout.systems.map(\.frame), cueFreeLayout.systems.map(\.frame))
+                    XCTAssertEqual(layout.systems.map(\.staffLineYPositions), cueFreeLayout.systems.map(\.staffLineYPositions))
                     let originalMeasures = Dictionary(uniqueKeysWithValues: cueFreeLayout.systems.flatMap(\.measures).compactMap { measure in
                         measure.sourceMeasureID.map { ($0, measure) }
                     })
@@ -139,8 +143,8 @@ final class FinalCueTextExportCompletenessTests: XCTestCase {
                         for system in systems {
                             for measure in system.measures {
                                 if let sourceID = measure.sourceMeasureID, let originalMeasure = originalMeasures[sourceID] {
-                                    XCTAssertEqual(measure.staffFrame.size, originalMeasure.staffFrame.size)
-                                    XCTAssertEqual(measure.chordBandFrame.size, originalMeasure.chordBandFrame.size)
+                                    XCTAssertEqual(measure.staffFrame, originalMeasure.staffFrame)
+                                    XCTAssertEqual(measure.chordBandFrame, originalMeasure.chordBandFrame)
                                 }
                                 for cue in measure.cueTextLayouts {
                                     XCTAssertTrue(page.frame.contains(cue.frame))
@@ -149,9 +153,9 @@ final class FinalCueTextExportCompletenessTests: XCTestCase {
                                 }
                             }
                         }
-                        for (previous, next) in zip(systems, systems.dropFirst()) {
-                            XCTAssertGreaterThanOrEqual(next.spacingContentBounds(for: chart).minY - previous.spacingContentBounds(for: chart).maxY, 8 - 0.01)
-                        }
+                        // Tall decorations may enter adjacent whitespace. The
+                        // user now requires fixed music geometry rather than
+                        // enlarging row gaps to fit decorative content.
                     }
                     let stackedMeasure = try XCTUnwrap(layout.systems.flatMap(\.measures).first { $0.sourceMeasureID == stackedMeasureID })
                     let longCue = try XCTUnwrap(stackedMeasure.cueTextLayouts.first { $0.id == longID })
