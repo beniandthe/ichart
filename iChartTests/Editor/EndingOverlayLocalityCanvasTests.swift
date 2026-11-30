@@ -10,10 +10,16 @@ import XCTest
 final class EndingOverlayLocalityCanvasTests: XCTestCase {
     func testSelectedSecondEndingKeepsItsVerticalControlAndRangeGripsLocalInBothStylesAndZooms() throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
-            for scale in [CGFloat(1), 0.5] {
+            let narrowWidth = LeadSheetPageLayoutEngine.resolvedCanvasWidth(forViewportWidth: 520)
+            let cases: [(CGFloat, CGFloat, CGSize, String?)] = [
+                (900, 1, CGSize(width: 900, height: 1400), "900-point canvas"),
+                (900, 0.5, CGSize(width: 450, height: 700), nil),
+                (narrowWidth, 520 / narrowWidth, CGSize(width: 520, height: 900), "520-point viewport")
+            ]
+            for (logicalWidth, scale, viewport, attachmentName) in cases {
                 let fixture = try crowdedChart(style: style)
                 let mounted = mount(fixture.chart, endingID: fixture.secondEndingID,
-                    canvasSize: CGSize(width: 900, height: 1400), scale: scale)
+                    canvasSize: CGSize(width: logicalWidth, height: 1400), scale: scale, viewport: viewport)
                 defer { mounted.close() }
                 let page = pageLayout(mounted.canvas)
                 let selected = try XCTUnwrap(page.systems.flatMap(\.endingLayouts).first {
@@ -21,6 +27,9 @@ final class EndingOverlayLocalityCanvasTests: XCTestCase {
                 })
                 XCTAssertEqual(selected.systemIndex, 2, "The selected second ending begins at measure17 in the third row")
                 try assertLocalControls(mounted, endingID: fixture.secondEndingID, ending: selected, page: page)
+                if let attachmentName {
+                    try attachCanvas(mounted, name: "\(style.rawValue) measure17 ending - \(attachmentName)")
+                }
             }
         }
     }
@@ -63,9 +72,11 @@ final class EndingOverlayLocalityCanvasTests: XCTestCase {
     func testTopEndingControlsRemainNearTheirBracketInNarrowCanvas() throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             let fixture = try crowdedChart(style: style)
+            let viewportWidth: CGFloat = 520
+            let logicalWidth = LeadSheetPageLayoutEngine.resolvedCanvasWidth(forViewportWidth: viewportWidth)
             let mounted = mount(fixture.chart, endingID: fixture.topEndingID,
-                canvasSize: CGSize(width: 520, height: 1400), scale: 1,
-                viewport: CGSize(width: 520, height: 900))
+                canvasSize: CGSize(width: logicalWidth, height: 1400), scale: viewportWidth / logicalWidth,
+                viewport: CGSize(width: viewportWidth, height: 900))
             defer { mounted.close() }
             let page = pageLayout(mounted.canvas)
             let ending = try XCTUnwrap(page.systems.flatMap(\.endingLayouts).first { $0.roadmapObjectID == fixture.topEndingID })
@@ -74,6 +85,49 @@ final class EndingOverlayLocalityCanvasTests: XCTestCase {
             let handle = try verticalHandle(in: mounted.canvas)
             XCTAssertTrue(mounted.window.bounds.contains(handle.convert(handle.bounds, to: mounted.window)),
                 "A visible first-row ending cannot send its adjustment label below the narrow viewport")
+        }
+    }
+
+    func testFullBrowseRouterKeepsSelectedEndingGripsAboveOverlappingChordBodies() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let fixture = try crowdedChart(style: style)
+            let original = fixture.chart
+            for scale in [CGFloat(1), 0.5] {
+                var page = LeadSheetPageLayoutEngine.pageLayout(for: fixture.chart, pageSize: CGSize(width: 900, height: 1400))
+                let system = try XCTUnwrap(page.systems.firstIndex {
+                    $0.endingLayouts.contains { $0.roadmapObjectID == fixture.secondEndingID }
+                })
+                let ending = try XCTUnwrap(page.systems[system].endingLayouts.first {
+                    $0.roadmapObjectID == fixture.secondEndingID
+                })
+                // Layout-only adversarial body: any nearby grip must coexist with
+                // a chord move target. No chart/glyph placement is changed.
+                let body = ending.occupiedFrame.insetBy(dx: -220 / scale, dy: -220 / scale)
+                    .intersection(page.paperFrame(for: page.systems[system]))
+                let chordID = try XCTUnwrap(page.systems[system].measures[0].chordLayouts.first?.id)
+                page.systems[system].measures[0].chordLayouts[0].frame = body
+                page.systems[system].measures[0].chordLayouts[0].naturalFrame = body
+                page.systems[system].measures[0].chordLayouts[0].fitFrame = body
+                var selection = RenderedEditSelectionState()
+                selection.select(.endingSpan(fixture.secondEndingID))
+                let context = RenderedEditContext(pageLayout: page, layoutStyle: style, selection: selection,
+                    screenPointsPerDisplayedPoint: scale, allowsUnselectedChordMove: true)
+                let controls = try XCTUnwrap(LeadSheetEndingEditOverlay.controlFrames(for: fixture.secondEndingID, in: page,
+                    screenPointsPerDisplayedPoint: scale).first)
+                let length = try XCTUnwrap(controls.lengthenHandle)
+                let router = RenderedEditRouter()
+                for (frame, action) in [(controls.moveHandle, RenderedEditAction.move), (length, .resizeTrailing)] {
+                    let point = CGPoint(x: frame.midX, y: frame.midY)
+                    XCTAssertTrue(router.hitTargets(at: point, in: context).contains {
+                        $0.objectID == .chord(chordID) && $0.action == .move
+                    }, "The probe must include the real overlapping chord body candidate")
+                    XCTAssertEqual(router.dragTarget(at: point, in: context)?.objectID, .endingSpan(fixture.secondEndingID))
+                    XCTAssertEqual(router.dragTarget(at: point, in: context)?.action, action)
+                    XCTAssertEqual(router.tapTarget(at: point, in: context)?.objectID, .endingSpan(fixture.secondEndingID))
+                    XCTAssertEqual(router.tapTarget(at: point, in: context)?.action, .select)
+                }
+                XCTAssertEqual(fixture.chart, original)
+            }
         }
     }
 
@@ -91,15 +145,17 @@ final class EndingOverlayLocalityCanvasTests: XCTestCase {
         var selection = RenderedEditSelectionState()
         selection.select(.endingSpan(endingID))
         let context = RenderedEditContext(pageLayout: page, layoutStyle: canvas.chart.layoutStyle,
-            selection: selection, screenPointsPerDisplayedPoint: scale)
+            selection: selection, screenPointsPerDisplayedPoint: scale, allowsUnselectedChordMove: true)
         let expectedHandle = try XCTUnwrap(LeadSheetAnnotationPositionEditOverlay.handles(for: context).first,
             file: file, line: line)
-        XCTAssertEqual(handle.frame, expectedHandle.frame,
-            "Native label placement must use the same geometry as its rendered drag target", file: file, line: line)
+        XCTAssertEqual(handle.frame.minX, expectedHandle.frame.minX, accuracy: 0.000001, file: file, line: line)
+        XCTAssertEqual(handle.frame.minY, expectedHandle.frame.minY, accuracy: 0.000001, file: file, line: line)
+        XCTAssertEqual(handle.frame.width, expectedHandle.frame.width, accuracy: 0.000001, file: file, line: line)
+        XCTAssertEqual(handle.frame.height, expectedHandle.frame.height, accuracy: 0.000001, file: file, line: line)
         let controls = try XCTUnwrap(LeadSheetEndingEditOverlay.controlFrames(for: endingID, in: page,
             screenPointsPerDisplayedPoint: scale).first, file: file, line: line)
         let length = try XCTUnwrap(controls.lengthenHandle, file: file, line: line)
-        let router = RenderedEditRouter(providers: [EndingSpanRenderedEditHitTargetProvider()])
+        let router = RenderedEditRouter()
         let raster = backingImage(canvas)
         for (frame, action) in [(controls.moveHandle, RenderedEditAction.move), (length, .resizeTrailing)] {
             XCTAssertLessThanOrEqual(edgeDistance(frame, ending.occupiedFrame) * scale, 180,
@@ -231,6 +287,29 @@ final class EndingOverlayLocalityCanvasTests: XCTestCase {
             context.fill(canvas.bounds)
             canvas.draw(canvas.bounds)
         }
+    }
+
+    private func attachCanvas(_ mounted: Mounted, name: String) throws {
+        let handle = try verticalHandle(in: mounted.canvas)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: mounted.window.bounds.size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(mounted.window.bounds)
+            let scale = screenScale(mounted)
+            context.cgContext.scaleBy(x: scale, y: scale)
+            mounted.canvas.draw(mounted.canvas.bounds)
+            // Canvas drawing paints the range grips. The visible vertical
+            // adjustment label is a native subview, composited at its frame.
+            context.cgContext.saveGState()
+            context.cgContext.translateBy(x: handle.frame.minX, y: handle.frame.minY)
+            handle.layer.render(in: context.cgContext)
+            context.cgContext.restoreGState()
+        }
+        let attachment = XCTAttachment(image: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     private func bluePixelCount(in image: UIImage, region: CGRect) throws -> Int {

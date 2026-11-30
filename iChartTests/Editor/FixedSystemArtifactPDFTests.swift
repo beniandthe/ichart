@@ -166,9 +166,23 @@ final class FixedSystemArtifactPDFTests: XCTestCase {
                     let newMask = try darkMask(newImage, region: local)
                     XCTAssertEqual(oldMask.count, newMask.count)
                     visibleMusic += oldMask.filter { $0 }.count
-                    changedMusic += zip(oldMask, newMask).filter { pair in pair.0 != pair.1 }.count
+                    let difference = zip(oldMask, newMask).filter { pair in pair.0 != pair.1 }.count
+                    changedMusic += difference
+                    if difference > 0 {
+                        let imageBounds = CGRect(x: 0, y: 0, width: oldImage.width, height: oldImage.height)
+                        let crop = local.integral.intersection(imageBounds)
+                        attach(try XCTUnwrap(oldImage.cropping(to: crop)),
+                            name: "\(name)-page-\(index + 1)-measure-\(measure.index)-music-before")
+                        attach(try XCTUnwrap(newImage.cropping(to: crop)),
+                            name: "\(name)-page-\(index + 1)-measure-\(measure.index)-music-after")
+                        let diagnostic = XCTAttachment(string: "case=\(name); page=\(index + 1); measure=\(measure.index); localMusicRegion=\(local); crop=\(crop); changedDarkSamples=\(difference); beforeDarkSamples=\(oldMask.filter { $0 }.count); afterDarkSamples=\(newMask.filter { $0 }.count)")
+                        diagnostic.name = "\(name)-page-\(index + 1)-measure-\(measure.index)-music-difference"
+                        diagnostic.lifetime = .keepAlways
+                        add(diagnostic)
+                    }
                 }
             }
+            attach(oldImage, name: "\(name)-baseline-page-\(index + 1)")
             let attachment = XCTAttachment(image: UIImage(cgImage: newImage))
             attachment.name = "\(name)-export-page-\(index + 1)"
             attachment.lifetime = .keepAlways
@@ -176,7 +190,7 @@ final class FixedSystemArtifactPDFTests: XCTestCase {
         }
         XCTAssertGreaterThan(visibleMusic, 1_000, "The comparison must cover real music paint outside annotation masks")
         XCTAssertLessThanOrEqual(changedMusic, max(4, visibleMusic / 1_000),
-            "Artifact edits must leave exported musical paint fixed outside old/new artifact frames")
+            "\(name): Artifact edits must leave exported musical paint fixed outside old/new artifact frames")
         let text = (0..<second.pageCount).compactMap { second.page(at: $0)?.string }.joined(separator: "\n")
         for expected in expectedPDFText {
             XCTAssertTrue(text.contains(expected), "Actual PDF must retain the edited artifact label: \(expected)")
@@ -188,6 +202,13 @@ final class FixedSystemArtifactPDFTests: XCTestCase {
     private func layout(_ chart: Chart) -> LeadSheetPageLayout {
         LeadSheetPageLayoutEngine.pageLayout(for: chart,
             pageSize: CGSize(width: LeadSheetFreeInkDocumentLayoutPolicy.portraitCanvasWidth, height: 1_100))
+    }
+
+    private func attach(_ image: CGImage, name: String) {
+        let attachment = XCTAttachment(image: UIImage(cgImage: image))
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     private func pageOwners(_ page: LeadSheetPageLayout) -> [UUID: Int] {

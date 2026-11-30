@@ -258,8 +258,13 @@ final class ArtifactStaffLayoutInvarianceTests: XCTestCase {
             PKStrokePoint(location: point, timeOffset: Double(index) * 0.02,
                 size: CGSize(width: 2, height: 2), opacity: 1, force: 0.7, azimuth: 0, altitude: .pi / 2)
         }
-        return PKDrawing(strokes: [PKStroke(ink: PKInk(.pen, color: .black),
-            path: PKStrokePath(controlPoints: controls, creationDate: Date(timeIntervalSince1970: 0)))]).dataRepresentation()
+        let drawing = PKDrawing(strokes: [PKStroke(ink: PKInk(.pen, color: LeadSheetPersistentInkColorPolicy.inkColor),
+            path: PKStrokePath(controlPoints: controls, creationDate: Date(timeIntervalSince1970: 0)))])
+        XCTAssertFalse(LeadSheetPersistentInkColorPolicy.needsNormalization(drawing),
+            "The fixture must begin with persistent ink, before the exact source-byte ledger is frozen")
+        let data = drawing.dataRepresentation()
+        XCTAssertEqual(LeadSheetPersistentInkColorPolicy.normalizedDrawingData(data), data)
+        return data
         #else
         return Data("synthetic-local-ink-ledger".utf8)
         #endif

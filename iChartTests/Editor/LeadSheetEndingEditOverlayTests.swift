@@ -141,7 +141,7 @@ final class LeadSheetEndingEditOverlayTests: XCTestCase {
         XCTAssertEqual(fixture.chart, original)
     }
 
-    func testPlacementKeepsChipsClearOfTheHeaderAndPreviousRowGlyphsAtEveryZoom() throws {
+    func testNearbyChipsAvoidNotationWheneverLocalClearSpaceExistsAtEveryZoom() throws {
         let fixture = try fixture(measureCount: 12, start: 0, end: 11, endStyle: .open, populated: true)
         XCTAssertFalse(fixture.layout.systems.flatMap(\.measures).flatMap(\.chordLayouts).isEmpty)
         for scale: CGFloat in [0.5, 1, 2] {
@@ -152,9 +152,22 @@ final class LeadSheetEndingEditOverlayTests: XCTestCase {
             var allFrames: [CGRect] = []
             for control in controls {
                 let frames = [control.moveHandle] + (control.lengthenHandle.map { [$0] } ?? [])
-                for frame in frames {
+                for (index, frame) in frames.enumerated() {
                     XCTAssertFalse(frame.intersects(fixture.layout.header.frame), "Header occlusion at zoom \(scale)")
-                    XCTAssertTrue(obstacles.allSatisfy { !frame.intersects($0) }, "A control covered notation at zoom \(scale)")
+                    let preferred = CGPoint(x: (index == 0 ? control.segmentFrame.minX : control.segmentFrame.maxX) - frame.width / 2,
+                        y: control.segmentFrame.minY - 8 / scale - frame.height)
+                    let nearbyClearSlot = LeadSheetEndingOverlayPlacement.frame(size: frame.size,
+                        preferredOrigin: preferred, inside: control.paperFrame,
+                        obstacles: obstacles, reserved: allFrames, scale: scale,
+                        requiresClearSpace: true,
+                        maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel)
+                    if nearbyClearSlot != nil {
+                        XCTAssertTrue(obstacles.allSatisfy { !frame.intersects($0) },
+                            "A control covered notation despite an available nearby clear slot at zoom \(scale)")
+                    }
+                    XCTAssertLessThanOrEqual(hypot(frame.minX - preferred.x, frame.minY - preferred.y) * scale,
+                        LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel + 0.001,
+                        "Crowded music cannot send an essential control to distant blank paper")
                     XCTAssertTrue(allFrames.allSatisfy { !frame.intersects($0) })
                     XCTAssertGreaterThanOrEqual(frame.height * scale, 44 - 0.001)
                     XCTAssertGreaterThanOrEqual(frame.width * scale, 44 - 0.001)

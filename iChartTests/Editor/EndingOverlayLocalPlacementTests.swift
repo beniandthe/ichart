@@ -107,7 +107,12 @@ final class EndingOverlayLocalPlacementTests: XCTestCase {
         let handle = LeadSheetAnnotationPositionHandleView()
         handle.updateFrame(height.frame, scale: scale, modelOffset: 0)
         XCTAssertEqual(handle.accessibilityIdentifier, "annotation.move-up-or-down")
-        XCTAssertEqual(handle.frame, height.frame)
+        // UIView stores center/bounds and reconstructs its frame, which can
+        // change the least significant bits of a fractional CGRect origin.
+        XCTAssertEqual(handle.frame.minX, height.frame.minX, accuracy: 0.000001)
+        XCTAssertEqual(handle.frame.minY, height.frame.minY, accuracy: 0.000001)
+        XCTAssertEqual(handle.frame.width, height.frame.width, accuracy: 0.000001)
+        XCTAssertEqual(handle.frame.height, height.frame.height, accuracy: 0.000001)
         var adjustments: [CGFloat] = []
         handle.adjustment = { adjustments.append($0) }
         handle.accessibilityIncrement()

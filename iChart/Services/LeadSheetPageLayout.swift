@@ -530,6 +530,7 @@ struct LeadSheetCueTextLayout: Identifiable, Hashable {
 /// samples translate this geometry without measuring text or packing pages.
 struct LeadSheetCueTextMovePreviewTemplate {
     fileprivate var cueLayout: LeadSheetCueTextLayout
+    fileprivate var legacyCueLayout: LeadSheetCueTextLayout? = nil
     fileprivate var measure: LeadSheetMeasureLayout
     fileprivate var system: LeadSheetSystemLayout
     fileprivate var paperFrame: CGRect
@@ -687,8 +688,10 @@ enum LeadSheetPageLayoutEngine {
             appliesManualOffsets: true)
         var baseline = system
         baseline.measures = measures
-        baseline.endingLayouts = endings
-        baseline.roadmapMarkerLayouts = markers
+        // Cue edits cannot move these artifacts. Reuse the already clamped
+        // visual geometry that the commit path uses for legacy local fences.
+        baseline.endingLayouts = system.endingLayouts
+        baseline.roadmapMarkerLayouts = system.roadmapMarkerLayouts
         baseline.annotationBaseLayout?.defaultCueLayouts = measures.flatMap(\.cueTextLayouts)
         guard let measure = measures.first(where: { $0.sourceMeasureID == targetMeasureID }),
               let cue = measure.cueTextLayouts.first(where: { $0.id == cueID }) else { return nil }
@@ -734,17 +737,29 @@ enum LeadSheetPageLayoutEngine {
             rowBottom = next.measures.contains { !$0.cueTextLayouts.isEmpty }
                 ? (bounds.maxY + nextTop - gap) / 2 : nextTop - gap
         }
-        let cueModels = Dictionary(projectedChart.cueTexts.map { ($0.id, $0) },
-            uniquingKeysWith: { first, _ in first })
-        let otherCueFrames = measures.flatMap { owningMeasure in
-            owningMeasure.cueTextLayouts.compactMap { layout -> CGRect? in
-                guard layout.id != cueID else { return nil }
-                guard let model = cueModels[layout.id] else { return layout.frame }
-                return horizontallyPlacedCue(layout, model: model, measure: owningMeasure,
-                    system: baseline, paperFrame: page.frame).frame
+        var automaticChart = projectedChart
+        for index in automaticChart.cueTexts.indices {
+            automaticChart.cueTexts[index].verticalOffset = 0
+            automaticChart.cueTexts[index].manualVerticalOffset = nil
+        }
+        var automaticPage = sourcePageLayout
+        for index in automaticPage.systems.indices {
+            if index == systemIndex {
+                automaticPage.systems[index] = baseline
+            } else {
+                // A cross-row projection must not retain a second copy at
+                // the cue's former owner while measuring the zero baseline.
+                for measureIndex in automaticPage.systems[index].measures.indices {
+                    automaticPage.systems[index].measures[measureIndex].cueTextLayouts.removeAll { $0.id == cueID }
+                }
             }
         }
-        return LeadSheetCueTextMovePreviewTemplate(cueLayout: cue, measure: measure,
+        automaticPage = applyingCueOffsets(to: clampingAnnotationsToPaper(in: automaticPage), chart: automaticChart)
+        let automaticCues = automaticPage.systems.filter { page.systemIDs.contains($0.id) }
+            .flatMap(\.measures).flatMap(\.cueTextLayouts)
+        let legacyCue = automaticCues.first { $0.id == cueID } ?? cue
+        let otherCueFrames = automaticCues.filter { $0.id != cueID }.map(\.frame)
+        return LeadSheetCueTextMovePreviewTemplate(cueLayout: cue, legacyCueLayout: legacyCue, measure: measure,
             system: baseline, paperFrame: page.frame,
             rowTop: rowTop, rowBottom: rowBottom, paperTop: paperTop,
             freePaperTop: page.frame.minY + annotationTopEdgeClearance, paperBottom: paperBottom,
@@ -771,9 +786,10 @@ enum LeadSheetPageLayoutEngine {
                 horizontalPlacement: horizontalPlacement),
               frozen.cueLayout.id == cueID, frozen.measure.sourceMeasureID == targetMeasureID else { return nil }
         model.horizontalPlacement = horizontalPlacement ?? model.horizontalPlacement
-        var cue = horizontallyPlacedCue(frozen.cueLayout, model: model, measure: frozen.measure,
-            system: frozen.system, paperFrame: frozen.paperFrame)
         let freePlacement = usesFreeVerticalPlacement || model.manualVerticalOffset != nil
+        let sourceCue = freePlacement ? frozen.cueLayout : (frozen.legacyCueLayout ?? frozen.cueLayout)
+        var cue = horizontallyPlacedCue(sourceCue, model: model, measure: frozen.measure,
+            system: frozen.system, paperFrame: frozen.paperFrame)
         let offset = freePlacement
             ? CGFloat(verticalOffset.isFinite ? verticalOffset : 0)
             : CGFloat(CueText.clampedVerticalOffset(verticalOffset))
@@ -788,7 +804,7 @@ enum LeadSheetPageLayoutEngine {
         cue.frame = cue.frame.offsetBy(dx: 0, dy: dy)
         cue.hitFrame = cue.hitFrame.offsetBy(dx: 0, dy: dy)
         cue.verticalOffset = offset
-        cue.verticalOffsetFromDefault = dy
+        cue.verticalOffsetFromDefault = y - frozen.cueLayout.frame.minY
         return cue
     }
 
@@ -2310,7 +2326,10 @@ enum LeadSheetPageLayoutEngine {
         }
         // Endings use the available space above the existing chord/grid
         // band. Stack their own lanes upward instead of reserving staff room.
-        if let protectedTop = measureLayouts.map({ min($0.chordBandFrame.minY, $0.staffFrame.minY) }).min(),
+        if let protectedTop = measureLayouts.flatMap({ measure in
+            [measure.chordBandFrame.minY, measure.staffFrame.minY]
+                + measure.repeatMarkerLayouts.map(\.occupiedFrame.minY)
+        }).min(),
            let bottom = layouts.map(\.occupiedFrame.maxY).max() {
             let dy = min(0, protectedTop - 4 - bottom)
             for index in layouts.indices {

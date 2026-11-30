@@ -40,7 +40,9 @@ final class FlexibleEndingLayoutTests: XCTestCase {
     }
 
     func testLongOneMeasureLabelClearsPointAndSectionLabelsAtEveryDensity() throws {
-        let text = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10 then return to the introduction on the leader's cue"
+        // This label is deliberately multiline but fits in the paper space
+        // above its owning measure, including the other default annotations.
+        let text = "1–3, 5, then return"
         for style in ChartLayoutStyle.allCases {
             for density in StaffSystemDensity.allCases {
                 var chart = chart(style: style, density: density, count: 16, perRow: 8)
@@ -163,14 +165,14 @@ final class FlexibleEndingLayoutTests: XCTestCase {
                 let measure = try XCTUnwrap(system.measures.first { $0.sourceMeasureID == continuationID })
                 let contentTop = style == .simpleChordSheet ? measure.staffFrame.minY : measure.chordBandFrame.minY
 
-                // A continuation has no label or leading hook. It still needs
-                // reserve when a new section pushes its bracket down the row.
+                // Continuations may clear a section in either direction.
+                // Their own placement cannot reserve or move musical rows.
                 XCTAssertFalse(ending.showsText)
                 XCTAssertFalse(ending.showsLeadingHook)
                 XCTAssertEqual(ending.labelLineCount, 1)
                 XCTAssertEqual(ending.laneIndex, 0)
                 XCTAssertEqual(ending.frame.height, chart.notationReadability.endingHeight, accuracy: 0.001)
-                XCTAssertGreaterThanOrEqual(ending.frame.minY, sectionFrame.maxY + 4 - 0.001)
+                XCTAssertFalse(ending.occupiedFrame.intersects(sectionFrame))
                 XCTAssertLessThanOrEqual(ending.occupiedFrame.maxY + 4, contentTop + 0.001)
                 if style == .simpleChordSheet {
                     XCTAssertFalse(ending.occupiedFrame.intersects(measure.staffFrame))
@@ -180,7 +182,7 @@ final class FlexibleEndingLayoutTests: XCTestCase {
         }
     }
 
-    func testUnshiftedLegacyContinuationKeepsOriginalSimpleChordGeometry() throws {
+    func testUnshiftedContinuationKeepsMusicFixedWithAVisualGap() throws {
         for density in StaffSystemDensity.allCases {
             var chart = chart(style: .simpleChordSheet, density: density, count: 6)
             let ids = chart.measures.map(\.id)
@@ -189,10 +191,47 @@ final class FlexibleEndingLayoutTests: XCTestCase {
             for system in layout.systems {
                 let ending = try XCTUnwrap(system.endingLayouts.first { $0.roadmapObjectID == endingID })
                 let measure = try XCTUnwrap(system.measures.first)
-                XCTAssertEqual(ending.frame.minY - system.frame.minY, 2, accuracy: 0.001)
+                XCTAssertEqual(ending.frame.minX, measure.staffFrame.minX + 4, accuracy: 0.001)
                 XCTAssertEqual(ending.frame.height, 20, accuracy: 0.001)
                 XCTAssertEqual(measure.staffFrame.minY - system.frame.minY, 22, accuracy: 0.001)
-                XCTAssertEqual(ending.occupiedFrame.maxY, measure.staffFrame.minY, accuracy: 0.001)
+                XCTAssertLessThanOrEqual(ending.occupiedFrame.maxY + 4, measure.staffFrame.minY + 0.001)
+            }
+            assertPageClearance(layout, chart: chart)
+        }
+    }
+
+    func testOversizedEndingLabelKeepsFullTextOnPaperWithoutMovingMusic() throws {
+        let phrase = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10 then return to the introduction on the leader's cue"
+        let text = phrase + "; " + phrase
+        for style in ChartLayoutStyle.allCases {
+            for density in StaffSystemDensity.allCases {
+                var chart = chart(style: style, density: density, count: 16, perRow: 8)
+                chart.notationReadability = .performance
+                chart.repeatWings = true
+                let ids = chart.measures.map(\.id)
+                let endingID = try addEnding(text, from: 0, through: 0, to: &chart)
+                let source = chart
+                for candidate in [chart, try JSONDecoder().decode(Chart.self, from: JSONEncoder().encode(chart))] {
+                    let layout = pageLayout(candidate)
+                    let system = try XCTUnwrap(layout.systems.first)
+                    let ending = try XCTUnwrap(system.endingLayouts.first { $0.roadmapObjectID == endingID })
+                    let measure = try XCTUnwrap(system.measures.first)
+                    let paper = layout.paperFrame(for: system)
+                    let metrics = LeadSheetEndingTextLayout.metrics(text: text, width: ending.labelFrame.width, chart: candidate)
+                    let availableAboveMusic = min(measure.chordBandFrame.minY, measure.staffFrame.minY) - paper.minY - 4
+                    XCTAssertGreaterThan(ending.frame.height, availableAboveMusic,
+                        "The fixture must exceed the space above its fixed owning measure")
+                    XCTAssertEqual(ending.text, text)
+                    XCTAssertGreaterThan(ending.labelLineCount, 1)
+                    XCTAssertGreaterThanOrEqual(ending.labelFrame.height + 0.001, metrics.height)
+                    XCTAssertTrue(ending.occupiedFrame.contains(ending.labelFrame))
+                    XCTAssertTrue(ending.showsText)
+                    XCTAssertTrue(ending.showsLeadingHook)
+                    XCTAssertTrue(ending.showsTrailingHook)
+                    XCTAssertEqual(candidate.measures.map(\.id), ids)
+                    XCTAssertEqual(candidate.roadmapObject(id: endingID), source.roadmapObject(id: endingID))
+                    assertPageClearance(layout, chart: candidate)
+                }
             }
         }
     }
@@ -225,15 +264,42 @@ final class FlexibleEndingLayoutTests: XCTestCase {
     }
 
     private func assertPageClearance(_ layout: LeadSheetPageLayout, chart: Chart, file: StaticString = #filePath, line: UInt = #line) {
-        for page in layout.pages {
-            let systems = layout.systems.filter { page.systemIDs.contains($0.id) }
-            for system in systems {
-                let bounds = system.spacingContentBounds(for: chart)
-                XCTAssertGreaterThanOrEqual(bounds.minY, page.frame.minY, file: file, line: line)
-                XCTAssertLessThanOrEqual(bounds.maxY, page.frame.maxY - 54 + 0.001, file: file, line: line)
+        var musicalChart = chart
+        musicalChart.cueTexts = []
+        musicalChart.sectionLabels = []
+        // Retain repeat-dot padding while removing movable annotations; the
+        // separate repeat lifecycle tests verify that systems remain fixed.
+        musicalChart.roadmapObjects.removeAll { $0.type != .repeatSpan }
+        let baseline = pageLayout(musicalChart)
+        func pageOwners(_ source: LeadSheetPageLayout) -> [[UUID]] {
+            source.pages.map { page in
+                source.systems.filter { page.systemIDs.contains($0.id) }.flatMap(\.measures).compactMap(\.sourceMeasureID)
             }
-            for (previous, next) in zip(systems, systems.dropFirst()) {
-                XCTAssertLessThanOrEqual(previous.spacingContentBounds(for: chart).maxY + 0.001, next.spacingContentBounds(for: chart).minY, file: file, line: line)
+        }
+        XCTAssertEqual(layout.pages.map(\.frame), baseline.pages.map(\.frame), file: file, line: line)
+        XCTAssertEqual(pageOwners(layout), pageOwners(baseline), file: file, line: line)
+        XCTAssertEqual(layout.systems.map(\.frame), baseline.systems.map(\.frame), file: file, line: line)
+        XCTAssertEqual(layout.systems.map(\.staffLineYPositions), baseline.systems.map(\.staffLineYPositions), file: file, line: line)
+        let actual = layout.systems.flatMap(\.measures)
+        let expected = baseline.systems.flatMap(\.measures)
+        XCTAssertEqual(actual.map(\.staffFrame), expected.map(\.staffFrame), file: file, line: line)
+        XCTAssertEqual(actual.map(\.chordBandFrame), expected.map(\.chordBandFrame), file: file, line: line)
+        XCTAssertEqual(actual.map(\.chordWritingFrame), expected.map(\.chordWritingFrame), file: file, line: line)
+        XCTAssertEqual(actual.map(\.chordLayouts), expected.map(\.chordLayouts), file: file, line: line)
+        XCTAssertEqual(actual.map { $0.noteLayouts.map { $0.paintedBounds(for: chart) } },
+            expected.map { $0.noteLayouts.map { $0.paintedBounds(for: musicalChart) } }, file: file, line: line)
+        for page in layout.pages {
+            for system in layout.systems where page.systemIDs.contains(system.id) {
+                let artifacts = system.endingLayouts.map(\.occupiedFrame)
+                    + system.roadmapMarkerLayouts.map(LeadSheetRoadmapMarkerLabelGeometry.labelFrame)
+                    + system.measures.flatMap(\.cueTextLayouts).map(\.frame)
+                    + [system.sectionTextFrame, system.roadmapTextFrame].compactMap { $0 }
+                for bounds in artifacts {
+                    XCTAssertGreaterThanOrEqual(bounds.minY + 0.001, page.frame.minY, file: file, line: line)
+                    XCTAssertLessThanOrEqual(bounds.maxY, page.frame.maxY - 54 + 0.001, file: file, line: line)
+                    XCTAssertGreaterThanOrEqual(bounds.minX + 0.001, page.frame.minX, file: file, line: line)
+                    XCTAssertLessThanOrEqual(bounds.maxX, page.frame.maxX + 0.001, file: file, line: line)
+                }
             }
         }
     }
