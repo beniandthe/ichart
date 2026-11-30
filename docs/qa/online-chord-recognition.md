@@ -1,3 +1,7 @@
+# PARKED — November 30, 2026
+
+The user stopped API recognition work. The active app-fix branch uses on-device recognition; the server recognition budget is disabled. The dated implementation and results below are historical. API work and source recovery are owned by the separate iChart API Recognition — Parked chat and branch `codex/park/api-recognition-20261130`. Do not resume this lane without explicit user instruction.
+
 # Online chord recognition — November 29, 2026
 
 ## Build 215 repair and qualification candidate

@@ -3,12 +3,10 @@ import XCTest
 @testable import iChart
 
 final class EditorToolGuidanceTests: XCTestCase {
-    func testOnlineRecognitionGuidancePreservesWritingActionsAcrossStylesAndModes() throws {
-        XCTAssertTrue(ChordInkWorkflowSettings.defaultOnlineRecognition)
+    func testOnDeviceRecognitionGuidancePreservesWritingActionsAcrossStylesAndModes() throws {
+        XCTAssertFalse(ChordInkWorkflowSettings.defaultOnlineRecognition)
         XCTAssertNotEqual(ChordInkWorkflowSettings.onlineRecognitionKey,
                           ChordInkWorkflowSettings.manualRenderWithPreviewKey)
-        XCTAssertTrue(ChordInkWorkflowSettings.onlineRecognitionDescription.contains(
-            "Offline or without a usable online answer"))
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             for manual in [false, true] {
                 for paper in [false, true] {
@@ -16,18 +14,18 @@ final class EditorToolGuidanceTests: XCTestCase {
                         layoutStyle: style, manualRenderWithPreview: manual,
                         usesPaperMeasureLayout: paper)
                     XCTAssertEqual(guidance.steps.count, 2)
-                    XCTAssertTrue(guidance.steps[0].contains("Online with on-device fallback"))
+                    XCTAssertFalse(guidance.steps[0].contains("Online"))
                     XCTAssertEqual(guidance.context, manual ? "Rendering: Manual" : "Rendering: Automatic")
-                    let online = try XCTUnwrap(guidance.details.first {
-                        $0.title == "Online and on-device recognition"
+                    let recognition = try XCTUnwrap(guidance.details.first {
+                        $0.title == "On-device recognition"
                     })
-                    XCTAssertTrue(online.text.contains("When signed in and online"))
-                    XCTAssertTrue(online.text.contains("only the current chord’s handwriting crop is sent to OpenAI"))
-                    XCTAssertTrue(online.text.contains("Offline or without a usable online answer"))
-                    XCTAssertTrue(online.text.contains("Automatic and Manual"))
-                    XCTAssertTrue(online.text.contains("Turn the setting off"))
-                    XCTAssertTrue(online.text.contains("Your original ink stays saved"))
-                    XCTAssertTrue(online.text.contains("Barlines and ending brackets are recognized on-device"))
+                    XCTAssertEqual(recognition.text, ChordInkWorkflowSettings.onDeviceRecognitionDescription)
+                    XCTAssertTrue(recognition.text.contains("Automatic and Manual"))
+                    XCTAssertTrue(recognition.text.contains("No account or internet connection is required"))
+                    XCTAssertTrue(recognition.text.contains("Your original ink stays saved"))
+                    XCTAssertTrue(recognition.text.contains("Barlines and ending brackets are recognized on-device"))
+                    XCTAssertFalse(guidance.referenceText.contains("OpenAI"))
+                    XCTAssertFalse(guidance.referenceText.contains("Turn the setting off"))
                     XCTAssertTrue(guidance.steps[1].contains(manual ? "Render Chords" : "Pause"))
                 }
             }

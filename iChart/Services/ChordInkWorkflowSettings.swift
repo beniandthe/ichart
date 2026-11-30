@@ -3,10 +3,11 @@ import Foundation
 enum ChordInkWorkflowSettings {
     static let manualRenderWithPreviewKey = "iChartManualRenderWithPreview"
     static let defaultManualRenderWithPreview = false
+    // Preserve the former preference key without allowing it to enable the
+    // parked API reader in the application factory.
     static let onlineRecognitionKey = "iChartOnlineChordRecognition"
-    static let defaultOnlineRecognition = true
-    static let onlineRecognitionTitle = "Online chord recognition"
-    static let onlineRecognitionDescription = "When signed in and online, iChart sends only the current chord’s handwriting crop to OpenAI. Your original ink stays saved. Offline or without a usable online answer, recognition continues on your device. Turn this off to use only on-device recognition."
+    static let defaultOnlineRecognition = false
+    static let onDeviceRecognitionDescription = "Chord recognition runs on your device in Automatic and Manual. No account or internet connection is required. Your original ink stays saved. Barlines and ending brackets are recognized on-device."
 
     static let manualRenderWithPreviewTitle = "Manual Render with Preview"
     static let automaticRenderingDescription = "Keep clear gaps between chords and keep writing. Complete chords render between strokes as you move on; pause to finish the last chord."

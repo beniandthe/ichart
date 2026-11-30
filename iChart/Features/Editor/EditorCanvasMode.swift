@@ -411,9 +411,9 @@ enum EditorCanvasMode: Hashable {
 
     private static let cueMoveGuidance = "Press and hold the cue, then drag it in any direction. The blue line stays at the center of its measure until you cross a barline and disappears in the row margin. Lift to place the cue. Staff spacing stays fixed."
 
-    private static let onlineChordRecognitionGuide = EditorToolGuidanceSection(
-        title: "Online and on-device recognition",
-        text: "Online chord recognition is on by default in Settings. When signed in and online, only the current chord’s handwriting crop is sent to OpenAI. Offline or without a usable online answer, recognition continues on-device in Automatic and Manual. Turn the setting off to use only on-device recognition. Your original ink stays saved. Barlines and ending brackets are recognized on-device."
+    private static let onDeviceChordRecognitionGuide = EditorToolGuidanceSection(
+        title: "On-device recognition",
+        text: ChordInkWorkflowSettings.onDeviceRecognitionDescription
     )
 
     private static let layoutPlacementGuide = EditorToolGuidanceSection(
@@ -442,7 +442,7 @@ enum EditorCanvasMode: Hashable {
             text: "Write chords and chord-repeat symbols (%) in the blue lanes. Keep suffixes close to their roots. Leave a clear gap before the next chord.",
             example: "C∆7    D−7    G7    %"
         )]
-        details.append(Self.onlineChordRecognitionGuide)
+        details.append(Self.onDeviceChordRecognitionGuide)
         if !manualRenderWithPreview {
             details.append(.init(
                 title: "Automatic rendering",
@@ -486,7 +486,7 @@ enum EditorCanvasMode: Hashable {
         return .init(
             title: "Turn handwriting into chart notation",
             steps: [
-                "Write with Apple Pencil in a highlighted lane; leave space between chords. Online with on-device fallback.",
+                "Write with Apple Pencil in a highlighted lane; leave space between chords.",
                 manualRenderWithPreview
                     ? "Check the previews. Tap Render Chords for ready ink, or Review & Render when entries need attention."
                     : "Complete chords render between strokes as you move on. Pause to finish the last chord. Follow review prompts when offered."
@@ -501,7 +501,7 @@ enum EditorCanvasMode: Hashable {
         .init(
             title: "Write your chart",
             steps: [
-                "Write chords and single or double barlines in a blue lane. Online with on-device fallback.",
+                "Write chords and single or double barlines in a blue lane.",
                 manualRenderWithPreview
                     ? "Check the previews, then tap Render Chords or Review & Render. Tap Done to finish the row."
                     : "Complete chords render as you continue writing. Pause to finish the last mark, then tap Done to finish the row."
@@ -509,7 +509,7 @@ enum EditorCanvasMode: Hashable {
             context: manualRenderWithPreview ? "Rendering: Manual" : "Rendering: Automatic",
             detailsTitle: "Write & Render guide",
             details: [
-                Self.onlineChordRecognitionGuide,
+                Self.onDeviceChordRecognitionGuide,
                 .init(title: "Start anywhere",
                     text: "New charts have empty writing rows. A starting barline sets the left edge. Draw the next barline to close that measure. Two double barlines enclose one measure. Space enclosed between drawn boundaries is a measure you can select. Barlines can be shorter than the lane. Draw nearly vertical strokes upward or downward; they need not touch the lane edges. Leave a gap between chords and barlines."),
                 .init(title: "Finish the row",

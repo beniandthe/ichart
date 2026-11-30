@@ -121,9 +121,6 @@ struct IChartApp: App {
                 .environment(\.betaProRetryAction, { await retryBetaAccess() })
                 .modifier(IChartBetaProNoticePresenter(store: betaProStore))
                 .task {
-                    #if DEBUG && canImport(UIKit)
-                    IChartOnlineChordRecognitionSmoke.runIfRequested()
-                    #endif
                     let bootstrapStartedAt = ProcessInfo.processInfo.systemUptime
                     let bootstrapSpan = IChartPerformanceTrace.start("app.bootstrap")
                     synchronizeBetaAccess(authStore.state)
