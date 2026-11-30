@@ -131,7 +131,13 @@ final class FinalCueTextExportCompletenessTests: XCTestCase {
                     let originalChart = chart
                     let layout = LeadSheetPageLayoutEngine.pageLayout(for: chart, pageSize: CGSize(width: 932, height: 1_100))
                     XCTAssertGreaterThan(layout.pages.count, 1)
-                    XCTAssertEqual(layout.pages.map(\.systemIDs), cueFreeLayout.pages.map(\.systemIDs),
+                    func pageMeasureIDs(_ pageLayout: LeadSheetPageLayout) -> [[UUID]] {
+                        pageLayout.pages.map { page in
+                            pageLayout.systems.filter { page.systemIDs.contains($0.id) }
+                                .flatMap(\.measures).compactMap(\.sourceMeasureID)
+                        }
+                    }
+                    XCTAssertEqual(pageMeasureIDs(layout), pageMeasureIDs(cueFreeLayout),
                         "Decorative cue size and position must not repaginate the music")
                     XCTAssertEqual(layout.systems.map(\.frame), cueFreeLayout.systems.map(\.frame))
                     XCTAssertEqual(layout.systems.map(\.staffLineYPositions), cueFreeLayout.systems.map(\.staffLineYPositions))
@@ -165,7 +171,8 @@ final class FinalCueTextExportCompletenessTests: XCTestCase {
                     XCTAssertEqual(longCue.beatFraction, 0.25)
                     XCTAssertEqual(longCue.verticalOffset, 12)
                     XCTAssertEqual(longCue.scale, 1.25)
-                    XCTAssertGreaterThan(try XCTUnwrap(layout.systems.first).spacingContentBounds(for: chart).minY, layout.header.handwrittenFrame.maxY)
+                    XCTAssertEqual(layout.header.handwrittenFrame, cueFreeLayout.header.handwrittenFrame,
+                        "A deliberately raised cue must not move the heading or musical systems")
                     XCTAssertEqual(chart, originalChart, "Layout must preserve entered text, scale, and moved anchors")
                 }
             }

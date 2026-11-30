@@ -340,8 +340,7 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
             for (label, rect) in [
                 ("Muted attack", cue.frame),
                 ("Build to chorus", cue.frame),
-                ("First pass", ending.labelFrame),
-                ("FINE AT CUE", LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: marker))
+                ("First pass", ending.labelFrame)
             ] {
                 let range = text.range(of: label, options: .caseInsensitive)
                 guard range.location != NSNotFound else {
@@ -356,7 +355,68 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
                 XCTAssertTrue(expected.insetBy(dx: -2, dy: -2).contains(ink),
                     "\(style) PDF \(label) painted \(ink) outside resolved frame \(expected)")
             }
+
+            let markerLabel = LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: marker)
+            let markerRange = text.range(of: "FINE AT CUE", options: .caseInsensitive)
+            XCTAssertNotEqual(markerRange.location, NSNotFound, "The exported form label must retain its complete text")
+            if markerRange.location != NSNotFound {
+                let pdfBounds = try XCTUnwrap(page.selection(for: markerRange)).bounds(for: page)
+                let expected = CGRect(x: markerLabel.minX - paper.frame.minX,
+                    y: paper.frame.maxY - markerLabel.maxY, width: markerLabel.width, height: markerLabel.height)
+                XCTAssertFalse(pdfBounds.isEmpty)
+                XCTAssertEqual(pdfBounds.midX, expected.midX, accuracy: 2,
+                    "The exported form label must remain centered at its resolved position")
+                XCTAssertTrue(pdfBounds.intersects(expected))
+            }
+            // PDFSelection includes this font's unpainted em box above the
+            // glyphs. Keep strict glyph containment using the actual shared
+            // renderer, alongside the actual-PDF position/music-paint test.
+            try assertFormMarkerPaintFits(marker, chart: fixture.chart)
         }
+    }
+
+    @MainActor
+    private func assertFormMarkerPaintFits(_ marker: LeadSheetRoadmapMarkerLayout, chart: Chart) throws {
+        let label = LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: marker)
+        let padding: CGFloat = 12
+        let sample = label.insetBy(dx: -padding, dy: -padding)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        format.opaque = true
+        let image = UIGraphicsImageRenderer(size: sample.size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: sample.size))
+            context.cgContext.translateBy(x: -sample.minX, y: -sample.minY)
+            LeadSheetNotationRenderer(chart: chart).drawRoadmapMarker(marker)
+        }
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "\(chart.layoutStyle.rawValue) - isolated form glyph containment"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let pixels = try XCTUnwrap(image.cgImage)
+        var rgba = [UInt8](repeating: 0, count: pixels.width * pixels.height * 4)
+        try rgba.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress,
+                width: pixels.width, height: pixels.height, bitsPerComponent: 8,
+                bytesPerRow: pixels.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(pixels, in: CGRect(x: 0, y: 0,
+                width: CGFloat(pixels.width), height: CGFloat(pixels.height)))
+        }
+        var painted = CGRect.null
+        for y in 0..<pixels.height {
+            for x in 0..<pixels.width {
+                let index = (y * pixels.width + x) * 4
+                if rgba[index] < 130 && rgba[index + 1] < 130 && rgba[index + 2] < 130 && rgba[index + 3] > 200 {
+                    painted = painted.union(CGRect(x: CGFloat(x) / format.scale, y: CGFloat(y) / format.scale,
+                        width: 1 / format.scale, height: 1 / format.scale))
+                }
+            }
+        }
+        XCTAssertFalse(painted.isNull, "The actual form marker must paint visible glyphs")
+        let localLabel = CGRect(x: padding, y: padding, width: label.width, height: label.height)
+        XCTAssertTrue(localLabel.insetBy(dx: -1, dy: -1).contains(painted),
+            "Actual form glyphs \(painted) must fit the resolved label \(localLabel)")
     }
     #endif
 

@@ -2588,15 +2588,7 @@ enum LeadSheetPageLayoutEngine {
                     isSimpleChordSheet: isSimpleChordSheet,
                     scale: markerScale
                 )
-                var markerHeight = baseMarkerHeight * markerScale
-                #if canImport(UIKit)
-                if !containsNotationGlyph {
-                    let textHeight = LeadSheetNotationRenderer(chart: chart).roadmapMarkerTextHeight(
-                        text: text, type: roadmapObject.type, scale: markerScale,
-                        maximumWidth: max(1, markerWidth - 4))
-                    markerHeight = max(markerHeight, ceil(textHeight) + 2)
-                }
-                #endif
+                let markerHeight = baseMarkerHeight * markerScale
                 let markerTopOffset = baseMarkerTopOffset - (markerHeight - baseMarkerHeight) / 2
                 let labelOverhang = containsNotationGlyph ? max(4, markerHeight * 0.18) : 0
                 let markerTop = min(systemFrame.minY + markerTopOffset,

@@ -1023,31 +1023,6 @@ struct LeadSheetNotationRenderer {
         return attributedText
     }
 
-    /// Plain form labels reserve their full typographic line, including the
-    /// selected chart font's ascenders, descenders and PDF selection bounds.
-    /// This measures decoration only; staff and measure geometry stay fixed.
-    func roadmapMarkerTextHeight(text: String, type: RoadmapType, scale: CGFloat, maximumWidth: CGFloat) -> CGFloat {
-        guard !type.containsNotationMarkerGlyph else { return 0 }
-        let label = text.uppercased()
-        let baseFontSize = LeadSheetRoadmapMarkerTypography.baseFontSize(
-            layoutStyle: chart.layoutStyle, type: type, scale: scale)
-        let minimumFontSize = LeadSheetRoadmapMarkerTypography.minimumFontSize(
-            layoutStyle: chart.layoutStyle, type: type, scale: scale)
-        let width = maximumWidth.isFinite ? max(1, maximumWidth) : CGFloat.greatestFiniteMagnitude
-        let pointSize = LeadSheetRoadmapLabelFitting.fittedBaseFontSize(for: label,
-            in: CGRect(x: 0, y: 0, width: width, height: CGFloat.greatestFiniteMagnitude),
-            baseFontSize: baseFontSize, minimumFontSize: minimumFontSize,
-            baseFontProvider: { navigationFont(size: $0) },
-            symbolFontProvider: roadmapSymbolFont(for:baseFont:))
-        let font = navigationFont(size: pointSize)
-        let attributed = LeadSheetRoadmapLabelFitting.attributedText(label, baseFont: font,
-            color: .black, alignment: .center, symbolFontProvider: roadmapSymbolFont(for:baseFont:))
-        let line = CTLineCreateWithAttributedString(attributed)
-        var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
-        CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
-        return max(1, ceil(max(font.lineHeight, ascent + descent + leading)))
-    }
-
     func drawRoadmapMarker(_ markerLayout: LeadSheetRoadmapMarkerLayout) {
         let isRhythmSection = chart.layoutStyle == .rhythmSectionSheet
         let baseFontSize = roadmapMarkerBaseFontSize(for: markerLayout)
