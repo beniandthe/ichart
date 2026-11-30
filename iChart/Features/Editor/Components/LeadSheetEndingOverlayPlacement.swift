@@ -65,9 +65,17 @@ enum LeadSheetEndingOverlayPlacement {
         // edges alone offer no local fallback for independent essential handles.
         // Include compact rows/columns around the owner before scoring overlap.
         if hasLocalEssentialLimit {
-            for step: CGFloat in [-1, 1, -2, 2, -3, 3] {
-                xs.append(preferred.minX + step * (size.width + gap))
-                ys.append(preferred.minY + step * (size.height + gap))
+            // Reserved controls are hard constraints. Always consider their
+            // usable edges even when nearby music fills the nearest twelve.
+            for frame in hard {
+                xs += [frame.minX - size.width, frame.maxX]
+                ys += [frame.minY - size.height, frame.maxY]
+            }
+            // Full control-width offsets exceed the local allowance. Compact
+            // screen-space alternatives can fit the third grip beside peers.
+            for offset: CGFloat in [-20, 20, -40, 40, -60, 60, -80, 80] {
+                xs.append(preferred.minX + offset / scale)
+                ys.append(preferred.minY + offset / scale)
             }
         }
         for frame in nearest {
@@ -77,9 +85,9 @@ enum LeadSheetEndingOverlayPlacement {
         // The clear-space card must consider both edges of all twelve nearby
         // obstacles. Truncating their first sixteen coordinates can discard a
         // later clear inter-row gap, even within the allowed travel distance.
-        // Keep every obstacle-edge option as well as the six local offsets;
-        // a local fallback must not discard a nearby clear slot by truncation.
-        let coordinateLimit = requiresClearSpace ? 32 : (hasLocalEssentialLimit ? 40 : 16)
+        // Retain every hard edge plus the compact local and nearby notation
+        // options; dropping a reserved edge can make a usable grip disappear.
+        let coordinateLimit = requiresClearSpace ? 32 : (hasLocalEssentialLimit ? 40 + hard.count * 2 : 16)
         xs = coordinates(xs, lower: usable.minX, upper: usable.maxX - size.width, scale: scale, limit: coordinateLimit)
         ys = coordinates(ys, lower: usable.minY, upper: usable.maxY - size.height, scale: scale, limit: coordinateLimit)
         var best: CGRect?

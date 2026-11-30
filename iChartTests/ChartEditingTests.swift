@@ -2328,7 +2328,7 @@ final class ChartEditingTests: XCTestCase {
         XCTAssertNil(chart.pageHandwrittenNotationData)
     }
 
-    func testSetPageHandwrittenNotationDrawingStoresAndClearsCoordinateSpace() {
+    func testClearingPageHandwritingRetainsItsSavedPaperCoordinateSpace() {
         var chart = Chart.draft(title: "New Chart")
         let drawingData = Data([4, 3, 2, 1])
         let coordinateSpace = PersistentInkCoordinateSpace(width: 1024, height: 720)
@@ -2344,7 +2344,8 @@ final class ChartEditingTests: XCTestCase {
         XCTAssertEqual(chart.pageHandwrittenNotationCoordinateSpace, coordinateSpace)
         XCTAssertTrue(chart.setPageHandwrittenNotationDrawing(nil))
         XCTAssertNil(chart.pageHandwrittenNotationData)
-        XCTAssertNil(chart.pageHandwrittenNotationCoordinateSpace)
+        XCTAssertEqual(chart.pageHandwrittenNotationCoordinateSpace, coordinateSpace,
+            "Clearing the final stroke must not reset the paper width or reflow staff systems")
     }
 
     func testFreeInkArticulationRoundTripsWithItsSourceAndRemainingInk() throws {

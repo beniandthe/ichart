@@ -80,7 +80,8 @@ final class EndingOverlayLocalPlacementTests: XCTestCase {
         selection.select(.endingSpan(endingID))
         let context = RenderedEditContext(pageLayout: layout, layoutStyle: style,
             selection: selection, screenPointsPerDisplayedPoint: scale)
-        let height = try XCTUnwrap(LeadSheetAnnotationPositionEditOverlay.handles(for: context).first)
+        let height = try XCTUnwrap(LeadSheetAnnotationPositionEditOverlay.handles(for: context).first,
+            "Missing third control: style=\(style.rawValue), pageWidth=\(layout.pageBounds.width), scale=\(scale), ending=\(control.segmentFrame), move=\(control.moveHandle), length=\(length), paper=\(control.paperFrame)")
         let frames = [control.moveHandle, length, height.frame]
         for frame in frames {
             XCTAssertTrue(control.paperFrame.contains(frame), file: file, line: line)
