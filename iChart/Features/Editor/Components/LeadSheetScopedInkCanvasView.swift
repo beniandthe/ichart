@@ -48,6 +48,10 @@ final class LeadSheetScopedInkCanvasView: PKCanvasView {
         allowsFirstResponder && super.canBecomeFirstResponder
     }
 
+    // Desired-state input admission is independent of deferred UIKit
+    // visibility/enabled setters, which can alter the responder chain.
+    var acceptsInkInput = true
+
     var manualEraseEnabled = false {
         didSet {
             guard oldValue != manualEraseEnabled else {
@@ -76,7 +80,7 @@ final class LeadSheetScopedInkCanvasView: PKCanvasView {
     }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        guard super.point(inside: point, with: event) else {
+        guard acceptsInkInput, super.point(inside: point, with: event) else {
             return false
         }
         guard !localInputFrames.isEmpty else {
@@ -89,6 +93,7 @@ final class LeadSheetScopedInkCanvasView: PKCanvasView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard acceptsInkInput else { return }
         guard let activeTouches = pencilEligibleTouches(from: touches) else {
             return
         }
@@ -107,6 +112,7 @@ final class LeadSheetScopedInkCanvasView: PKCanvasView {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard acceptsInkInput else { return }
         guard let activeTouches = pencilEligibleTouches(from: touches) else {
             return
         }

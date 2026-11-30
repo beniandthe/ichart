@@ -515,7 +515,7 @@ enum EditorCanvasMode: Hashable {
                 .init(title: "Start anywhere",
                     text: "New charts have empty writing rows. A starting barline sets the left edge. You can also write a chord first and draw its closing barline; iChart adds a missing single left edge at the start of that measure. Two double barlines enclose one measure. Space enclosed between drawn boundaries is a measure you can select. Barlines can be shorter than the lane. Draw nearly vertical strokes upward or downward; they need not touch the lane edges. Leave a gap between chords and barlines."),
                 .init(title: "Finish the row",
-                    text: "Tap Done to size the measures across the system. A single measure written away from the left edge keeps its position. In Select, tap a measure and drag its grab handle to move it, or drag an edge handle to resize. Touching measures share that edge, so resizing adjusts their neighboring widths."),
+                    text: "Tap Done to finish the row. Newly written measures begun near the left edge fit the available space. Measures drawn farther along, or already positioned in Select, keep their placement. In Select, tap a measure and drag its grab handle to move it, or drag an edge handle to resize. Touching measures share that edge, so resizing adjusts their neighboring widths."),
                 .init(title: "Keep writing",
                     text: manualRenderWithPreview
                         ? "Write in any empty row, including its right end. Keep chord suffixes close to their roots. Check the previews before rendering. A lone chord in a newly formed measure sits on beat 1."

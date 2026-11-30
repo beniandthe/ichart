@@ -6,6 +6,7 @@ struct EditorToolActionMenu<Trigger: View>: View {
     private let menuIdentifier: String
     private let contents: AnyView
     private let label: () -> Trigger
+    private let onPresent: () -> Void
 
     @State private var isPresented = false
     @State private var acknowledgement: UUID?
@@ -13,17 +14,20 @@ struct EditorToolActionMenu<Trigger: View>: View {
     init<Contents: View>(
         cornerRadius: CGFloat = 8,
         menuIdentifier: String,
+        onPresent: @escaping () -> Void = {},
         @ViewBuilder content: () -> Contents,
         @ViewBuilder label: @escaping () -> Trigger
     ) {
         self.cornerRadius = cornerRadius
         self.menuIdentifier = menuIdentifier
+        self.onPresent = onPresent
         self.contents = AnyView(content())
         self.label = label
     }
 
     var body: some View {
         Button {
+            onPresent()
             acknowledgement = UUID()
             isPresented = true
         } label: {
@@ -73,6 +77,8 @@ struct EditorToolMenuRow: View {
     private let isSelected: Bool
     private let role: ButtonRole?
     private let identifier: String?
+    private let dismissesMenu: Bool
+    private let showsDisclosureIndicator: Bool
     private let action: () -> Void
 
     @Environment(\.editorToolMenuRowActivated) private var rowActivated
@@ -84,6 +90,8 @@ struct EditorToolMenuRow: View {
         isSelected: Bool = false,
         role: ButtonRole? = nil,
         identifier: String? = nil,
+        dismissesMenu: Bool = true,
+        showsDisclosureIndicator: Bool = false,
         action: @escaping () -> Void
     ) {
         self.title = title
@@ -91,12 +99,14 @@ struct EditorToolMenuRow: View {
         self.isSelected = isSelected
         self.role = role
         self.identifier = identifier
+        self.dismissesMenu = dismissesMenu
+        self.showsDisclosureIndicator = showsDisclosureIndicator
         self.action = action
     }
 
     var body: some View {
         Button(role: role) {
-            rowActivated()
+            if dismissesMenu { rowActivated() }
             action()
         } label: {
             HStack(spacing: 10) {
@@ -107,9 +117,9 @@ struct EditorToolMenuRow: View {
                 }
                 Text(title)
                     .fixedSize(horizontal: false, vertical: true)
-                if isSelected {
+                if isSelected || showsDisclosureIndicator {
                     Spacer(minLength: 0)
-                    Image(systemName: "checkmark")
+                    Image(systemName: showsDisclosureIndicator ? "chevron.right" : "checkmark")
                         .accessibilityHidden(true)
                 }
             }

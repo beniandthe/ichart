@@ -603,6 +603,9 @@ final class ChordInkNaturalWritingCadenceWorkflowTests: XCTestCase {
     }
 
     private func input(_ strokes: [PKStroke], in host: Host) {
+        // The scoped canvas invokes this from touchesBegan before PencilKit's
+        // delegate. Omitting it misses the production cancellation boundary.
+        (host.ink as? LeadSheetScopedInkCanvasView)?.liveInkInputBeganHandler?()
         host.view.canvasViewDidBeginUsingTool(host.ink)
         updateDrawing(strokes, in: host)
         host.view.canvasViewDidEndUsingTool(host.ink)

@@ -609,6 +609,32 @@ struct EditorView: View {
 
     private static let showsChordFixtureCaptureTools = false
 
+    private enum DocumentSettingsMenuPage: Equatable {
+        case root, header, key, chartKey, measureKey, instrument, transpose, style, engraving, spacing
+
+        var title: String {
+            switch self {
+            case .root: "Document Settings"
+            case .header: "Header"
+            case .key: "Key"
+            case .chartKey: "Chart Key"
+            case .measureKey: "Key Change at Selected Measure"
+            case .instrument: "Instrument"
+            case .transpose: "Transpose"
+            case .style: "Style"
+            case .engraving: "Engraving"
+            case .spacing: "System Spacing"
+            }
+        }
+
+        var parent: Self {
+            switch self {
+            case .chartKey, .measureKey: .key
+            default: .root
+            }
+        }
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption) private var automaticFeedbackHeight: CGFloat = 60
@@ -622,6 +648,7 @@ struct EditorView: View {
     @State private var showingHeaderSheet = false
     @State private var showingTypographySheet = false
     @State private var showingNotationReadabilitySheet = false
+    @State private var documentSettingsMenuPage: DocumentSettingsMenuPage = .root
     @State private var endingEditorRequest: EndingEditorRequest?
     @State private var repeatTargetChoice: RepeatTargetChoice?
     @State private var repeatEndingToRemove: RoadmapObject?
@@ -1256,13 +1283,18 @@ struct EditorView: View {
                 }
                 .frame(width: columnWidth, alignment: .leading)
 
-                Menu {
-                    if HandwritingPersonalizationProductPolicy.isAvailable {
+                EditorToolActionMenu(menuIdentifier: "editor-document-settings-popover", onPresent: {
+                    documentSettingsMenuPage = .root
+                }) {
+                    if documentSettingsMenuPage == .root && HandwritingPersonalizationProductPolicy.isAvailable {
                         personalHandwritingMenuButton
                         Divider()
                     }
                     if canvasMode.locksDocumentActions {
                         Text("Choose Done before changing other document settings.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 10)
                     }
 
                     Group {
@@ -1292,7 +1324,6 @@ struct EditorView: View {
                     .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
                     .contentShape(Rectangle())
                 }
-                .iChartMenuTapFeedback(isRaised: true)
                 .accessibilityLabel("Document settings for \(chart.title)")
                 .accessibilityIdentifier("editor-document-settings")
 
@@ -1575,237 +1606,187 @@ struct EditorView: View {
     private var personalHandwritingMenuButton: some View {
         let captureActive = HandwritingPersonalizationProductPolicy.isAvailable
             && PersonalInkEvaluationStore.shared.context(chartID: chart.id) != nil
-        return Button {
+        return EditorToolMenuRow(captureActive ? "Saved Chart Test" : "My Handwriting",
+            systemImage: "hand.draw", identifier: "personal.open") {
             guard HandwritingPersonalizationProductPolicy.isAvailable else { return }
             personalHandwritingStartsWithEvaluation = captureActive
             showingPersonalHandwriting = true
             offeredPersonalHandwriting = true
-        } label: {
-            Label(captureActive ? "Saved Chart Test" : "My Handwriting", systemImage: "hand.draw")
         }
         .disabled(!HandwritingPersonalizationProductPolicy.isAvailable
             || (canvasMode.locksDocumentActions && !captureActive))
-        .accessibilityIdentifier("personal.open")
+    }
+
+    private func documentSettingsNavigationRow(
+        _ title: String, systemImage: String, page: DocumentSettingsMenuPage, identifier: String
+    ) -> some View {
+        EditorToolMenuRow(title, systemImage: systemImage, identifier: identifier,
+            dismissesMenu: false, showsDisclosureIndicator: true) {
+            documentSettingsMenuPage = page
+        }
     }
 
     @ViewBuilder
     private var pageToolMenuContent: some View {
-        Section("Chart Details") {
-        if !chart.hasCompletedInitialSetup {
-            Button {
-                activateSelectTool(clearsMeasureSelection: true)
-                showingSetupSheet = true
-            } label: {
-                Label("Setup", systemImage: "doc.text")
+        if documentSettingsMenuPage != .root {
+            EditorToolMenuRow("Back", systemImage: "chevron.left", identifier: "document-settings-back",
+                dismissesMenu: false) {
+                documentSettingsMenuPage = documentSettingsMenuPage.parent
             }
-
-            Divider()
+            EditorToolMenuHeading(documentSettingsMenuPage.title)
         }
 
-        Button {
-            handleAddPageTapped()
-        } label: {
-            Label("Add Page", systemImage: "doc.badge.plus")
-        }
-        .disabled(!chart.hasCompletedInitialSetup || canvasMode.locksDocumentActions)
+        switch documentSettingsMenuPage {
+        case .root:
+            EditorToolMenuHeading("Chart Details")
+            if !chart.hasCompletedInitialSetup {
+                EditorToolMenuRow("Setup", systemImage: "doc.text", identifier: "document-settings-setup") {
+                    activateSelectTool(clearsMeasureSelection: true)
+                    showingSetupSheet = true
+                }
+            }
+            EditorToolMenuRow("Add Page", systemImage: "doc.badge.plus", identifier: "document-settings-add-page",
+                action: handleAddPageTapped)
+                .disabled(!chart.hasCompletedInitialSetup || canvasMode.locksDocumentActions)
+            documentSettingsNavigationRow("Header (\(chart.headerInputMode.displayText))",
+                systemImage: "character.cursor.ibeam", page: .header, identifier: "document-settings-header")
 
-        Menu {
-            Button {
+            EditorToolMenuHeading("Key & Transposition")
+            documentSettingsNavigationRow("Key (\(chart.displayedDocumentKey.compactDisplayText))",
+                systemImage: "key", page: .key, identifier: "document-settings-key")
+            documentSettingsNavigationRow("Instrument (\(chart.defaultTranspositionView.displayText))",
+                systemImage: "music.note", page: .instrument, identifier: "document-settings-instrument")
+            documentSettingsNavigationRow("Transpose", systemImage: "arrow.up.arrow.down",
+                page: .transpose, identifier: "document-settings-transpose")
+
+            EditorToolMenuHeading("Appearance & Layout")
+            documentSettingsNavigationRow("Style", systemImage: "paintpalette", page: .style,
+                identifier: "document-settings-style")
+            EditorToolMenuRow("Fonts", systemImage: "textformat", identifier: "document-settings-fonts") {
+                activateSelectTool(clearsMeasureSelection: true)
+                showingTypographySheet = true
+            }
+            documentSettingsNavigationRow("Engraving", systemImage: "slider.horizontal.3", page: .engraving,
+                identifier: "document-settings-engraving")
+            documentSettingsNavigationRow("System Spacing", systemImage: "arrow.up.and.down", page: .spacing,
+                identifier: "document-settings-spacing")
+
+        case .header:
+            EditorToolMenuRow("Typed", isSelected: chart.headerInputMode == .typed,
+                identifier: "document-settings-header-typed") {
                 activateSelectTool(clearsMeasureSelection: true)
                 chart.setHeaderInputMode(.typed)
                 showingHeaderSheet = true
-            } label: {
-                notationMenuLabel("Typed", isSelected: chart.headerInputMode == .typed)
             }
-
-            Button {
-                activateHeaderWritingTool()
-            } label: {
-                notationMenuLabel("Handwritten", isSelected: chart.headerInputMode == .handwritten)
-            }
-
+            EditorToolMenuRow("Handwritten", isSelected: chart.headerInputMode == .handwritten,
+                identifier: "document-settings-header-handwritten", action: activateHeaderWritingTool)
             if chart.pageHandwrittenHeaderData != nil {
-                Divider()
-
-                Button(role: .destructive) {
+                EditorToolMenuRow("Clear Handwritten Header", systemImage: "trash", role: .destructive,
+                    identifier: "document-settings-header-clear") {
                     activateSelectTool(clearsMeasureSelection: true)
                     chart.setPageHandwrittenHeaderDrawing(nil)
-                } label: {
-                    Label("Clear Handwritten Header", systemImage: "trash")
                 }
             }
-        } label: {
-            Label("Header (\(chart.headerInputMode.displayText))", systemImage: "character.cursor.ibeam")
-        }
 
-        }
-        Section("Key & Transposition") {
-        Menu {
-            Text("Changes the key and chord pitches. Spellings follow the new key and harmony.")
-            Menu {
-                keySelectionMenuItems(selectedKey: chart.displayedDocumentKey) { key in
-                    activateSelectTool(clearsMeasureSelection: true)
-                    chart.setDisplayedDocumentKey(key)
-                }
-            } label: {
-                Label("Chart Key", systemImage: "key")
-            }
-
-            Menu {
-                keySelectionMenuItems(selectedKey: selectedMeasureDisplayedEffectiveKey) { key in
-                    handleKeyChangeSelection(key)
-                }
-            } label: {
-                Label("Key Change at Selected Measure", systemImage: "arrow.triangle.branch")
-            }
-            .disabled(resolvedMeasureActionTargetID() == nil)
-
+        case .key:
+            documentSettingsMenuNote("Changes the key and chord pitches. Spellings follow the new key and harmony.")
+            documentSettingsNavigationRow("Chart Key", systemImage: "key", page: .chartKey,
+                identifier: "document-settings-chart-key")
+            documentSettingsNavigationRow("Key Change at Selected Measure", systemImage: "arrow.triangle.branch",
+                page: .measureKey, identifier: "document-settings-measure-key")
+                .disabled(resolvedMeasureActionTargetID() == nil)
             if let targetMeasureID = resolvedMeasureActionTargetID(),
                chart.keyChange(atStartOf: targetMeasureID) != nil {
-                Divider()
-
-                Button(role: .destructive) {
-                    handleRemoveKeyChangeAtSelectedMeasure()
-                } label: {
-                    Label("Remove Selected Key Change", systemImage: "trash")
-                }
+                EditorToolMenuRow("Remove Selected Key Change", systemImage: "trash", role: .destructive,
+                    identifier: "document-settings-remove-key-change", action: handleRemoveKeyChangeAtSelectedMeasure)
             }
-        } label: {
-            Label(
-                "Key (\(chart.displayedDocumentKey.compactDisplayText))",
-                systemImage: "key"
-            )
-        }
 
-        Menu {
-            Text("Choose the instrument view for displayed pitches.")
+        case .chartKey:
+            keySelectionMenuItems(selectedKey: chart.displayedDocumentKey) { key in
+                activateSelectTool(clearsMeasureSelection: true)
+                chart.setDisplayedDocumentKey(key)
+            }
+
+        case .measureKey:
+            keySelectionMenuItems(selectedKey: selectedMeasureDisplayedEffectiveKey, action: handleKeyChangeSelection)
+
+        case .instrument:
+            documentSettingsMenuNote("Choose the instrument view for displayed pitches.")
             ForEach(TranspositionView.instrumentOptions) { view in
-                Button {
+                EditorToolMenuRow("\(view.displayText) (\(view.intervalDisplayText))",
+                    isSelected: chart.defaultTranspositionView == view && chart.chordTranspositionSemitones == 0,
+                    identifier: "document-settings-instrument-\(view.rawValue)") {
                     activateSelectTool(clearsMeasureSelection: true)
                     chart.setInstrumentTranspositionView(view)
-                } label: {
-                    notationMenuLabel(
-                        "\(view.displayText) (\(view.intervalDisplayText))",
-                        isSelected: chart.defaultTranspositionView == view
-                            && chart.chordTranspositionSemitones == 0
-                    )
                 }
             }
-        } label: {
-            Label(
-                "Instrument (\(chart.defaultTranspositionView.displayText))",
-                systemImage: "music.note"
-            )
-        }
 
-        Menu {
-            Text("Intervals shift chord pitches immediately. Applying another interval adds another shift.")
-            Button {
+        case .transpose:
+            documentSettingsMenuNote("Intervals shift chord pitches immediately. Applying another interval adds another shift.")
+            EditorToolMenuRow("Up Half Step", systemImage: "arrow.up", identifier: "document-settings-transpose-up") {
                 activateSelectTool(clearsMeasureSelection: true)
                 chart.transposeChordsByHalfSteps(1)
-            } label: {
-                Label("Up Half Step", systemImage: "arrow.up")
             }
-
-            Button {
+            EditorToolMenuRow("Down Half Step", systemImage: "arrow.down", identifier: "document-settings-transpose-down") {
                 activateSelectTool(clearsMeasureSelection: true)
                 chart.transposeChordsByHalfSteps(-1)
-            } label: {
-                Label("Down Half Step", systemImage: "arrow.down")
             }
-
-            Button {
+            EditorToolMenuRow("Reset Display Offset", systemImage: "arrow.uturn.backward",
+                identifier: "document-settings-transpose-reset") {
                 activateSelectTool(clearsMeasureSelection: true)
                 chart.setChordTranspositionSemitones(0)
-            } label: {
-                Label("Reset Display Offset", systemImage: "arrow.uturn.backward")
             }
             .accessibilityHint("Clear the display offset without undoing earlier changes to chord pitches")
-
             Divider()
-
             ForEach(Array(0...11), id: \.self) { semitones in
-                Button {
+                EditorToolMenuRow(chordTranspositionOptionTitle(semitones),
+                    identifier: "document-settings-transpose-\(semitones)") {
                     activateSelectTool(clearsMeasureSelection: true)
                     chart.setChordTranspositionSemitones(semitones)
-                } label: {
-                    Text(chordTranspositionOptionTitle(semitones))
                 }
             }
-        } label: {
-            Label(
-                "Transpose",
-                systemImage: "arrow.up.arrow.down"
-            )
-        }
 
-        }
-        Section("Appearance & Layout") {
-        Menu {
+        case .style:
             ForEach(StylePreset.sheetPresets(for: chart.layoutStyle), id: \.self) { preset in
-                Button {
+                EditorToolMenuRow(preset.sheetDisplayText(for: chart.layoutStyle), isSelected: chart.stylePreset == preset,
+                    identifier: "document-settings-style-\(preset.rawValue)") {
                     activateSelectTool(clearsMeasureSelection: true)
-                    runEditorOperation("Updating page style...") {
-                        chart.setStylePreset(preset)
-                    }
-                } label: {
-                    notationMenuLabel(
-                        preset.sheetDisplayText(for: chart.layoutStyle),
-                        isSelected: chart.stylePreset == preset
-                    )
+                    runEditorOperation("Updating page style...") { chart.setStylePreset(preset) }
                 }
             }
-        } label: {
-            Label("Style", systemImage: "paintpalette")
-        }
 
-        Button {
-            activateSelectTool(clearsMeasureSelection: true)
-            showingTypographySheet = true
-        } label: {
-            Label("Fonts", systemImage: "textformat")
-        }
-
-        Menu {
+        case .engraving:
             ForEach(EngravingPreset.allCases, id: \.self) { preset in
-                Button {
+                EditorToolMenuRow(preset.displayText, isSelected: chart.engravingPreset == preset,
+                    identifier: "document-settings-engraving-\(preset.rawValue)") {
                     activateSelectTool(clearsMeasureSelection: true)
-                    runEditorOperation("Updating engraving...") {
-                        chart.setEngravingPreset(preset)
-                    }
-                } label: {
-                    notationMenuLabel(preset.displayText, isSelected: chart.engravingPreset == preset)
+                    runEditorOperation("Updating engraving...") { chart.setEngravingPreset(preset) }
                 }
             }
-
             Divider()
-
-            Button {
+            EditorToolMenuRow("Notation Readability…", systemImage: "repeat",
+                identifier: "document-settings-readability") {
                 activateSelectTool(clearsMeasureSelection: true)
                 showingNotationReadabilitySheet = true
-            } label: {
-                Label("Notation Readability…", systemImage: "repeat")
             }
-        } label: {
-            Label("Engraving", systemImage: "slider.horizontal.3")
-        }
 
-        Menu {
+        case .spacing:
             ForEach(StaffSystemDensity.allCases, id: \.self) { density in
-                Button {
+                EditorToolMenuRow(density.displayText, isSelected: chart.staffSystemDensity == density,
+                    identifier: "document-settings-spacing-\(density.rawValue)") {
                     activateSelectTool(clearsMeasureSelection: true)
-                    runEditorOperation("Updating system spacing...") {
-                        chart.setStaffSystemDensity(density)
-                    }
-                } label: {
-                    notationMenuLabel(density.displayText, isSelected: chart.staffSystemDensity == density)
+                    runEditorOperation("Updating system spacing...") { chart.setStaffSystemDensity(density) }
                 }
             }
-        } label: {
-            Label("System Spacing", systemImage: "arrow.up.and.down")
         }
+    }
 
-        }
+    private func documentSettingsMenuNote(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 10)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
@@ -1813,30 +1794,15 @@ struct EditorView: View {
         selectedKey: DocumentKey,
         action: @escaping (DocumentKey) -> Void
     ) -> some View {
-        Menu("Major") {
-            ForEach(DocumentKey.standardMajorKeys) { key in
-                Button {
-                    action(key)
-                } label: {
-                    notationMenuLabel(
-                        key.titleDisplayText,
-                        isSelected: selectedKey == key
-                    )
-                }
-            }
+        EditorToolMenuHeading("Major")
+        ForEach(DocumentKey.standardMajorKeys) { key in
+            EditorToolMenuRow(key.titleDisplayText, isSelected: selectedKey == key,
+                identifier: "document-settings-key-\(key.id)") { action(key) }
         }
-
-        Menu("Minor") {
-            ForEach(DocumentKey.standardMinorKeys) { key in
-                Button {
-                    action(key)
-                } label: {
-                    notationMenuLabel(
-                        key.titleDisplayText,
-                        isSelected: selectedKey == key
-                    )
-                }
-            }
+        EditorToolMenuHeading("Minor")
+        ForEach(DocumentKey.standardMinorKeys) { key in
+            EditorToolMenuRow(key.titleDisplayText, isSelected: selectedKey == key,
+                identifier: "document-settings-key-\(key.id)") { action(key) }
         }
     }
 
@@ -6979,16 +6945,6 @@ struct EditorView: View {
 
     private func canvasHeight(for availableSize: CGSize) -> CGFloat {
         canvasGeometryCache.canvasHeight(for: chart, pageSize: availableSize)
-    }
-
-    @ViewBuilder
-    private func notationMenuLabel(_ title: String, isSelected: Bool) -> some View {
-        HStack {
-            Text(title)
-            if isSelected {
-                Image(systemName: "checkmark")
-            }
-        }
     }
 
     private func chordTranspositionOptionTitle(_ semitones: Int) -> String {

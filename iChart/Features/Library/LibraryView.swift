@@ -422,7 +422,7 @@ struct IChartHelpArticleSection: Identifiable {
                 "Choose Manual under Rendering in Write & Render or app Settings to check the previews before tapping Render Chords or Review & Render.",
                 "On a Simple Chord Sheet or Rhythm Section Sheet, you can write chords and barlines in the same pass. Draw each barline nearly vertical with a gap on both sides. It can be shorter than the lane and drawn upward or downward.",
                 "New charts start with empty writing rows. Draw a single or double barline to begin a measure and another to close it. Or write a chord first and draw its closing barline; iChart adds a missing single left edge. Two double barlines enclose one measure. Space enclosed between drawn boundaries is a measure you can select. On a Rhythm Section Sheet the staff stays visible.",
-                "Write anywhere in a row, including the right end. Tap Done to size the row's measures. A single measure written away from the left edge keeps its position and can be moved or resized in Select.",
+                "Write anywhere in a row, including the right end. Tap Done to finish. Newly written measures begun near the left edge fit the available space. Measures drawn farther along, or already positioned in Select, keep their placement and can be moved or resized there.",
                 "When barlines form measures around rendered chords in either style, each resulting measure with just one chord moves that chord to beat 1. Measures with multiple chords keep their relative placement.",
                 "On a Rhythm Section Sheet, a handwritten barline can split a measure at a rhythmic boundary in Automatic or Manual. If a note crosses that boundary, the line stays as draft ink and the tool shows feedback above the controls. Use Measures for other form edits.",
                 "Draw the line near an existing note onset when splitting a measure that already has rhythms. Both new measures use the current meter. Written notes keep their lengths, and rests fill the unused beats.",
@@ -557,7 +557,7 @@ struct IChartHelpArticleSection: Identifiable {
             systemImageName: "square.and.arrow.up",
             body: "Tap the chart title for document settings; Export PDF stays visible in the navigation bar.",
             bullets: [
-                "The chart-title menu groups Chart Details, Key & Transposition, and Appearance & Layout. Open the group for header, key, instrument view, transposition, fonts, engraving or spacing controls.",
+                "The chart-title menu groups Chart Details, Key & Transposition, and Appearance & Layout. Tap a setting to see its choices for header, key, instrument view, transposition, fonts, engraving or spacing. Back returns to the previous menu. Key choices are grouped under Major and Minor.",
                 "Chart Key changes the key and chord pitches. Transpose changes chord pitches immediately; repeated choices add further shifts. Instrument changes the display view. Reset Display Offset clears a display offset rather than undoing earlier pitch changes.",
                 "Chord roots and slash basses follow the active key and harmony. Double-tap a chord in Select to choose or type an alternate spelling. Your chosen spelling stays with that key; a key change recalculates it for the new key.",
                 "Engraving previews use the chart's Simple Chord Sheet or Rhythm Section Sheet layout. Preset changes apply to the chart and its exported PDF.",

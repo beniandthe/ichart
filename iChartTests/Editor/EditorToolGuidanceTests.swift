@@ -52,7 +52,7 @@ final class EditorToolGuidanceTests: XCTestCase {
                 XCTAssertTrue(guidance.referenceText.contains(
                     "Space enclosed between drawn boundaries is a measure you can select."))
                 XCTAssertTrue(guidance.referenceText.contains(
-                    "A single measure written away from the left edge keeps its position."))
+                    "Measures drawn farther along, or already positioned in Select, keep their placement."))
                 XCTAssertTrue(EditorCanvasMode.browse.toolGuidance(
                     layoutStyle: style, manualRenderWithPreview: manual).referenceText.contains(
                     "When measures reorder, the dashed outline shows where yours will land."))

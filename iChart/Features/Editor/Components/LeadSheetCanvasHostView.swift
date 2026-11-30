@@ -1904,6 +1904,12 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         updateInkCanvasFocus()
     }
 
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        // Reject a newly suspended editor immediately without changing UIKit
+        // availability inside SwiftUI's active representable update.
+        !isInteractionSuspended && super.point(inside: point, with: event)
+    }
+
     private func applyInkCanvasAvailability() {
         let allowsEditorInteraction = !isInteractionSuspended
         if isUserInteractionEnabled != allowsEditorInteraction {
@@ -1913,39 +1919,41 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         if pageInkCanvasView.isHidden != hidesInkCanvas {
             pageInkCanvasView.isHidden = hidesInkCanvas
         }
-        if pageInkCanvasView.isUserInteractionEnabled != wantsInkCanvasInteraction {
-            pageInkCanvasView.isUserInteractionEnabled = wantsInkCanvasInteraction
+        let allowsInkInteraction = allowsEditorInteraction && wantsInkCanvasInteraction
+        if pageInkCanvasView.isUserInteractionEnabled != allowsInkInteraction {
+            pageInkCanvasView.isUserInteractionEnabled = allowsInkInteraction
         }
     }
 
     private func updateInkCanvasFocus() {
+        // PencilKit can focus an internal descendant while the canvas reports
+        // isFirstResponder == false. Hiding or disabling either view can still
+        // resign that descendant and synchronously query SwiftUI's responder
+        // graph. Gate new input now; defer every responder-affecting setter.
+        pageInkCanvasView.acceptsInkInput = !isInteractionSuspended
+            && wantsInkCanvasVisible && wantsInkCanvasInteraction
         let wantsFocus = shouldOwnInkFocus
+        let changesAvailability = isUserInteractionEnabled != !isInteractionSuspended
+            || pageInkCanvasView.isHidden != !wantsInkCanvasVisible
+            || pageInkCanvasView.isUserInteractionEnabled
+                != (!isInteractionSuspended && wantsInkCanvasInteraction)
         let changesFocus = pageInkCanvasView.isFirstResponder != wantsFocus
-        if !wantsFocus || !pageInkCanvasView.isFirstResponder {
-            pageInkCanvasView.allowsFirstResponder = false
-        } else {
-            pageInkCanvasView.allowsFirstResponder = true
-        }
-        // Hiding or disabling a focused UIKit view resigns it synchronously,
-        // and re-enabling or unhiding an eligible responder can synchronously
-        // promote it via UIView._promoteSelfOrDescendantToFirstResponderIfNecessary.
-        // Keep first-responder admission disabled until the deferred turn so
-        // responder changes never reenter SwiftUI's active AttributeGraph pass.
-        if !pageInkCanvasView.isFirstResponder || !changesFocus {
-            applyInkCanvasAvailability()
-        }
-
-        guard changesFocus, !isInkFocusUpdatePending else { return }
+        guard changesAvailability || changesFocus || isInkFocusUpdatePending else { return }
+        pageInkCanvasView.allowsFirstResponder = false
+        guard !isInkFocusUpdatePending else { return }
         isInkFocusUpdatePending = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.isInkFocusUpdatePending = false
+            // Resolve current intent rather than replaying an earlier mode or
+            // panel state after rapid tool changes.
             let wantsFocus = self.shouldOwnInkFocus
-            self.pageInkCanvasView.allowsFirstResponder = wantsFocus
-            if !wantsFocus, self.pageInkCanvasView.isFirstResponder {
-                self.pageInkCanvasView.resignFirstResponder()
+            self.pageInkCanvasView.allowsFirstResponder = false
+            if !wantsFocus {
+                self.pageInkCanvasView.endEditing(true)
             }
             self.applyInkCanvasAvailability()
+            self.pageInkCanvasView.allowsFirstResponder = wantsFocus
             if wantsFocus, !self.pageInkCanvasView.isFirstResponder {
                 self.pageInkCanvasView.becomeFirstResponder()
             }
@@ -2903,6 +2911,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         pageInkCanvasView.liveInkInputBeganHandler = { [weak self] in
             guard let self else { return }
             self.cancelPendingInkSessionScheduledWork(
+                preservesIncrementalTargets: self.usesIncrementalChordRecognition,
+                preservesAutomaticPreparation: self.usesIncrementalChordRecognition,
                 preservingManualSourcesIn: self.currentManualResourceLeaseDrawing())
             self.beginChordInkEvaluationInputIfNeeded()
         }

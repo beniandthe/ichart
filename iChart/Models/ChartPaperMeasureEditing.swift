@@ -297,6 +297,10 @@ extension Chart {
             if abs(placement.startFraction - fraction) <= tolerance {
                 let resolvedKind = paperBoundaryKind(kind, preserving: placement.leadingBarline)
                 systems[rowIndex].measures[index].paperLayout?.leadingBarline = resolvedKind
+                if placement.leadingBarline == nil,
+                   systems[rowIndex].measures[index].authoringState == .open {
+                    systems[rowIndex].measures[index].paperLayout?.needsSystemFit = true
+                }
                 if index > 0, let previous = systems[rowIndex].measures[index - 1].paperLayout,
                    abs(previous.endFraction - fraction) <= tolerance {
                     systems[rowIndex].measures[index - 1].barlineAfter = resolvedKind
@@ -317,7 +321,8 @@ extension Chart {
                     systems[rowIndex].measures[index + 1].paperLayout?.leadingBarline = resolvedKind
                 }
                 if wasOpen {
-                    systems[rowIndex].measures[index].paperLayout?.needsSystemFit = true
+                    systems[rowIndex].measures[index].paperLayout?.needsSystemFit =
+                        placement.needsSystemFit || placement.leadingBarline == nil
                 }
                 systems[rowIndex].measures[index].authoringState = .committed
                 if placement.leadingBarline == nil {
@@ -377,7 +382,18 @@ extension Chart {
             rightID = splitCommittedRhythmSectionMeasure(original.id, atFraction: target.fraction,
                 barlineAfter: kind, normalizeSingleChordToMeasureStart: normalizeSingleChords)
         }
-        if rightID != nil { _ = repairEnclosedPaperMeasures() }
+        if let rightID {
+            // A fresh opening or chord-first closure may fit when writing ends.
+            // A divider inside an already positioned measure keeps its intent.
+            let needsSystemFit = placement.needsSystemFit
+                || (original.authoringState == .open && placement.leadingBarline == nil)
+            for id in [original.id, rightID] {
+                if let split = measureLocation(id: id) {
+                    systems[split.systemIndex].measures[split.measureIndex].paperLayout?.needsSystemFit = needsSystemFit
+                }
+            }
+            _ = repairEnclosedPaperMeasures()
+        }
         return rightID
     }
 
@@ -392,11 +408,35 @@ extension Chart {
             }
             if !complete.isEmpty {
                 systems[row].measures = complete
+                // Only a newly written prefix in the first tenth of a system
+                // requests equal fitting. Fixed bars and enclosed gaps stop it;
+                // middle/right groups retain the boundaries the writer chose.
+                let tolerance = 0.0001
+                var prefixCount = 0
+                if let first = complete.first?.paperLayout,
+                   first.isValid, first.needsSystemFit, first.startFraction <= 0.10 {
+                    for measure in complete {
+                        guard let placement = measure.paperLayout,
+                              placement.isValid, placement.needsSystemFit else { break }
+                        if prefixCount > 0,
+                           let previous = complete[prefixCount - 1].paperLayout,
+                           abs(previous.endFraction - placement.startFraction) > tolerance { break }
+                        prefixCount += 1
+                    }
+                }
+                let fitEnd: Double
+                if prefixCount > 0, prefixCount < complete.count,
+                   let last = complete[prefixCount - 1].paperLayout,
+                   let next = complete[prefixCount].paperLayout {
+                    fitEnd = min(last.endFraction, next.startFraction)
+                } else {
+                    fitEnd = 1
+                }
                 for index in systems[row].measures.indices {
                     systems[row].measures[index].authoringState = .committed
-                    if complete.count > 1 {
-                        systems[row].measures[index].paperLayout?.startFraction = Double(index) / Double(complete.count)
-                        systems[row].measures[index].paperLayout?.endFraction = Double(index + 1) / Double(complete.count)
+                    if prefixCount > 1, index < prefixCount {
+                        systems[row].measures[index].paperLayout?.startFraction = fitEnd * Double(index) / Double(prefixCount)
+                        systems[row].measures[index].paperLayout?.endFraction = fitEnd * Double(index + 1) / Double(prefixCount)
                     }
                     systems[row].measures[index].paperLayout?.needsSystemFit = false
                 }
@@ -662,10 +702,10 @@ extension Chart {
         let boundary = original.startFraction + original.widthFraction * fraction
         left.paperLayout = PaperMeasureLayout(rowIndex: original.rowIndex,
             startFraction: original.startFraction, endFraction: boundary,
-            leadingBarline: original.leadingBarline ?? .single, needsSystemFit: true)
+            leadingBarline: original.leadingBarline ?? .single, needsSystemFit: original.needsSystemFit)
         right.paperLayout = PaperMeasureLayout(rowIndex: original.rowIndex,
             startFraction: boundary, endFraction: original.endFraction,
-            leadingBarline: barlineAfter, needsSystemFit: true)
+            leadingBarline: barlineAfter, needsSystemFit: original.needsSystemFit)
     }
 
     @discardableResult
