@@ -64,7 +64,8 @@ enum LeadSheetAnnotationPositionEditOverlay {
                 size: CGSize(width: width, height: touchHeight), preferredOrigin: preferred,
                 inside: paper, obstacles: obstacles, reserved: reserved, scale: scale,
                 maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel,
-                attachmentPoint: CGPoint(x: annotationFrame.maxX, y: annotationFrame.midY)
+                attachmentPoint: CGPoint(x: annotationFrame.maxX, y: annotationFrame.midY),
+                maximumScreenAttachmentDistance: LeadSheetEndingOverlayPlacement.essentialMaximumScreenAttachmentDistance
             ) else { return nil }
             reserved.append(frame)
             return Handle(frame: frame, annotationFrame: annotationFrame, offsetFromDefault: offsetFromDefault,

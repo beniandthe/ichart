@@ -76,7 +76,8 @@ enum LeadSheetEndingEditOverlay {
                 size: CGSize(width: moveWidth, height: height), preferredOrigin: CGPoint(x: moveX, y: y),
                 inside: paper, obstacles: obstacles, reserved: reserved, scale: scale,
                 maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel,
-                attachmentPoint: CGPoint(x: ending.frame.minX, y: ending.frame.minY + 3)) else { continue }
+                attachmentPoint: CGPoint(x: ending.frame.minX, y: ending.frame.minY + 3),
+                maximumScreenAttachmentDistance: LeadSheetEndingOverlayPlacement.essentialMaximumScreenAttachmentDistance) else { continue }
             var length: CGRect?
             if isLast {
                 length = LeadSheetEndingOverlayPlacement.frame(
@@ -84,7 +85,8 @@ enum LeadSheetEndingEditOverlay {
                     preferredOrigin: CGPoint(x: lengthX, y: y),
                     inside: paper, obstacles: obstacles, reserved: reserved + [move], scale: scale,
                     maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel,
-                    attachmentPoint: CGPoint(x: ending.frame.maxX, y: ending.frame.minY + 3))
+                    attachmentPoint: CGPoint(x: ending.frame.maxX, y: ending.frame.minY + 3),
+                    maximumScreenAttachmentDistance: LeadSheetEndingOverlayPlacement.essentialMaximumScreenAttachmentDistance)
                 guard length != nil else { continue }
             }
             reserved.append(move)

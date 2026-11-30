@@ -109,7 +109,8 @@ final class LeadSheetEndingEditOverlayTests: XCTestCase {
                 .flatMap(\.endingLayouts).filter { $0.roadmapObjectID != neighbor }
                 .map { $0.occupiedFrame.insetBy(dx: -6, dy: -8) }
             for frame in [control.moveHandle] + (control.lengthenHandle.map { [$0] } ?? []) {
-                XCTAssertTrue(otherBodies.allSatisfy { !frame.intersects($0) })
+                XCTAssertTrue(otherBodies.allSatisfy { !frame.intersects($0) },
+                    "Control \(frame), selected ending \(control.segmentFrame), padded neighbor bodies \(otherBodies)")
             }
         }
     }
@@ -167,7 +168,8 @@ final class LeadSheetEndingEditOverlayTests: XCTestCase {
                         obstacles: obstacles, reserved: allFrames, scale: scale,
                         requiresClearSpace: true,
                         maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel,
-                        attachmentPoint: attachment)
+                        attachmentPoint: attachment,
+                        maximumScreenAttachmentDistance: LeadSheetEndingOverlayPlacement.essentialMaximumScreenAttachmentDistance)
                     if nearbyClearSlot != nil {
                         XCTAssertTrue(obstacles.allSatisfy { !frame.intersects($0) },
                             "A control covered notation despite an available nearby clear slot at zoom \(scale)")

@@ -6,7 +6,10 @@ import Foundation
 enum LeadSheetEndingOverlayPlacement {
     /// Essential controls stay with the artifact even when the nearby notation
     /// is crowded. Remote blank paper is not a usable substitute for locality.
-    static let essentialMaximumScreenOriginTravel: CGFloat = 80
+    // A clear slot below the owner can be farther from an above-owner
+    // preferred origin. Its actual leader remains independently capped.
+    static let essentialMaximumScreenOriginTravel: CGFloat = 160
+    static let essentialMaximumScreenAttachmentDistance: CGFloat = 80
 
     static func notationObstacles(in layout: LeadSheetPageLayout, scale: CGFloat) -> [CGRect] {
         var frames = [layout.header.frame, layout.header.handwrittenFrame]
@@ -39,7 +42,8 @@ enum LeadSheetEndingOverlayPlacement {
         requiresClearSpace: Bool = false,
         maximumScreenOriginTravel: CGFloat? = nil,
         clearanceScreenPoints: CGFloat = 6,
-        attachmentPoint: CGPoint? = nil
+        attachmentPoint: CGPoint? = nil,
+        maximumScreenAttachmentDistance: CGFloat? = nil
     ) -> CGRect? {
         let usable = paper.insetBy(dx: 6 / scale, dy: 6 / scale)
         guard valid(usable), size.width > 0, size.height > 0,
@@ -99,11 +103,11 @@ enum LeadSheetEndingOverlayPlacement {
                 let travel = distance(candidate.origin, searchOrigin)
                 if let maximumScreenOriginTravel,
                    travel * scale * scale > maximumScreenOriginTravel * maximumScreenOriginTravel { continue }
-                if let attachmentPoint, let maximumScreenOriginTravel {
+                if let attachmentPoint, let maximumScreenAttachmentDistance {
                     let nearestPoint = CGPoint(x: min(max(attachmentPoint.x, candidate.minX), candidate.maxX),
                         y: min(max(attachmentPoint.y, candidate.minY), candidate.maxY))
                     if distance(nearestPoint, attachmentPoint) * scale * scale
-                        > maximumScreenOriginTravel * maximumScreenOriginTravel { continue }
+                        > maximumScreenAttachmentDistance * maximumScreenAttachmentDistance { continue }
                 }
                 guard !hard.contains(where: { candidate.intersects($0) }) else { continue }
                 var overlap: CGFloat = 0
