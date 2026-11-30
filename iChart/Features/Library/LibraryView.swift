@@ -494,9 +494,9 @@ struct IChartHelpArticleSection: Identifiable {
                 "Tap text or roadmap markers in Select to move, resize, edit, or delete them.",
                 "Tap a text cue with Apple Pencil, then tap Edit to change its wording, size, Bold, Italic or alignment. These controls format the whole cue; the preview shows the result before Apply. Press and hold the cue, then drag it in any direction. The blue line stays at the center of its measure until you cross a barline and disappears in the row margin.",
                 "While typing a cue, press Return for a new line in the same cue.",
-                "For endings and form marks in Select, drag Move Up or Down. Reset Position restores automatic height.",
-                "Adding, moving, editing or resizing text cues and form markers leaves staff positions and spacing fixed. Move a cue or marker if it clashes with other notation. Use System Spacing to change the spacing yourself.",
-                "For an ending, use Move to shift its measure range or Lengthen to change the last measure.",
+                "For endings and form marks in Select, drag the nearby Move Up or Down control. Reset Position restores automatic height.",
+                "Adding, moving, editing or resizing chart items, including text, form markers and endings, leaves staff systems and spacing fixed. Move an item if it clashes with other notation. Use System Spacing to change the spacing yourself.",
+                "An ending's controls stay close to its bracket. Use Move to shift its measure range or Lengthen to change the last measure.",
                 "Tap a measure in Select to use its Layout actions.",
                 "To remove an eligible chord-only divider, choose Select, tap the divider, then its red X or Delete. Protected Rhythm boundaries keep their content and remain in place."
             ]

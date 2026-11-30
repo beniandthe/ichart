@@ -2,13 +2,18 @@
 
 FIX-047/API recognition is parked at the user's direction. The dedicated chat is `iChart API Recognition — Parked` (`01a22cb6-3d62-7643-b8cd-00518f7586b8`), branch `codex/park/api-recognition-20261130`, frozen parking head `91daa34e27557ebc3ec82d9993e2e8fcad8f4851`. Preserve its source bundles, deployed218server snapshot, model results and source-recovery notes. Do not run further API experiments from this docket.
 
-Active app work uses `codex/fix053-annotations-and-ink-20261130` in `.build/offline-readiness-20261130/source`, continuing verified Build219 (`5fb386d50fa9ee0c0864404d59c8a8066f771558`) and the restored offline checkpoint. The app factory supplies no cloud reader in Debug or Release. API work remains parked; no backend rollout or paid activation is part of these fixes.
+Active app work uses `codex/fix055-fixed-system-artifacts-20261130` in `.build/offline-readiness-20261130/source`, continuing verified Build219 (`5fb386d50fa9ee0c0864404d59c8a8066f771558`) and the restored offline checkpoint. The app factory supplies no cloud reader in Debug or Release. API work remains parked; no backend rollout or paid activation is part of these fixes.
 
 The full temporary216–218app-source checkout is unavailable; surviving deltas and evidence are preserved, so do not call that source fully recovered. This does not block native app fixes on the recovered complete checkpoint. No app-store/release readiness claim is made from the source change alone.
 
 **FIX-048: reported opening, deletion and resize behavior accepted in both styles on Build219.** The user saved and reopened. Two current read-only saved-library copies match: selected new Simple chart *Bad On The Weekend* has52 committed measures/52 rendered chords, all52 original chord-source archives, saved Free Ink, valid geometry/anchors and no saved Write & Render draft. All33 previous charts and749 original archives remain intact; five older charts differ only in cloud backup acknowledgements. This verifies stored content and current geometry, not the user's intended prior placement or live ghost clearing.
 
-Current follow-up after Build220 (both styles; no new writing stops):
+Current follow-up after installed Build221 (both styles; no new writing stops):
+
+- **FIX-055 · P1 · Fixed staff systems for endings and all chart artifacts; nearby ending controls.** IMG_0360 shows Move/Lengthen/height controls displaced to the page bottom. Bound essential controls near their bracket while preserving direct touch/drag/adjustment routing. Remove all rendered-content feedback from automatic row height/pagination, including the previous ending-reserve exception, labels and glyph extents. Preserve explicit structural/layout commands and local repeat chord safety. Keep canonical paper width when a final converted mark/ink source is removed. Implementation/verification in progress; fresh stopped backups and physical222retest follow the final gates.
+
+Build221 installed checkpoint:712native methods/0fail/0skip,693Swift inputs frozen; signed221 bound to1453unchanged full inputs. Two stopped backups and five direct preservation comparisons retained35charts/856inkarchives/40PDFs/oneproject/threesetlists. Current FIX055 extends that source; it does not certify physical acceptance of the follow-up.
+
 
 - **FIX-053 · P1 · Decorative text/form staff invariance.** The user reports that moving forms or text still changes staff positions. Structural plans now exclude decorative cues and point Form Markers; additions, edits, size and movement resolve visually against the same staff/page geometry. Explicit System Spacing and musical ending reserve remain distinct. Pending final native and physical221 verification.
 - **FIX-054 · P2 · Practical text editing.** User approved whole-cue size, Bold/Italic and left/center/right alignment with a live preview. Keep multiline input and its Keyboard/Scribble state stable, Apply atomic and Cancel non-destructive. Old unformatted cues retain their appearance. Pending final native and physical221 verification.

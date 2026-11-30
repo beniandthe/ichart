@@ -446,9 +446,10 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
                     XCTAssertTrue(page.frame.insetBy(dx: -0.01, dy: -0.01).contains(box.frame),
                         "\(fixture.chart.layoutStyle) \(box.label) extends outside page \(page.index)", file: file, line: line)
                     for other in boxes.dropFirst(index + 1) {
-                        // Explicit body placement can intentionally cross
-                        // another mark; it must never create staff clearance.
-                        if box.isManual || other.isManual { continue }
+                        // Explicit moves and a paper-edge clamp can exhaust
+                        // the available blank space. Those artifacts remain
+                        // visible and movable without creating staff clearance.
+                        if box.allowsVisualOverlap || other.allowsVisualOverlap { continue }
                         let overlap = box.frame.intersection(other.frame)
                         XCTAssertTrue(overlap.isNull || overlap.width < 0.01 || overlap.height < 0.01,
                             "\(fixture.chart.layoutStyle) row \(system.index): \(box.label) and \(other.label) overlap by \(overlap)",
@@ -460,16 +461,23 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
     }
 
     private func annotationBoxes(_ system: LeadSheetSystemLayout, chart: Chart)
-        -> [(label: String, frame: CGRect, isManual: Bool)] {
+        -> [(label: String, frame: CGRect, allowsVisualOverlap: Bool)] {
         let cues = system.measures.flatMap(\.cueTextLayouts).map { layout in
             let model = chart.cueText(id: layout.id)
+            let authoredOffset = model?.manualVerticalOffset ?? model?.verticalOffset ?? 0
             return ("cue \(layout.text)", layout.frame,
-                model?.manualVerticalOffset != nil || (model?.verticalOffset ?? 0) != 0)
+                model?.manualVerticalOffset != nil || authoredOffset != 0
+                    || abs(layout.verticalOffsetFromDefault - CGFloat(authoredOffset)) > 0.001)
         }
-        let endings = system.endingLayouts.map { ("ending \($0.text)", $0.occupiedFrame, false) }
+        let endings = system.endingLayouts.map { layout in
+            let authoredOffset = chart.roadmapObject(id: layout.roadmapObjectID)?.resolvedVerticalOffset ?? 0
+            return ("ending \(layout.text)", layout.occupiedFrame,
+                authoredOffset != 0 || abs(layout.verticalOffsetFromDefault - CGFloat(authoredOffset)) > 0.001)
+        }
         let markers = system.roadmapMarkerLayouts.map {
             ("form \($0.text)", LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: $0),
-                (chart.roadmapObject(id: $0.roadmapObjectID)?.resolvedVerticalOffset ?? 0) != 0)
+                (chart.roadmapObject(id: $0.roadmapObjectID)?.resolvedVerticalOffset ?? 0) != 0
+                    || abs($0.verticalOffsetFromDefault) > 0.001)
         }
         return cues + endings + markers
     }

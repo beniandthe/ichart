@@ -1544,7 +1544,11 @@ extension Chart {
         let normalizedData = assumesNormalizedPersistentInk
             ? normalizedNonemptyPersistentInkData(drawingData)
             : normalizedPersistentInkDrawingData(drawingData)
-        let normalizedCoordinateSpace = persistentInkCoordinateSpace(coordinateSpace, for: normalizedData)
+        let savedSpace = LeadSheetFreeInkDocumentLayoutPolicy.savedPageCoordinateSpace(for: self)
+        let requestedSpace = normalizedData == nil
+            ? savedSpace ?? coordinateSpace : coordinateSpace ?? savedSpace
+        let normalizedCoordinateSpace = LeadSheetFreeInkDocumentLayoutPolicy.retainedPageCoordinateSpace(
+            requestedSpace, drawingData: normalizedData, legacyArticulations: freeInkArticulations)
         guard pageHandwrittenNotationData != normalizedData
             || pageHandwrittenNotationCoordinateSpace != normalizedCoordinateSpace else {
             return false

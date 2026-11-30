@@ -2180,8 +2180,10 @@ struct EditorView: View {
         switch canvasMode {
         case .browse where selectedCueText != nil, .textEdit where selectedCueText != nil:
             guidance = guidance.replacingNextAction("Hold the cue, then drag it to move it.")
-        case .browse where selectedRoadmapMarker != nil || selectedEndingSpan != nil:
-            guidance = guidance.replacingNextAction("Drag Move Up or Down to change the selected item's height.")
+        case .browse where selectedEndingSpan != nil:
+            guidance = guidance.replacingNextAction("Move, Lengthen and Move Up or Down stay near the ending. Staff systems stay fixed.")
+        case .browse where selectedRoadmapMarker != nil:
+            guidance = guidance.replacingNextAction("Drag the nearby Move Up or Down control to change the marker's height. Staff systems stay fixed.")
         case .chordEntry:
             if let focus = draftEndingBlockerFocus, focus.matches(chart: chart, state: chordPreviewState) {
                 guidance = guidance.replacingNextAction("Use Erase on the highlighted barline. Switch to Write to redraw it, then review the ending again.")

@@ -940,15 +940,27 @@ enum LeadSheetPageLayoutEngine {
         return result
     }
 
-    /// Decorative forms share their measure's paper, but can move through its
-    /// whitespace without creating clearance, moving notation or adding pages.
-    private static func clampingFormMarkersToPaper(in layout: LeadSheetPageLayout) -> LeadSheetPageLayout {
+    /// Annotation artifacts share their measure's paper. Their visual bounds
+    /// may move through existing whitespace, never moving staffs or pages.
+    private static func clampingAnnotationsToPaper(in layout: LeadSheetPageLayout) -> LeadSheetPageLayout {
         var result = layout
         let indices = Dictionary(layout.systems.enumerated().map { ($0.element.id, $0.offset) },
             uniquingKeysWith: { first, _ in first })
         for page in layout.pages {
             for systemID in page.systemIDs {
                 guard let index = indices[systemID] else { continue }
+                for endingIndex in result.systems[index].endingLayouts.indices {
+                    var ending = result.systems[index].endingLayouts[endingIndex]
+                    let occupied = ending.occupiedFrame
+                    let y = paperClampedCueY(for: occupied, offset: 0,
+                        paperTop: page.frame.minY + annotationTopEdgeClearance,
+                        paperBottom: page.frame.maxY - systemBottomInset)
+                    let dy = y - occupied.minY
+                    ending.frame = ending.frame.offsetBy(dx: 0, dy: dy)
+                    if !ending.labelFrame.isEmpty { ending.labelFrame = ending.labelFrame.offsetBy(dx: 0, dy: dy) }
+                    ending.verticalOffsetFromDefault += dy
+                    result.systems[index].endingLayouts[endingIndex] = ending
+                }
                 for markerIndex in result.systems[index].roadmapMarkerLayouts.indices {
                     var marker = result.systems[index].roadmapMarkerLayouts[markerIndex]
                     let occupied = LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: marker)
@@ -1108,38 +1120,6 @@ enum LeadSheetPageLayoutEngine {
     private static let simpleChordMeasureContentPadding: CGFloat = 24
     private static let simpleChordLaneEdgeInset: CGFloat = 1
 
-    private struct ReadabilityAnnotationSpacing {
-        var endingTopOffset: CGFloat
-        var contentTop: CGFloat
-        var wingClearance: CGFloat
-    }
-
-    private static func readabilityAnnotationSpacing(
-        for chart: Chart,
-        measureIDs: [UUID]? = nil
-    ) -> ReadabilityAnnotationSpacing {
-        let isSimple = chart.layoutStyle == .simpleChordSheet
-        let hasEndings = chart.roadmapObjects.contains { object in
-            guard object.type.isEnding else { return false }
-            return measureIDs.map { roadmapObject(object, intersects: $0, in: chart) } ?? true
-        }
-        // Form markers are freely positioned decorations. Their presence,
-        // size and manual placement never change the musical system metrics.
-        let endingTopOffset: CGFloat = 0
-        let annotationBottom = hasEndings ? 2 + chart.notationReadability.endingHeight : 0
-        let hasRepeat = chart.roadmapObjects.contains { $0.type == .repeatSpan }
-        let baseMetrics = chart.engravingPreset.layoutMetrics
-        let repeatMetrics = LeadSheetRepeatReadabilityMetrics(
-            chart: chart,
-            staffHeight: isSimple ? 76 : baseMetrics.staffLineSpacing * 4 + 4
-        )
-        return ReadabilityAnnotationSpacing(
-            endingTopOffset: endingTopOffset,
-            contentTop: annotationBottom > 0 ? annotationBottom + 6 : 0,
-            wingClearance: hasRepeat ? repeatMetrics.verticalOutset : 0
-        )
-    }
-
     private struct VisualPolicy {
         let chart: Chart
 
@@ -1170,17 +1150,6 @@ enum LeadSheetPageLayoutEngine {
                 metrics.systemSpacing = 8
             }
 
-            if chart.notationReadability != .standard || chart.repeatWings {
-                let annotationSpacing = LeadSheetPageLayoutEngine.readabilityAnnotationSpacing(for: chart)
-                let extraHeight: CGFloat
-                if layoutStyle == .simpleChordSheet {
-                    extraHeight = max(0, annotationSpacing.contentTop + annotationSpacing.wingClearance - 22)
-                } else {
-                    extraHeight = annotationSpacing.contentTop + annotationSpacing.wingClearance
-                    metrics.chordBandHeight += annotationSpacing.contentTop
-                }
-                metrics.systemHeight += extraHeight
-            }
             return metrics
         }
 
@@ -1448,7 +1417,7 @@ enum LeadSheetPageLayoutEngine {
             systems: systemFrames,
             engravingPreset: chart.engravingPreset
         )
-        return applyingCueOffsets(to: clampingFormMarkersToPaper(in: layout), chart: chart)
+        return applyingCueOffsets(to: clampingAnnotationsToPaper(in: layout), chart: chart)
     }
 
     static func estimatedCanvasHeight(for chart: Chart, pageSize: CGSize) -> CGFloat {
@@ -1701,17 +1670,6 @@ enum LeadSheetPageLayoutEngine {
         )
     }
 
-    /// Only musical notation may reserve staff/system space. Decorative
-    /// cues and form markers are resolved visually after that geometry is fixed.
-    private static func staffSpacingChart(_ chart: Chart) -> Chart {
-        guard !chart.cueTexts.isEmpty || chart.roadmapObjects.contains(where: { $0.type.isPointMarker })
-        else { return chart }
-        var spacingChart = chart
-        spacingChart.cueTexts = []
-        spacingChart.roadmapObjects.removeAll { $0.type.isPointMarker }
-        return spacingChart
-    }
-
     private static func systemPlans(
         for chart: Chart,
         paperFrame: CGRect,
@@ -1720,90 +1678,18 @@ enum LeadSheetPageLayoutEngine {
         visualPolicy: VisualPolicy,
         meterContext: MeterChangeContext
     ) -> [PackedLeadSheetSystemPlan] {
-        let spacingChart = staffSpacingChart(chart)
         let metrics = visualPolicy.metrics
-        let plans = includesChordInkContinuationLanes
+        // System geometry belongs to the document's authored rows, widths,
+        // breaks and chosen density. Painting or moving any artifact must not
+        // feed rendered bounds back into row heights or page ownership.
+        return includesChordInkContinuationLanes
             ? pageFilledPackedSystemPlans(
-                for: spacingChart,
+                for: chart,
                 paperFrame: paperFrame,
                 firstSystemTop: firstSystemTop,
                 metrics: metrics
             )
-            : packedSystemPlans(for: spacingChart, maxSystemWidth: paperFrame.width - 68)
-        let readabilityActive = spacingChart.notationReadability != .standard || spacingChart.repeatWings
-        let flexibleEndings = endingSpanDescriptors(in: spacingChart).contains {
-            $0.laneIndex > 0 || $0.object.resolvedEndingDisplayText != $0.object.type.compactEndingDisplayText
-        }
-        let hasMovableEndings = spacingChart.roadmapObjects.contains {
-            $0.type.isEnding && ($0.resolvedVerticalOffset != 0 || !spacingChart.sectionLabels.isEmpty)
-        }
-        guard spacingChart.staffSystemDensity != .standard || readabilityActive
-                || flexibleEndings || hasMovableEndings else {
-            return plans
-        }
-
-        let movedRoadmapIDs = Set(spacingChart.roadmapObjects.filter {
-            $0.type.isEnding && $0.resolvedVerticalOffset != 0
-        }.map(\.id))
-        let hasManualAnnotations = !movedRoadmapIDs.isEmpty
-
-        // Measure the automatic placement first so a manual adjustment can
-        // reuse the row's existing reserve and the space between systems.
-        return plans.enumerated().map { index, plan in
-            let measuringFrame = CGRect(
-                x: paperFrame.minX + 34,
-                y: 0,
-                width: min(paperFrame.width - 68, plan.frameWidth),
-                height: 10_000
-            )
-            let automatic = systemLayout(
-                for: plan,
-                chart: spacingChart,
-                index: index,
-                frame: measuringFrame,
-                visualPolicy: visualPolicy,
-                meterContext: meterContext,
-                appliesManualAnnotationOffsets: false,
-                cueMaximumWidth: max(1, paperFrame.width - 8)
-            )
-            let contentBounds: CGRect
-            if spacingChart.staffSystemDensity == .standard && !readabilityActive && !flexibleEndings
-                && !automatic.layout.reservesAnnotationSpace {
-                // Standard structural rows retain their chosen metric height.
-                contentBounds = .null
-            } else {
-                contentBounds = automatic.layout.spacingContentBounds(for: spacingChart)
-            }
-            var resolvedPlan = plan
-            if !contentBounds.isNull {
-                resolvedPlan.systemHeight = max(metrics.systemHeight, ceil(contentBounds.maxY + 4))
-                resolvedPlan.topClearance = max(0, ceil(-contentBounds.minY))
-            }
-            guard hasManualAnnotations else { return resolvedPlan }
-
-            let automaticBounds = automatic.layout.spacingContentBounds(for: spacingChart)
-            let hasMovedAnnotation = automatic.layout.endingLayouts.contains { movedRoadmapIDs.contains($0.roadmapObjectID) }
-            resolvedPlan.defaultEndingReserve = automatic.endingReserve
-            let placedBounds: CGRect
-            if hasMovedAnnotation {
-                placedBounds = systemLayout(
-                    for: resolvedPlan,
-                    chart: spacingChart,
-                    index: index,
-                    frame: measuringFrame,
-                    visualPolicy: visualPolicy,
-                    meterContext: meterContext,
-                    cueMaximumWidth: max(1, paperFrame.width - 8)
-                ).layout.spacingContentBounds(for: spacingChart)
-            } else {
-                placedBounds = automaticBounds
-            }
-            resolvedPlan.annotationSpacing = ManualAnnotationSpacing(
-                automaticBounds: automaticBounds,
-                placedBounds: placedBounds
-            )
-            return resolvedPlan
-        }
+            : packedSystemPlans(for: chart, maxSystemWidth: paperFrame.width - 68)
     }
 
     private static func pagedSystemPlans(
@@ -1834,32 +1720,16 @@ enum LeadSheetPageLayoutEngine {
             let isFirstPage = pages.isEmpty
             let topOffset = isFirstPage ? firstPageSystemTopOffset : continuationPageFirstSystemTopInset
             let usableHeight = max(0, paperHeight - topOffset - systemBottomInset)
-            let topMargin = isFirstPage ? headerToFirstSystemSpacing - headerInkOutset : topOffset
-            var positionedPlan = planWithAnnotationClearance(
-                plan,
-                following: currentPage.last,
-                availableTopMargin: topMargin - annotationTopEdgeClearance,
-                metrics: metrics
-            )
             let precedingGap = currentPage.isEmpty ? 0 : metrics.systemSpacing
-            let rowStart = currentPageHeight + precedingGap + positionedPlan.topClearance
-            let rowHeight = plan.systemHeight ?? metrics.systemHeight
-            let visibleBottom = positionedPlan.annotationSpacing?.requiredBottom ?? 0
+            let rowHeight = metrics.systemHeight
             if !currentPage.isEmpty,
-               rowStart + max(rowHeight, visibleBottom) > usableHeight {
+               currentPageHeight + precedingGap + rowHeight > usableHeight {
                 pages.append(currentPage)
                 currentPage = []
                 currentPageHeight = 0
-                positionedPlan = planWithAnnotationClearance(
-                    plan,
-                    following: nil,
-                    availableTopMargin: continuationPageFirstSystemTopInset - annotationTopEdgeClearance,
-                    metrics: metrics
-                )
             }
-            currentPageHeight += (currentPage.isEmpty ? 0 : metrics.systemSpacing)
-                + positionedPlan.topClearance + rowHeight
-            currentPage.append(positionedPlan)
+            currentPageHeight += (currentPage.isEmpty ? 0 : metrics.systemSpacing) + rowHeight
+            currentPage.append(plan)
         }
 
         if !currentPage.isEmpty {
@@ -1867,32 +1737,6 @@ enum LeadSheetPageLayoutEngine {
         }
 
         return pages.isEmpty ? [[]] : pages
-    }
-
-    private static func planWithAnnotationClearance(
-        _ plan: PackedLeadSheetSystemPlan,
-        following previous: PackedLeadSheetSystemPlan?,
-        availableTopMargin: CGFloat,
-        metrics: LeadSheetEngravingMetrics
-    ) -> PackedLeadSheetSystemPlan {
-        guard let spacing = plan.annotationSpacing else { return plan }
-
-        let needed: CGFloat
-        if let previous, let previousSpacing = previous.annotationSpacing {
-            let stride = (previous.systemHeight ?? metrics.systemHeight)
-                + metrics.systemSpacing + plan.topClearance
-            let automaticGap = stride + spacing.automaticBounds.minY - previousSpacing.automaticBounds.maxY
-            let placedGap = stride + spacing.placedBounds.minY - previousSpacing.placedBounds.maxY
-            // Keep the current density's clearance when it's already tighter.
-            needed = min(interSystemAnnotationClearance, automaticGap) - placedGap
-        } else {
-            let earliestTop = min(spacing.automaticBounds.minY, -availableTopMargin - plan.topClearance)
-            needed = earliestTop - spacing.placedBounds.minY
-        }
-
-        var positionedPlan = plan
-        positionedPlan.topClearance += max(0, ceil(needed))
-        return positionedPlan
     }
 
     private static func pageBreakStartMeasureIDs(for chart: Chart) -> Set<UUID> {
@@ -1920,9 +1764,9 @@ enum LeadSheetPageLayoutEngine {
             let resolvedSystemIndex = startingSystemIndex + systemIndex
             let systemFrame = CGRect(
                 x: paperFrame.minX + 34,
-                y: nextSystemTop + plan.topClearance,
+                y: nextSystemTop,
                 width: min(paperFrame.width - 68, plan.frameWidth),
-                height: plan.systemHeight ?? metrics.systemHeight
+                height: metrics.systemHeight
             )
             nextSystemTop = systemFrame.maxY + metrics.systemSpacing
             return systemLayout(
@@ -1933,7 +1777,7 @@ enum LeadSheetPageLayoutEngine {
                 visualPolicy: visualPolicy,
                 meterContext: meterContext,
                 cueMaximumWidth: max(1, paperFrame.width - 8)
-            ).layout
+            )
         }
     }
 
@@ -1996,43 +1840,17 @@ enum LeadSheetPageLayoutEngine {
         visualPolicy: VisualPolicy,
         meterContext: MeterChangeContext,
         appliesManualAnnotationOffsets: Bool = true,
-        endingReserveOverride: CGFloat? = nil,
         cueMaximumWidth: CGFloat? = nil
-    ) -> (layout: LeadSheetSystemLayout, endingReserve: CGFloat?) {
-        let spacingChart = staffSpacingChart(chart)
-        let endingReserve = endingReserveOverride ?? plan.defaultEndingReserve
+    ) -> LeadSheetSystemLayout {
         let metrics = visualPolicy.metrics
         let lineSpacing = metrics.staffLineSpacing
         let isSimpleChordSheet = chart.layoutStyle == .simpleChordSheet
         let isRhythmSectionSheet = chart.layoutStyle == .rhythmSectionSheet
         let measureIDs = plan.measures.compactMap(\.measure?.id)
-        let readabilityActive = chart.notationReadability != .standard || chart.repeatWings
-        let annotationSpacing = readabilityAnnotationSpacing(for: spacingChart, measureIDs: measureIDs)
         let sectionText = chart.sectionLabels.first(where: { measureIDs.contains($0.anchorMeasureID) })?.text
-        let hasEndingLayouts = chart.roadmapObjects.contains {
-            roadmapObject($0, intersects: measureIDs, in: chart)
-        }
-        let structuredRoadmapReserveHeight: CGFloat = hasEndingLayouts ? 24 : 0
-        let rhythmSectionLabelReserveHeight: CGFloat = isRhythmSectionSheet && sectionText != nil ? 22 : 0
-        let baseRoadmapReserveHeight: CGFloat = isSimpleChordSheet ? 0 : max(
-            readabilityActive ? annotationSpacing.contentTop : structuredRoadmapReserveHeight,
-            rhythmSectionLabelReserveHeight
-        )
-        let additionalEndingReserve = isSimpleChordSheet ? 0 : max(0, (endingReserve ?? 0) - baseRoadmapReserveHeight)
-        let roadmapTopReserveHeight = baseRoadmapReserveHeight + additionalEndingReserve
-        let chordBandHeight = metrics.chordBandHeight + additionalEndingReserve
-        let staffTop: CGFloat
-        if isSimpleChordSheet {
-            let annotationInset = readabilityActive
-                ? max(24, annotationSpacing.contentTop + annotationSpacing.wingClearance + 2)
-                : 24
-            let flexibleInset = endingReserve.map { $0 + annotationSpacing.wingClearance + 2 } ?? 0
-            staffTop = frame.minY + max(annotationInset, flexibleInset)
-        } else if isRhythmSectionSheet {
-            staffTop = frame.minY + chordBandHeight + 6 + (readabilityActive ? annotationSpacing.wingClearance : 0)
-        } else {
-            staffTop = frame.minY + chordBandHeight + 2 + (readabilityActive ? annotationSpacing.wingClearance : 0)
-        }
+        let roadmapTopReserveHeight: CGFloat = 0
+        let chordBandHeight = metrics.chordBandHeight
+        let staffTop = frame.minY + (isSimpleChordSheet ? 24 : chordBandHeight + (isRhythmSectionSheet ? 6 : 2))
         let staffLineYPositions = isSimpleChordSheet
             ? []
             : (0..<5).map { staffTop + CGFloat($0) * lineSpacing }
@@ -2091,7 +1909,7 @@ enum LeadSheetPageLayoutEngine {
         let sectionTextFrame = sectionText.map { _ in
             CGRect(
                 x: frame.minX,
-                y: frame.minY + (isRhythmSectionSheet ? 1 : 2),
+                y: frame.minY + (isRhythmSectionSheet ? -24 : 2),
                 width: isRhythmSectionSheet ? 96 : 140,
                 height: isRhythmSectionSheet ? 20 : 18
             )
@@ -2165,7 +1983,7 @@ enum LeadSheetPageLayoutEngine {
             ($0.laneIndex > 0 || $0.object.resolvedEndingDisplayText != $0.object.type.compactEndingDisplayText)
                 && roadmapObject($0.object, intersects: measureIDs, in: chart)
         }
-        var endingTopOffset = readabilityActive ? annotationSpacing.endingTopOffset : 0
+        var endingTopOffset: CGFloat = 0
         if flexibleEndingOnSystem, let sectionTextFrame {
             endingTopOffset = max(endingTopOffset, sectionTextFrame.maxY - frame.minY + 2)
         }
@@ -2181,20 +1999,6 @@ enum LeadSheetPageLayoutEngine {
             roadmapMarkerLayouts: roadmapMarkerLayouts,
             fixedLabelFrames: [sectionTextFrame, roadmapTextFrame].compactMap { $0 }
         )
-        // Compute true ending clearance independently from decorative text
-        // and forms. They may overlap visually while the user positions them,
-        // but cannot indirectly increase an ending's reserve or move a staff.
-        var reservingEndings = endingLayouts
-        var reservingMeasures: [LeadSheetMeasureLayout] = []
-        var reservingMarkers: [LeadSheetRoadmapMarkerLayout] = []
-        let reservingPlacement = resolveAnnotationPlacement(
-            chart: spacingChart,
-            measures: &reservingMeasures,
-            endings: &reservingEndings,
-            markers: &reservingMarkers,
-            fixedLabels: [sectionTextFrame, roadmapTextFrame].compactMap { $0 },
-            appliesManualOffsets: appliesManualAnnotationOffsets
-        )
         let annotationPlacement = resolveAnnotationPlacement(
             chart: chart,
             measures: &measures,
@@ -2204,44 +2008,6 @@ enum LeadSheetPageLayoutEngine {
             appliesManualOffsets: appliesManualAnnotationOffsets
         )
         annotationBaseLayout.defaultCueLayouts = measures.flatMap(\.cueTextLayouts)
-
-        let proposedReserve: CGFloat?
-        if reservingPlacement.hasManualOffsets {
-            // Preserve the existing clearance policy for musical ending moves.
-            // Decorative form/text placement never enters this calculation.
-            let roadmapFrames = reservingEndings.map(\.occupiedFrame)
-            let notationFrames = measures.flatMap { measure in
-                [measure.staffFrame] + measure.chordLayouts.map(\.naturalFrame)
-                    + measure.noteLayouts.map { $0.paintedBounds(for: chart) }
-                    + measure.repeatMarkerLayouts.map(\.occupiedFrame)
-            }
-            proposedReserve = roadmapFrames.filter { roadmapFrame in
-                notationFrames.contains { $0.intersects(roadmapFrame) }
-            }.map { $0.maxY - frame.minY + 6 }.max()
-        } else {
-            let roadmapBottom = reservingEndings.map(\.occupiedFrame.maxY).max()
-            let contentTop = measures.filter { $0.sourceMeasureID != nil }.map {
-                isSimpleChordSheet ? $0.staffFrame.minY : $0.chordBandFrame.minY
-            }.min()
-            if let roadmapBottom, let contentTop, roadmapBottom > contentTop + 0.001 {
-                proposedReserve = roadmapBottom - frame.minY + 6
-            } else {
-                proposedReserve = nil
-            }
-        }
-        if endingReserveOverride == nil, let proposedReserve, proposedReserve > (endingReserve ?? 0) {
-            return systemLayout(
-                for: plan,
-                chart: chart,
-                index: index,
-                frame: frame,
-                visualPolicy: visualPolicy,
-                meterContext: meterContext,
-                appliesManualAnnotationOffsets: appliesManualAnnotationOffsets,
-                endingReserveOverride: proposedReserve,
-                cueMaximumWidth: cueMaximumWidth
-            )
-        }
 
         let writingFrame = measures.first.map { first in
             CGRect(x: paperBodyFrame.minX, y: first.chordWritingFrame.minY,
@@ -2269,7 +2035,7 @@ enum LeadSheetPageLayoutEngine {
             reservesAnnotationSpace: annotationPlacement.reservesSpace,
             annotationBaseLayout: annotationBaseLayout
         )
-        return (layout, endingReserve)
+        return layout
     }
 
     private static func roadmapObject(
@@ -2540,6 +2306,18 @@ enum LeadSheetPageLayoutEngine {
             layouts[index].frame = layouts[index].frame.offsetBy(dx: 0, dy: offset)
             if layouts[index].showsText {
                 layouts[index].labelFrame = layouts[index].labelFrame.offsetBy(dx: 0, dy: offset)
+            }
+        }
+        // Endings use the available space above the existing chord/grid
+        // band. Stack their own lanes upward instead of reserving staff room.
+        if let protectedTop = measureLayouts.map({ min($0.chordBandFrame.minY, $0.staffFrame.minY) }).min(),
+           let bottom = layouts.map(\.occupiedFrame.maxY).max() {
+            let dy = min(0, protectedTop - 4 - bottom)
+            for index in layouts.indices {
+                layouts[index].frame = layouts[index].frame.offsetBy(dx: 0, dy: dy)
+                if layouts[index].showsText {
+                    layouts[index].labelFrame = layouts[index].labelFrame.offsetBy(dx: 0, dy: dy)
+                }
             }
         }
         return layouts
@@ -5753,24 +5531,11 @@ extension LeadSheetNoteLayout {
     }
 }
 
-private struct ManualAnnotationSpacing: Hashable {
-    var automaticBounds: CGRect
-    var placedBounds: CGRect
-
-    var requiredBottom: CGFloat {
-        placedBounds.maxY > automaticBounds.maxY ? placedBounds.maxY : 0
-    }
-}
-
 private struct PackedLeadSheetSystemPlan: Hashable {
     var id: UUID
     var leadingSignatureWidth: CGFloat
     var frameWidth: CGFloat
     var measures: [PackedLeadSheetMeasurePlan]
-    var systemHeight: CGFloat? = nil
-    var topClearance: CGFloat = 0
-    var defaultEndingReserve: CGFloat? = nil
-    var annotationSpacing: ManualAnnotationSpacing? = nil
 
     var firstSourceMeasureID: UUID? {
         measures.compactMap(\.measure?.id).first

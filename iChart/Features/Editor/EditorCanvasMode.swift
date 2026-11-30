@@ -237,7 +237,7 @@ enum EditorCanvasMode: Hashable {
                 text: Self.cueMoveGuidance
             ), .init(
                 title: "Space endings and form marks",
-                text: "Tap the item, then drag Move Up or Down to adjust its height. Reset Position restores automatic height. For endings, Move and Lengthen adjust the measures."
+                text: "Tap the item, then drag the nearby Move Up or Down control to adjust its height. Reset Position restores automatic height. For endings, Move and Lengthen adjust the measures. These edits keep staff systems and spacing fixed; use System Spacing to change staff spacing."
             ), Self.layoutPlacementGuide]
             if layoutStyle == .simpleChordSheet || layoutStyle == .rhythmSectionSheet {
                 details.append(Self.measureRowActionsGuide(layoutStyle: layoutStyle))
@@ -307,7 +307,7 @@ enum EditorCanvasMode: Hashable {
                 details: [
                     .init(title: "Repeat a range", text: "Select the first measure and tap Start Repeat in Quick Actions or Repeats. Tap the last measure and check the highlight. Tap End Repeat where you started. If Quick Actions is hidden, finish with End Repeat in Repeats. Tap Cancel in Repeats to discard the range."),
                     .init(title: "Repeat one measure", text: "Select a measure and choose Repeat This Measure to place repeat boundaries around it. This differs from a % chord-repeat symbol."),
-                    .init(title: "Endings", text: "Use Add Ending to choose a 1st, 2nd, or custom ending. Choose the label and first and last measures, then check the right edge and preview before applying. For a range selected on the page, choose Start 1st Ending Here or Start 2nd Ending Here, then tap the last measure and finish the ending."),
+                    .init(title: "Endings", text: "Use Add Ending to choose a 1st, 2nd, or custom ending. Choose the label and first and last measures, then check the right edge and preview before applying. For a range selected on the page, choose Start 1st Ending Here or Start 2nd Ending Here, then tap the last measure and finish the ending. In Select, the nearby Move, Lengthen and Move Up or Down controls adjust the ending without moving staff systems."),
                     .init(title: "Remove a repeat", text: "Select the first or last measure of a repeat, then tap Remove Repeat. If repeats share the measure, choose the range to remove."),
                     .init(title: "Edit or remove an ending", text: "Select a measure covered by an ending. Tap Edit Ending… to change it, or tap Remove Ending and confirm. If endings overlap, choose the ending by label and range.")
                 ]

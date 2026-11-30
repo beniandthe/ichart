@@ -46,12 +46,20 @@ enum LeadSheetFreeInkDocumentLayoutPolicy {
     }
 
     static func savedPageCoordinateSpace(for chart: Chart) -> PersistentInkCoordinateSpace? {
-        if chart.pageHandwrittenNotationData?.isEmpty == false {
-            return validPageCoordinateSpace(chart.pageHandwrittenNotationCoordinateSpace)
-        }
-        // A conversion can consume the final visible stroke. Its archived
-        // drawing still records the width of the document it was authored on.
-        return chart.freeInkArticulations.reversed().lazy.compactMap {
+        retainedPageCoordinateSpace(chart.pageHandwrittenNotationCoordinateSpace,
+            drawingData: chart.pageHandwrittenNotationData, legacyArticulations: chart.freeInkArticulations)
+    }
+
+    /// Page geometry survives the last raw stroke or rendered mark without
+    /// fabricating drawing bytes or treating empty capacity as occupied pages.
+    static func retainedPageCoordinateSpace(
+        _ coordinateSpace: PersistentInkCoordinateSpace?, drawingData: Data?,
+        legacyArticulations: [FreeInkArticulation] = []
+    ) -> PersistentInkCoordinateSpace? {
+        if let saved = validPageCoordinateSpace(coordinateSpace) { return saved }
+        // Raw ink with unknown geometry must not borrow another mark's size.
+        guard drawingData?.isEmpty != false else { return nil }
+        return legacyArticulations.reversed().lazy.compactMap {
             validPageCoordinateSpace($0.sourceCoordinateSpace)
         }.first
     }

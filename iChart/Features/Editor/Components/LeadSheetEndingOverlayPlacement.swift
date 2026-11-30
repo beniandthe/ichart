@@ -4,6 +4,10 @@ import Foundation
 
 /// A bounded search for editor controls, without changing notation layout.
 enum LeadSheetEndingOverlayPlacement {
+    /// Essential controls stay with the artifact even when the nearby notation
+    /// is crowded. Remote blank paper is not a usable substitute for locality.
+    static let essentialMaximumScreenOriginTravel: CGFloat = 160
+
     static func notationObstacles(in layout: LeadSheetPageLayout, scale: CGFloat) -> [CGRect] {
         var frames = [layout.header.frame, layout.header.handwrittenFrame]
         for system in layout.systems {
@@ -48,6 +52,16 @@ enum LeadSheetEndingOverlayPlacement {
         }.prefix(12)
         var xs = [preferred.minX, usable.minX, usable.maxX - size.width, usable.midX - size.width / 2]
         var ys = [preferred.minY, usable.minY, usable.maxY - size.height, usable.midY - size.height / 2]
+        // A nearby band can be fully occupied by music. In that case obstacle
+        // edges alone offer no local fallback for independent essential handles.
+        // Include compact rows/columns around the owner before scoring overlap.
+        let hasLocalEssentialLimit = !requiresClearSpace && maximumScreenOriginTravel != nil
+        if hasLocalEssentialLimit {
+            for step: CGFloat in [-1, 1, -2, 2, -3, 3] {
+                xs.append(preferred.minX + step * (size.width + gap))
+                ys.append(preferred.minY + step * (size.height + gap))
+            }
+        }
         for frame in nearest {
             xs += [frame.minX - gap - size.width, frame.maxX + gap]
             ys += [frame.minY - gap - size.height, frame.maxY + gap]
@@ -55,7 +69,7 @@ enum LeadSheetEndingOverlayPlacement {
         // The clear-space card must consider both edges of all twelve nearby
         // obstacles. Truncating their first sixteen coordinates can discard a
         // later clear inter-row gap, even within the allowed travel distance.
-        let coordinateLimit = requiresClearSpace ? 32 : 16
+        let coordinateLimit = requiresClearSpace ? 32 : (hasLocalEssentialLimit ? 32 : 16)
         xs = coordinates(xs, lower: usable.minX, upper: usable.maxX - size.width, scale: scale, limit: coordinateLimit)
         ys = coordinates(ys, lower: usable.minY, upper: usable.maxY - size.height, scale: scale, limit: coordinateLimit)
         var best: CGRect?
