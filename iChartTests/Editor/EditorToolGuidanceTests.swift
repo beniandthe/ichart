@@ -320,6 +320,9 @@ final class EditorToolGuidanceTests: XCTestCase {
             XCTAssertTrue(guidance.referenceText.contains("blue line stays at the center of its measure until you cross a barline"))
             XCTAssertTrue(guidance.referenceText.contains("disappears in the row margin"))
             XCTAssertTrue(guidance.referenceText.contains("Staff spacing stays fixed"))
+            for label in ["Bold", "Italic", "alignment", "Apply", "whole cue"] {
+                XCTAssertTrue(guidance.referenceText.contains(label), label)
+            }
             XCTAssertFalse(guidance.referenceText.contains("Reset Position"))
         }
     }

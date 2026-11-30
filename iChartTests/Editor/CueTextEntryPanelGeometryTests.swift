@@ -14,7 +14,7 @@ final class CueTextEntryPanelGeometryTests: XCTestCase {
         XCTAssertLessThan(landscapeWidth, 1_180 * 0.4)
         let input = CueTextEntryPanelGeometry.inputHeight(forContentHeight: 36, availableHeight: 900)
         XCTAssertEqual(input, 44, accuracy: 0.001)
-        XCTAssertEqual(CueTextEntryPanelGeometry.panelHeight(forInputHeight: input), 118, accuracy: 0.001)
+        XCTAssertEqual(CueTextEntryPanelGeometry.panelHeight(forInputHeight: input), 224, accuracy: 0.001)
     }
 
     func testCompactTextEntryPanelPreservesHorizontalMargins() {
@@ -28,13 +28,14 @@ final class CueTextEntryPanelGeometryTests: XCTestCase {
         )
     }
 
-    func testTextEntryPanelHeightAccountsForOnlyHeaderInputSpacingAndPadding() {
+    func testTextEntryPanelHeightAccountsForHeaderFormattingInputSpacingAndPadding() {
         let input: CGFloat = 89
         XCTAssertEqual(
             CueTextEntryPanelGeometry.panelHeight(forInputHeight: input),
             CueTextEntryPanelGeometry.headerHeight
+                + CueTextEntryPanelGeometry.formattingHeight
                 + input
-                + CueTextEntryPanelGeometry.verticalSpacing
+                + CueTextEntryPanelGeometry.verticalSpacing * 2
                 + CueTextEntryPanelGeometry.verticalPadding * 2,
             accuracy: 0.001
         )

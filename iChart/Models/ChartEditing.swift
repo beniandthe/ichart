@@ -3125,6 +3125,15 @@ extension Chart {
     }
 
     @discardableResult
+    mutating func setCueTextFormatting(_ cueTextID: UUID, to formatting: CueTextFormatting?) -> Bool {
+        guard let index = cueTexts.firstIndex(where: { $0.id == cueTextID }),
+              measure(id: cueTexts[index].anchorMeasureID) != nil else { return false }
+        cueTexts[index].formatting = formatting
+        updatedAt = .now
+        return true
+    }
+
+    @discardableResult
     mutating func resizeCueText(_ cueTextID: UUID, byScaleDelta delta: Double) -> Bool {
         guard let cueText = cueText(id: cueTextID) else {
             return false

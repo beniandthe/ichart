@@ -32,6 +32,8 @@ struct EditorCueTextEntryRequest: Equatable, Identifiable {
     let hasManualHeight: Bool
     let callerTool: EditorCueTextCallerTool
     let initialText: String
+    let initialScale: Double
+    let initialFormatting: CueTextFormatting?
 
     static func adding(in chart: Chart, placement: EditorCueTextPlacementPreview,
                        position: CuePosition, callerTool: EditorCueTextCallerTool) -> Self? {
@@ -40,7 +42,7 @@ struct EditorCueTextEntryRequest: Equatable, Identifiable {
                   position: position, beatFraction: placement.beatFraction).snapped(in: chart) else { return nil }
         return Self(id: UUID(), chartID: chart.id, placement: destination, cueTextID: nil, horizontalRegion: nil,
                     hasManualHeight: false,
-                    callerTool: callerTool, initialText: "")
+                    callerTool: callerTool, initialText: "", initialScale: CueText.defaultScale, initialFormatting: nil)
     }
 
     static func editing(in chart: Chart, cueTextID: UUID, callerTool: EditorCueTextCallerTool) -> Self? {
@@ -51,7 +53,8 @@ struct EditorCueTextEntryRequest: Equatable, Identifiable {
                         position: cue.position, beatFraction: cue.beatFraction),
                     cueTextID: cue.id, horizontalRegion: cue.horizontalPlacement?.region,
                     hasManualHeight: cue.manualVerticalOffset != nil,
-                    callerTool: callerTool, initialText: cue.text)
+                    callerTool: callerTool, initialText: cue.text, initialScale: cue.scale,
+                    initialFormatting: cue.formatting)
     }
 
     func destinationDescription(in chart: Chart) -> String {
@@ -71,6 +74,18 @@ struct EditorCueTextEntryRequest: Equatable, Identifiable {
         let meter = measure.resolvedMeter(defaultMeter: chart.defaultMeter)
         let beat = MeasurePlacementGrid.beatPosition(for: fraction, in: meter)
         return "\(location) · beat \(beat.displayText)"
+    }
+
+    /// Text and formatting are one transaction. A stale target or invalid
+    /// draft cannot partially update a cue or create a replacement elsewhere.
+    func apply(text: String, scale: Double, formatting: CueTextFormatting?, to chart: inout Chart) -> UUID? {
+        guard scale.isFinite else { return nil }
+        var updated = chart
+        guard let cueID = apply(text: text, to: &updated),
+              updated.updateCueText(cueID, scale: scale),
+              updated.setCueTextFormatting(cueID, to: formatting) else { return nil }
+        chart = updated
+        return cueID
     }
 
     /// A rejected/stale destination leaves the chart and the caller's draft intact.

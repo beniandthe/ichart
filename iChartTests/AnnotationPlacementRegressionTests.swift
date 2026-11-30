@@ -32,7 +32,7 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
             }
             let firstRow = try XCTUnwrap(afterReflow.systems.first)
             XCTAssertFalse(firstRow.measures.contains { $0.sourceMeasureID == measureIDs[1] })
-            try assertCrowdedAnnotations(fixture, in: afterReflow)
+            try assertCrowdedAnnotations(fixture, in: afterReflow, chart: reflowed)
             XCTAssertEqual(fixture.chart, persisted)
         }
     }
@@ -104,7 +104,9 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
 
             XCTAssertTrue(chart.setCueTextVerticalOffset(cueID, to: 6))
             let afterCueMove = layout(chart)
-            XCTAssertEqual(try cueFrame(cueID, in: afterCueMove), cue.offsetBy(dx: 0, dy: 6), "\(style) cue")
+            let cueTravel = try cueFrame(cueID, in: afterCueMove).minY - cue.minY
+            XCTAssertGreaterThanOrEqual(cueTravel, -0.001, "\(style) legacy cue offset stays in its available space")
+            XCTAssertLessThanOrEqual(cueTravel, 6.001, "\(style) legacy cue offset does not create row clearance")
             assertSameGeometry(afterCueMove, before, context: "\(style) cue")
             XCTAssertTrue(chart.setCueTextVerticalOffset(cueID, to: 0))
 
@@ -128,7 +130,7 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
         }
     }
 
-    func testManualOffsetAddsOnlyClearanceNeededToProtectAdjacentSystemInBothStyles() throws {
+    func testManualFormOffsetKeepsAdjacentSystemsFixedEvenWhenMovedIntoTheirSpaceInBothStyles() throws {
         for style in Self.styles {
             var chart = chartWithThreeSystems(style: style, density: .dense)
             let markerID = try XCTUnwrap(chart.addPointRoadmapMarker(.fine, anchorMeasureID: chart.measures[2].id))
@@ -136,22 +138,16 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
             let previousContent = before.systems[0].spacingContentBounds(for: chart)
             let marker = try markerLayout(markerID, in: before)
             let markerLabel = LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: marker)
-            let originalGap = markerLabel.minY - previousContent.maxY
-            XCTAssertGreaterThan(originalGap, 0, "\(style) starts with room between systems")
-            let proposedOverlap: CGFloat = 12
-            let offset = -(originalGap + proposedOverlap)
-            XCTAssertTrue(chart.setRoadmapAnnotationVerticalOffset(markerID, to: Double(offset)))
+            let offset = CueText.minimumVerticalOffset
+            XCTAssertTrue(chart.setRoadmapAnnotationVerticalOffset(markerID, to: offset))
             let moved = layout(chart)
             let label = LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: try markerLayout(markerID, in: moved))
-            let secondSystemShift = moved.systems[1].frame.minY - before.systems[1].frame.minY
 
-            XCTAssertEqual(moved.systems[0].frame, before.systems[0].frame, "\(style) preceding system")
-            XCTAssertEqual(pageMeasureIDs(moved), pageMeasureIDs(before), "\(style) page assignments")
-            XCTAssertGreaterThanOrEqual(label.minY + 0.001, previousContent.maxY, "\(style) adjacent content")
-            XCTAssertEqual(label.minY, markerLabel.minY + offset + secondSystemShift, accuracy: 0.001,
-                "\(style) requested offset stays relative to its system")
-            XCTAssertGreaterThanOrEqual(secondSystemShift + 0.001, proposedOverlap, "\(style) creates room")
-            XCTAssertLessThanOrEqual(secondSystemShift, proposedOverlap + 9, "\(style) uses existing space first")
+            assertSameGeometry(moved, before, context: "\(style) deliberately moved form marker")
+            XCTAssertEqual(label.minY, markerLabel.minY + CGFloat(offset), accuracy: 0.001,
+                "\(style) the visual move must not be converted into system clearance")
+            XCTAssertLessThan(label.minY, previousContent.maxY,
+                "\(style) deliberately entering earlier content must leave the staff geometry fixed")
         }
     }
 
@@ -364,8 +360,15 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
     }
     #endif
 
-    private func assertCrowdedAnnotations(_ fixture: Fixture, in layout: LeadSheetPageLayout,
+    private func assertCrowdedAnnotations(_ fixture: Fixture, in layout: LeadSheetPageLayout, chart: Chart? = nil,
         file: StaticString = #filePath, line: UInt = #line) throws {
+        let displayedChart = chart ?? fixture.chart
+        var musicalChart = displayedChart
+        musicalChart.cueTexts = []
+        musicalChart.roadmapObjects.removeAll { $0.type.isPointMarker }
+        let musicalLayout = self.layout(musicalChart, width: layout.pageBounds.width)
+        assertSameGeometry(layout, musicalLayout, context: "Decorative annotations cannot move musical rows",
+            file: file, line: line)
         let occurrences = layout.systems.flatMap { system in
             system.endingLayouts.filter { $0.roadmapObjectID == fixture.continuingEndingID }
         }
@@ -378,11 +381,14 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
         for page in layout.pages {
             let systems = layout.systems.filter { page.systemIDs.contains($0.id) }
             for system in systems {
-                let boxes = annotationBoxes(system)
+                let boxes = annotationBoxes(system, chart: displayedChart)
                 for (index, box) in boxes.enumerated() {
                     XCTAssertTrue(page.frame.insetBy(dx: -0.01, dy: -0.01).contains(box.frame),
                         "\(fixture.chart.layoutStyle) \(box.label) extends outside page \(page.index)", file: file, line: line)
                     for other in boxes.dropFirst(index + 1) {
+                        // Explicit body placement can intentionally cross
+                        // another mark; it must never create staff clearance.
+                        if box.isManual || other.isManual { continue }
                         let overlap = box.frame.intersection(other.frame)
                         XCTAssertTrue(overlap.isNull || overlap.width < 0.01 || overlap.height < 0.01,
                             "\(fixture.chart.layoutStyle) row \(system.index): \(box.label) and \(other.label) overlap by \(overlap)",
@@ -390,20 +396,20 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
                     }
                 }
             }
-            for (earlier, later) in zip(systems, systems.dropFirst()) {
-                let earlierContent = earlier.spacingContentBounds(for: fixture.chart)
-                let laterContent = later.spacingContentBounds(for: fixture.chart)
-                XCTAssertLessThanOrEqual(earlierContent.maxY, laterContent.minY + 0.01,
-                    "\(fixture.chart.layoutStyle) annotations must have room between adjacent rows", file: file, line: line)
-            }
         }
     }
 
-    private func annotationBoxes(_ system: LeadSheetSystemLayout) -> [(label: String, frame: CGRect)] {
-        let cues = system.measures.flatMap(\.cueTextLayouts).map { ("cue \($0.text)", $0.frame) }
-        let endings = system.endingLayouts.map { ("ending \($0.text)", $0.occupiedFrame) }
+    private func annotationBoxes(_ system: LeadSheetSystemLayout, chart: Chart)
+        -> [(label: String, frame: CGRect, isManual: Bool)] {
+        let cues = system.measures.flatMap(\.cueTextLayouts).map { layout in
+            let model = chart.cueText(id: layout.id)
+            return ("cue \(layout.text)", layout.frame,
+                model?.manualVerticalOffset != nil || (model?.verticalOffset ?? 0) != 0)
+        }
+        let endings = system.endingLayouts.map { ("ending \($0.text)", $0.occupiedFrame, false) }
         let markers = system.roadmapMarkerLayouts.map {
-            ("form \($0.text)", LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: $0))
+            ("form \($0.text)", LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: $0),
+                (chart.roadmapObject(id: $0.roadmapObjectID)?.resolvedVerticalOffset ?? 0) != 0)
         }
         return cues + endings + markers
     }

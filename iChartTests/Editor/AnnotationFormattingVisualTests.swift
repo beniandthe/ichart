@@ -1,0 +1,297 @@
+#if canImport(UIKit) && canImport(PencilKit)
+import PencilKit
+import SwiftUI
+import UIKit
+import XCTest
+@testable import iChart
+
+/// Attached native panel screenshots and control geometry. These do not claim
+/// physical Scribble behavior or capture PencilKit's separate GPU ink surface.
+@MainActor
+final class AnnotationFormattingVisualTests: XCTestCase {
+    func testCueFormattingPanelIsReadableAndStableInBothStylesAtRegularAndNarrowWidths() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for width in [CGFloat(900), CGFloat(420)] {
+                let mounted = try await mount(style: style, width: width)
+                let field = try await openCueEditor(mounted)
+                try await settle(mounted.window)
+                XCTAssertEqual(field.text, "Strings\nenter softly\nhold until cue")
+                XCTAssertFalse(field.isFirstResponder, "Opening appearance controls must leave typing optional")
+                let originalChart = mounted.binding.wrappedValue
+                let inputFrame = field.convert(field.bounds, to: mounted.window)
+                let identifiers = ["editor-cue-format-size-smaller", "editor-cue-format-size-larger",
+                    "editor-cue-format-bold", "editor-cue-format-italic", "editor-cue-format-align-left",
+                    "editor-cue-format-align-center", "editor-cue-format-align-right"]
+                var frames: [CGRect] = []
+                for identifier in identifiers {
+                    let control = try await node(identifier, in: mounted.window)
+                    XCTAssertTrue(control.isButton)
+                    XCTAssertTrue(control.isEnabled)
+                    let frame = control.frame(in: mounted.window)
+                    assertVisible(frame, in: mounted, label: identifier)
+                    XCTAssertGreaterThanOrEqual(frame.width, 43, identifier)
+                    XCTAssertGreaterThanOrEqual(frame.height, 43, identifier)
+                    XCTAssertTrue(frame.intersection(inputFrame).isEmpty,
+                        "Formatting controls must not cover the native input: \(identifier)")
+                    for previous in frames {
+                        XCTAssertTrue(previous.insetBy(dx: 1, dy: 1).intersection(frame.insetBy(dx: 1, dy: 1)).isEmpty,
+                            "Formatting touch targets must not overlap")
+                    }
+                    frames.append(frame)
+                }
+                let preview = try await node("editor-cue-format-preview", in: mounted.window)
+                let previewFrame = preview.frame(in: mounted.window)
+                assertVisible(previewFrame, in: mounted, label: "Preview")
+                XCTAssertGreaterThan(previewFrame.width, 50)
+                XCTAssertGreaterThanOrEqual(previewFrame.height, 40)
+                XCTAssertLessThanOrEqual(previewFrame.height, 48)
+                XCTAssertFalse(preview.isButton)
+                XCTAssertTrue(previewFrame.intersection(inputFrame).isEmpty)
+                let apply = try await node("editor-cue-text-commit", in: mounted.window)
+                assertVisible(apply.frame(in: mounted.window), in: mounted, label: "Apply")
+                let cancel = try XCTUnwrap(try NativeAccessibilityLookup.matching("Cancel", in: mounted.window,
+                    buttonsOnly: true).first)
+                assertVisible(cancel.frame(in: mounted.window), in: mounted, label: "Cancel")
+
+                let name = "cue-format-\(style.rawValue)-\(Int(width))"
+                let before = try capture(mounted.window, name: name + "-before")
+                try assertContainsDarkPaint(before, frame: previewFrame)
+                field.selectedRange = NSRange(location: 7, length: 0)
+                let selection = field.selectedRange
+                for identifier in ["editor-cue-format-bold", "editor-cue-format-italic",
+                                   "editor-cue-format-align-center", "editor-cue-format-size-larger"] {
+                    try activate(try await node(identifier, in: mounted.window))
+                    try await settle(mounted.window)
+                    let sameField = try await cueField(in: mounted)
+                    XCTAssertTrue(sameField === field)
+                    XCTAssertEqual(field.selectedRange, selection)
+                    XCTAssertFalse(field.isFirstResponder, "Formatting must not start a keyboard or Scribble session")
+                    assertEqual(field.convert(field.bounds, to: mounted.window), inputFrame,
+                        "Changing appearance must not move or resize the resident input")
+                    XCTAssertEqual(mounted.binding.wrappedValue, originalChart,
+                        "The visual appearance controls remain a draft until Apply")
+                }
+                let afterPreview = try await node("editor-cue-format-preview", in: mounted.window)
+                assertEqual(afterPreview.frame(in: mounted.window), previewFrame,
+                    "Preview styling must not push neighboring controls around")
+                let after = try capture(mounted.window, name: name + "-formatted")
+                try assertContainsDarkPaint(after, frame: previewFrame)
+                let beforeCrop = try XCTUnwrap(before.cgImage?.cropping(to: previewFrame.integral))
+                let afterCrop = try XCTUnwrap(after.cgImage?.cropping(to: previewFrame.integral))
+                XCTAssertNotEqual(UIImage(cgImage: beforeCrop).pngData(), UIImage(cgImage: afterCrop).pngData(),
+                    "The visible shared-renderer preview must respond to appearance changes")
+                await mounted.close()
+            }
+        }
+    }
+
+    private func openCueEditor(_ mounted: Mounted) async throws -> IChartTypedUITextView {
+        let page = LeadSheetPageLayoutEngine.pageLayout(for: mounted.binding.wrappedValue,
+            pageSize: mounted.canvas.bounds.size)
+        let system = try XCTUnwrap(page.systems.first {
+            $0.measures.flatMap(\.cueTextLayouts).contains { $0.id == mounted.cueID }
+        })
+        let cue = try XCTUnwrap(system.measures.flatMap(\.cueTextLayouts).first { $0.id == mounted.cueID })
+        mounted.canvas.handleRenderedEditTapGesture(FormattingVisualTap(
+            point: CGPoint(x: cue.frame.midX, y: cue.frame.midY), view: mounted.canvas))
+        try await wait(mounted.window) { mounted.canvas.selectedCueTextID == mounted.cueID }
+        let edit = LeadSheetCueTextEditOverlayGeometry.controlFrames(for: cue,
+            within: page.paperFrame(for: system)).edit
+        mounted.canvas.handleRenderedEditTapGesture(FormattingVisualTap(
+            point: CGPoint(x: edit.midX, y: edit.midY), view: mounted.canvas))
+        return try await cueField(in: mounted)
+    }
+
+    private func mount(style: ChartLayoutStyle, width: CGFloat) async throws -> Mounted {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var chart = Chart.blank(title: "Disposable appearance walkthrough", measureCount: 3, layoutStyle: style)
+        chart.hasCompletedInitialSetup = true
+        let cueID = try XCTUnwrap(chart.addCueText("Strings\nenter softly\nhold until cue",
+            anchorMeasureID: chart.measures[0].id, position: .below, emphasis: .strong, atFraction: 0.25))
+        let repository = FileChartRepository(url: directory.appendingPathComponent("library-state.json"))
+        let store = ChartLibraryStore(charts: [chart], selectedChartID: chart.id, repository: repository)
+        try repository.saveSnapshot(store.snapshot)
+        let binding = try XCTUnwrap(store.editorBinding(for: chart.id))
+        let root = NavigationStack {
+            EditorView(chart: binding,
+                chordInkUserCorrectionMemoryStore: .init(url: directory.appendingPathComponent("corrections.json")),
+                recognizesChordInk: false)
+        }
+        .environmentObject(store)
+        .environmentObject(IChartPDFLibraryStore(baseDirectory: directory.appendingPathComponent("PDF Library")))
+        .environment(\.accessibilityEnabled, true)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previousKey = scene.windows.first(where: \.isKeyWindow)
+        let host = FormattingVisualHostingController(rootView: root.frame(width: width)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading))
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        window.overrideUserInterfaceStyle = .light
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await wait(window) {
+            if !window.isKeyWindow { window.makeKeyAndVisible() }
+            return host.hasAppeared && window.isKeyWindow
+        }
+        let canvas = try XCTUnwrap(descendants(host.view).compactMap { $0 as? LeadSheetCanvasUIKitView }.first)
+        let mounted = Mounted(window: window, host: host, previousKey: previousKey, canvas: canvas,
+            binding: binding, cueID: cueID, contentWidth: width)
+        addTeardownBlock { @MainActor in
+            await mounted.close()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        return mounted
+    }
+
+    private func cueField(in mounted: Mounted) async throws -> IChartTypedUITextView {
+        for _ in 0..<60 {
+            mounted.window.layoutIfNeeded()
+            if let field = descendants(mounted.host.view).compactMap({ $0 as? IChartTypedUITextView }).first(where: {
+                $0.accessibilityIdentifier == "editor-cue-text-entry"
+            }) { return field }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        _ = try? capture(mounted.window, name: "missing-cue-format-input")
+        throw Failure.missingControl("editor-cue-text-entry")
+    }
+
+    private func node(_ identifier: String, in window: UIWindow) async throws -> NativeAccessibilityLookup.Node {
+        for _ in 0..<60 {
+            window.layoutIfNeeded()
+            if let found = try NativeAccessibilityLookup.nodes(in: window).first(where: { $0.identifier == identifier }) {
+                return found
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        _ = try? capture(window, name: "missing-\(identifier)")
+        throw Failure.missingControl(identifier)
+    }
+
+    private func activate(_ node: NativeAccessibilityLookup.Node) throws {
+        XCTAssertTrue(node.isEnabled)
+        if let button = node.element as? UIButton { button.sendActions(for: .touchUpInside) }
+        else { XCTAssertTrue(node.element.accessibilityActivate()) }
+    }
+
+    private func wait(_ window: UIWindow, until condition: () -> Bool) async throws {
+        for _ in 0..<80 {
+            window.layoutIfNeeded()
+            if condition() { return }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        _ = try? capture(window, name: "cue-format-view-did-not-settle")
+        throw Failure.didNotSettle
+    }
+
+    private func settle(_ window: UIWindow) async throws {
+        for _ in 0..<4 {
+            window.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 30_000_000)
+        }
+    }
+
+    private func assertVisible(_ frame: CGRect, in mounted: Mounted, label: String,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(frame.isEmpty, label, file: file, line: line)
+        XCTAssertTrue(frame.minX.isFinite && frame.minY.isFinite, label, file: file, line: line)
+        let content = CGRect(x: 0, y: 0, width: mounted.contentWidth, height: mounted.window.bounds.height)
+        XCTAssertTrue(content.insetBy(dx: -1, dy: -1).contains(frame),
+            "\(label) must stay reachable inside the \(Int(mounted.contentWidth))-point content column: \(frame)",
+            file: file, line: line)
+    }
+
+    private func assertEqual(_ actual: CGRect, _ expected: CGRect, _ message: String,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(actual.minX, expected.minX, accuracy: 1, message, file: file, line: line)
+        XCTAssertEqual(actual.minY, expected.minY, accuracy: 1, message, file: file, line: line)
+        XCTAssertEqual(actual.width, expected.width, accuracy: 1, message, file: file, line: line)
+        XCTAssertEqual(actual.height, expected.height, accuracy: 1, message, file: file, line: line)
+    }
+
+    private func capture(_ window: UIWindow, name: String) throws -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        var didDraw = false
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            didDraw = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        XCTAssertTrue(didDraw, "The attached native panel must rasterize")
+        let attachment = XCTAttachment(image: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let values = ProcessInfo.processInfo.environment
+        if let output = values["ICHART_ANNOTATION_FORMAT_QA_OUTPUT"] ?? values["TEST_RUNNER_ICHART_ANNOTATION_FORMAT_QA_OUTPUT"] {
+            let directory = URL(fileURLWithPath: output, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try XCTUnwrap(image.pngData()).write(to: directory.appendingPathComponent(name + ".png"))
+        }
+        return image
+    }
+
+    private func assertContainsDarkPaint(_ image: UIImage, frame: CGRect) throws {
+        let crop = try XCTUnwrap(image.cgImage?.cropping(to: frame.integral))
+        var rgba = [UInt8](repeating: 0, count: crop.width * crop.height * 4)
+        try rgba.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: crop.width, height: crop.height,
+                bitsPerComponent: 8, bytesPerRow: crop.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: CGFloat(crop.width), height: CGFloat(crop.height)))
+        }
+        let count = stride(from: 0, to: rgba.count, by: 4).filter {
+            rgba[$0] < 130 && rgba[$0 + 1] < 130 && rgba[$0 + 2] < 130 && rgba[$0 + 3] > 200
+        }.count
+        XCTAssertGreaterThan(count, 6, "The native preview must contain actual rendered text")
+    }
+
+    private func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
+
+    @MainActor
+    private final class Mounted {
+        let window: UIWindow
+        let host: UIViewController
+        let previousKey: UIWindow?
+        let canvas: LeadSheetCanvasUIKitView
+        let binding: Binding<Chart>
+        let cueID: UUID
+        let contentWidth: CGFloat
+        private var isClosed = false
+        init(window: UIWindow, host: UIViewController, previousKey: UIWindow?, canvas: LeadSheetCanvasUIKitView,
+             binding: Binding<Chart>, cueID: UUID, contentWidth: CGFloat) {
+            self.window = window; self.host = host; self.previousKey = previousKey; self.canvas = canvas
+            self.binding = binding; self.cueID = cueID; self.contentWidth = contentWidth
+        }
+        func close() async {
+            guard !isClosed else { return }
+            isClosed = true
+            window.endEditing(true)
+            if host.presentedViewController != nil {
+                await withCheckedContinuation { continuation in host.dismiss(animated: false) { continuation.resume() } }
+            }
+            await Task.yield()
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKey?.makeKeyAndVisible()
+        }
+    }
+    private enum Failure: Error { case missingControl(String), didNotSettle }
+}
+
+@MainActor
+private final class FormattingVisualHostingController<Content: View>: UIHostingController<Content> {
+    private(set) var hasAppeared = false
+    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); hasAppeared = true }
+}
+
+@MainActor
+private final class FormattingVisualTap: UITapGestureRecognizer {
+    let point: CGPoint
+    let coordinateView: UIView
+    init(point: CGPoint, view: UIView) { self.point = point; coordinateView = view; super.init(target: nil, action: nil) }
+    override var state: UIGestureRecognizer.State { get { .ended } set {} }
+    override func location(in view: UIView?) -> CGPoint { coordinateView.convert(point, to: view) }
+}
+#endif

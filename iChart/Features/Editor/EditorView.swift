@@ -709,6 +709,8 @@ struct EditorView: View {
     @State private var cueTextPlacement: EditorCueTextPlacementPreview?
     @State private var cueTextEntryRequest: EditorCueTextEntryRequest?
     @State private var cueTextDraft = ""
+    @State private var cueTextDraftScale = CueText.defaultScale
+    @State private var cueTextDraftFormatting: CueTextFormatting?
     @State private var showingToolGuide = false
     @State private var toolGuideResumeSnapshot: ToolGuideResumeSnapshot?
     @State private var canvasMode: EditorCanvasMode = .browse
@@ -866,6 +868,11 @@ struct EditorView: View {
             if let request = cueTextEntryRequest {
                 CueTextEntryPanelView(
                     text: $cueTextDraft,
+                    scale: $cueTextDraftScale,
+                    formatting: $cueTextDraftFormatting,
+                    chart: chart,
+                    position: request.placement.position ?? .below,
+                    emphasis: request.cueTextID.flatMap { chart.cueText(id: $0)?.emphasis } ?? .normal,
                     actionTitle: request.cueTextID == nil ? "Add" : "Apply",
                     destination: request.destinationDescription(in: chart),
                     highlightsAction: editorGuidedTourStep == .addCue,
@@ -4448,12 +4455,15 @@ struct EditorView: View {
         pendingEndingType = nil
         selectedMeasureID = targetMeasureID
         cueTextDraft = request.initialText
+        cueTextDraftScale = request.initialScale
+        cueTextDraftFormatting = request.initialFormatting
         cueTextEntryRequest = request
     }
 
     private func handleCueTextEntryAccepted() {
         guard let request = cueTextEntryRequest,
-              let cueTextID = request.apply(text: cueTextDraft, to: &chart),
+              let cueTextID = request.apply(text: cueTextDraft, scale: cueTextDraftScale,
+                formatting: cueTextDraftFormatting, to: &chart),
               let cue = chart.cueText(id: cueTextID) else { return }
         selectedMeasureID = cue.anchorMeasureID
         selectedCueTextID = cueTextID
@@ -4506,6 +4516,8 @@ struct EditorView: View {
         selectedMeasureID = request.placement.measureID
         selectedNoteSelection = nil
         cueTextDraft = request.initialText
+        cueTextDraftScale = request.initialScale
+        cueTextDraftFormatting = request.initialFormatting
         cueTextEntryRequest = request
     }
 
@@ -7851,6 +7863,7 @@ enum CueTextEntryPanelGeometry {
     static let maximumInputHeight: CGFloat = 240
     static let verticalSpacing: CGFloat = 10
     static let verticalPadding: CGFloat = 14
+    static let formattingHeight: CGFloat = 96
 
     static func inputHeight(forContentHeight contentHeight: CGFloat, availableHeight: CGFloat) -> CGFloat {
         let content = contentHeight.isFinite ? max(minimumInputHeight, ceil(contentHeight)) : minimumInputHeight
@@ -7859,7 +7872,7 @@ enum CueTextEntryPanelGeometry {
     }
 
     static func panelHeight(forInputHeight inputHeight: CGFloat) -> CGFloat {
-        headerHeight + inputHeight + verticalSpacing + verticalPadding * 2
+        headerHeight + formattingHeight + inputHeight + verticalSpacing * 2 + verticalPadding * 2
     }
 
     static func panelWidth(for availableWidth: CGFloat) -> CGFloat {
@@ -7869,6 +7882,11 @@ enum CueTextEntryPanelGeometry {
 
 private struct CueTextEntryPanelView: View {
     @Binding var text: String
+    @Binding var scale: Double
+    @Binding var formatting: CueTextFormatting?
+    let chart: Chart
+    let position: CuePosition
+    let emphasis: CueEmphasis
     let actionTitle: String
     let destination: String
     var highlightsAction = false
@@ -7937,6 +7955,9 @@ private struct CueTextEntryPanelView: View {
                     // proposal from this overlay and stretch the panel on iPad.
                     .frame(height: CueTextEntryPanelGeometry.headerHeight)
 
+                    formattingControls
+                        .frame(height: CueTextEntryPanelGeometry.formattingHeight)
+
                     ZStack(alignment: .topLeading) {
                         RoundedRectangle(cornerRadius: 8)
                             .fill(Color(.secondarySystemBackground))
@@ -7974,8 +7995,141 @@ private struct CueTextEntryPanelView: View {
         }
     }
 
+    private var formattingControls: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                formatButton("A−", label: "Smaller text", identifier: "editor-cue-format-size-smaller",
+                    isEnabled: scale > CueText.minimumScale) {
+                    scale = CueText.clampedScale(scale - CueText.scaleStep)
+                }
+                Text(scale.formatted(.percent.precision(.fractionLength(0...1))))
+                    .font(.caption.monospacedDigit())
+                    .frame(minWidth: 48)
+                    .accessibilityIdentifier("editor-cue-format-size-value")
+                formatButton("A+", label: "Larger text", identifier: "editor-cue-format-size-larger",
+                    isEnabled: scale < CueText.maximumScale) {
+                    scale = CueText.clampedScale(scale + CueText.scaleStep)
+                }
+                Spacer(minLength: 4)
+                formatButton("B", label: "Bold", identifier: "editor-cue-format-bold",
+                    isSelected: formatting?.isBold == true) {
+                    var updated = formatting ?? CueTextFormatting()
+                    updated.isBold.toggle()
+                    formatting = updated
+                }
+                formatButton("I", label: "Italic", identifier: "editor-cue-format-italic",
+                    isSelected: formatting?.isItalic == true) {
+                    var updated = formatting ?? CueTextFormatting()
+                    updated.isItalic.toggle()
+                    formatting = updated
+                }
+            }
+            HStack(spacing: 6) {
+                ForEach(CueTextAlignment.allCases, id: \.self) { alignment in
+                    alignmentButton(alignment)
+                }
+                Spacer(minLength: 4)
+                CueTextFormattingPreview(chart: chart, text: text.isEmpty ? "Preview" : text,
+                    position: position, emphasis: emphasis, scale: scale, formatting: formatting)
+                    .frame(maxWidth: .infinity, maxHeight: 44)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 6))
+                    .accessibilityIdentifier("editor-cue-format-preview")
+            }
+        }
+    }
+
+    private func formatButton(_ title: String, label: String, identifier: String,
+        isSelected: Bool = false, isEnabled: Bool = true, action: @escaping () -> Void) -> some View {
+        IChartTapFeedbackButton(isRaised: true, action: action) {
+            Text(title)
+                .font(title == "I" ? .body.italic() : .body.weight(.semibold))
+                .frame(width: 44, height: 44)
+                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                .background(isSelected ? IChartInterfaceStyle.actionBlue : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 8))
+        }
+        .disabled(!isEnabled)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func alignmentButton(_ alignment: CueTextAlignment) -> some View {
+        let title: String
+        let symbol: String
+        switch alignment {
+        case .left: title = "Align left"; symbol = "text.alignleft"
+        case .center: title = "Align center"; symbol = "text.aligncenter"
+        case .right: title = "Align right"; symbol = "text.alignright"
+        }
+        let selected = formatting?.alignment ?? (position == .trailingEdge ? .right : .left)
+        return IChartTapFeedbackButton(isRaised: true) {
+            var updated = formatting ?? CueTextFormatting()
+            updated.alignment = alignment
+            formatting = updated
+        } label: {
+            Image(systemName: symbol)
+                .font(.body)
+                .frame(width: 44, height: 44)
+                .foregroundStyle(selected == alignment ? Color.white : Color.primary)
+                .background(selected == alignment ? IChartInterfaceStyle.actionBlue : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 8))
+        }
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected == alignment ? .isSelected : [])
+        .accessibilityIdentifier("editor-cue-format-align-\(alignment.rawValue)")
+    }
+
     private func endTyping() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
+private struct CueTextFormattingPreview: UIViewRepresentable {
+    let chart: Chart
+    let text: String
+    let position: CuePosition
+    let emphasis: CueEmphasis
+    let scale: Double
+    let formatting: CueTextFormatting?
+
+    func makeUIView(context: Context) -> CueTextPreviewUIView { CueTextPreviewUIView(frame: .zero) }
+
+    func updateUIView(_ view: CueTextPreviewUIView, context: Context) {
+        view.renderer = LeadSheetNotationRenderer(chart: chart)
+        view.cue = CueText(id: view.cueID, text: text, anchorMeasureID: view.cueID,
+            position: position, emphasis: emphasis, scale: scale, formatting: formatting)
+        view.accessibilityLabel = "Preview: \(text)"
+        view.setNeedsDisplay()
+    }
+}
+
+private final class CueTextPreviewUIView: UIView {
+    let cueID = UUID()
+    var renderer: LeadSheetNotationRenderer?
+    var cue: CueText?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        isUserInteractionEnabled = false
+        clipsToBounds = true
+        isAccessibilityElement = true
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    override func draw(_ rect: CGRect) {
+        guard let renderer, let cue else { return }
+        let measured = renderer.cueTextRenderMetrics(for: cue, maximumWidth: max(1, bounds.width - 8))
+        var layout = LeadSheetCueTextLayout(id: cue.id, text: cue.text,
+            frame: CGRect(x: 4, y: max(2, (bounds.height - measured.size.height) / 2),
+                width: measured.size.width, height: measured.size.height), hitFrame: .zero,
+            position: cue.position, emphasis: cue.emphasis, scale: CGFloat(cue.scale),
+            beatFraction: nil, verticalOffset: 0)
+        layout.formatting = cue.formatting
+        renderer.drawCueText(layout)
     }
 }
 

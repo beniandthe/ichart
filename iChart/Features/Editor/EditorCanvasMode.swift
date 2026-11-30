@@ -395,17 +395,17 @@ enum EditorCanvasMode: Hashable {
                 details: [
                     .init(title: "Cue placement", text: "The blue marker shows the cue’s beat. Check the measure and placement in the Text panel before tapping Add."),
                     .init(title: "Text entry", text: "In Keyboard, press Return for a new line. All lines stay in the same cue."),
-                    .init(title: "Existing cues", text: "Tap a cue with Apple Pencil, then use Edit, Larger, Smaller or Delete."),
+                    .init(title: "Existing cues", text: "Tap a cue with Apple Pencil, then use Edit, Larger, Smaller or Delete. In Edit, choose its size, Bold, Italic and text alignment, then tap Apply. These controls format the whole cue."),
                     .init(title: "Moving cues", text: Self.cueMoveGuidance)
                 ]
             )
         case .formMarkerEdit:
             return .init(
                 title: "Place a form marker",
-                steps: ["Tap a measure, then choose a form marker."],
+                steps: ["Tap a measure, then choose a form marker. Moving or resizing a marker leaves staff positions and spacing fixed."],
                 detailsTitle: "Form Markers guide",
                 details: [
-                    .init(title: "Place and adjust", text: "Tap a marker button to add it to the selected measure and return to Select. In Select, drag the marker to move it, or use its controls to resize or delete it.")
+                    .init(title: "Place and adjust", text: "Tap a marker button to add it to the selected measure and return to Select. In Select, drag the marker to move it, or use its controls to resize or delete it. Move the marker to avoid a clash; use System Spacing when you want to change staff spacing.")
                 ]
             )
         }
@@ -483,7 +483,7 @@ enum EditorCanvasMode: Hashable {
         ))
         details.append(.init(
             title: "Your source writing",
-            text: "Unplaced ink stays on the page. Rendering replaces only the writing used by the rendered notation. Clear Draft Ink removes all unrendered writing in Write & Render; rendered notation and Free Ink stay unchanged."
+            text: "Unplaced ink stays on the page. Rendering replaces only the writing used by the rendered notation. Original chord strokes stay saved with their chords. Clear Draft Ink removes all unrendered writing in Write & Render; rendered notation and Free Ink stay unchanged."
         ))
         return .init(
             title: "Turn handwriting into chart notation",
@@ -525,7 +525,9 @@ enum EditorCanvasMode: Hashable {
                         ? "Use Review & Render to check chord guesses, correct a chord, or choose an ending's label and measures."
                         : "Use Review Chord or Review Ending when offered. Your unfinished handwriting stays on the page."),
                 .init(title: "Repeats",
-                    text: "Use Repeats for measure and range repeats. Chord-repeat symbols (%) can be handwritten in the lane.")
+                    text: "Use Repeats for measure and range repeats. Chord-repeat symbols (%) can be handwritten in the lane."),
+                .init(title: "Your source writing",
+                    text: "Rendering replaces only the strokes used by that notation. Original chord strokes stay saved with their chords. Unfinished writing stays in the lane; Free Ink stays on the page.")
             ])
     }
 
