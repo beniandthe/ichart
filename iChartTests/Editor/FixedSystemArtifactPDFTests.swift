@@ -56,6 +56,57 @@ final class FixedSystemArtifactPDFTests: XCTestCase {
         }
     }
 
+    func testPDFPaintOracleRejectsRealOnePixelMovementAndContentLoss() async throws {
+        NotationFontRegistrar.registerBundledFontsIfNeeded()
+        let chart = try fixture(style: .rhythmSectionSheet, density: .standard)
+        let page = layout(chart)
+        let paper = try XCTUnwrap(page.pages.first)
+        let glyph = try XCTUnwrap(page.systems.first?.measures.first?.chordLayouts.first)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let exported = try await PDFChartExporter(exportDirectory: directory).exportPDF(for: chart)
+        let document = try XCTUnwrap(PDFDocument(url: exported.url))
+        let image = try raster(XCTUnwrap(document.page(at: 0)))
+        let region = glyph.naturalFrame.insetBy(dx: -3, dy: -3)
+            .offsetBy(dx: -paper.frame.minX, dy: -paper.frame.minY).integral
+        let original = try XCTUnwrap(image.cropping(to: region))
+        let originalBounds = CGRect(x: 0, y: 0, width: original.width, height: original.height)
+        let originalSamples = try paintSamples(original, region: originalBounds)
+        XCTAssertGreaterThan(originalSamples.filter(\.isDark).count, 6,
+            "The negative control must contain actual exported chord paint")
+        for offset in [CGPoint(x: 1, y: 0), CGPoint(x: 0, y: 1)] {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = true
+            let shifted = UIGraphicsImageRenderer(size: originalBounds.size, format: format).image { context in
+                UIColor.white.setFill()
+                context.fill(originalBounds)
+                UIImage(cgImage: original).draw(at: offset)
+            }
+            let shiftedSamples = try paintSamples(XCTUnwrap(shifted.cgImage), region: originalBounds)
+            XCTAssertGreaterThan(zip(originalSamples, shiftedSamples).filter { pair in
+                pair.0.isMeaningfullyDifferent(from: pair.1)
+            }.count, 0, "A real one-pixel translation must not pass as PDF edge quantization: \(offset)")
+        }
+
+        let observedPairs: [(UInt8, UInt8)] = [(141, 110), (132, 100), (138, 115), (123, 136), (139, 109), (121, 148)]
+        for pair in observedPairs {
+            XCTAssertFalse(PaintSample(gray: pair.0).isMeaningfullyDifferent(from: PaintSample(gray: pair.1)),
+                "The observed subpixel edge quantization must not become a false musical movement")
+        }
+        let rejectedPairs: [(UInt8, UInt8)] = [(0, 255), (255, 0), (95, 128), (127, 161), (96, 160)]
+        for pair in rejectedPairs {
+            XCTAssertTrue(PaintSample(gray: pair.0).isMeaningfullyDifferent(from: PaintSample(gray: pair.1)),
+                "Content loss/addition, values outside the mid-gray band, and deltas over32 remain failures")
+        }
+        XCTAssertTrue(PaintSample(red: 110, green: 120, blue: 110)
+            .isMeaningfullyDifferent(from: PaintSample(gray: 140)),
+            "The quantization exception applies only to achromatic samples")
+        XCTAssertTrue(originalSamples.contains {
+            $0.isMeaningfullyDifferent(from: PaintSample(gray: 255))
+        }, "Removing actual exported chord ink must fail")
+    }
+
     private func fixture(style: ChartLayoutStyle, density: StaffSystemDensity) throws -> Chart {
         var chart = Chart.blank(title: "Fixed artifact PDF fixture", measureCount: 20, layoutStyle: style)
         chart.stylePreset = .plainWhite
@@ -149,6 +200,8 @@ final class FixedSystemArtifactPDFTests: XCTestCase {
         let exclusions = (annotationFrames(before) + annotationFrames(after)).map { $0.insetBy(dx: -4, dy: -4) }
         var visibleMusic = 0
         var changedMusic = 0
+        var rawThresholdChanges = 0
+        var ignoredEdgeFlips = 0
         for (index, paper) in before.pages.enumerated() {
             let oldPage = try XCTUnwrap(first.page(at: index))
             let newPage = try XCTUnwrap(second.page(at: index))
@@ -162,11 +215,16 @@ final class FixedSystemArtifactPDFTests: XCTestCase {
                 for exclusion in exclusions { regions = regions.flatMap { subtract(exclusion, from: $0) } }
                 for region in regions where region.width >= 2 && region.height >= 2 {
                     let local = region.offsetBy(dx: -paper.frame.minX, dy: -paper.frame.minY)
-                    let oldMask = try darkMask(oldImage, region: local)
-                    let newMask = try darkMask(newImage, region: local)
+                    let oldMask = try paintSamples(oldImage, region: local)
+                    let newMask = try paintSamples(newImage, region: local)
                     XCTAssertEqual(oldMask.count, newMask.count)
-                    visibleMusic += oldMask.filter { $0 }.count
-                    let difference = zip(oldMask, newMask).filter { pair in pair.0 != pair.1 }.count
+                    visibleMusic += oldMask.filter(\.isDark).count
+                    let rawDifference = zip(oldMask, newMask).filter { pair in pair.0.isDark != pair.1.isDark }.count
+                    let difference = zip(oldMask, newMask).filter { pair in
+                        pair.0.isMeaningfullyDifferent(from: pair.1)
+                    }.count
+                    rawThresholdChanges += rawDifference
+                    ignoredEdgeFlips += rawDifference - difference
                     changedMusic += difference
                     if difference > 0 {
                         let imageBounds = CGRect(x: 0, y: 0, width: oldImage.width, height: oldImage.height)
@@ -175,7 +233,7 @@ final class FixedSystemArtifactPDFTests: XCTestCase {
                             name: "\(name)-page-\(index + 1)-measure-\(measure.index)-music-before")
                         attach(try XCTUnwrap(newImage.cropping(to: crop)),
                             name: "\(name)-page-\(index + 1)-measure-\(measure.index)-music-after")
-                        let diagnostic = XCTAttachment(string: "case=\(name); page=\(index + 1); measure=\(measure.index); localMusicRegion=\(local); crop=\(crop); changedDarkSamples=\(difference); beforeDarkSamples=\(oldMask.filter { $0 }.count); afterDarkSamples=\(newMask.filter { $0 }.count)")
+                        let diagnostic = XCTAttachment(string: "case=\(name); page=\(index + 1); measure=\(measure.index); localMusicRegion=\(local); crop=\(crop); meaningfulChangedSamples=\(difference); rawThresholdFlips=\(rawDifference); beforeDarkSamples=\(oldMask.filter(\.isDark).count); afterDarkSamples=\(newMask.filter(\.isDark).count)")
                         diagnostic.name = "\(name)-page-\(index + 1)-measure-\(measure.index)-music-difference"
                         diagnostic.lifetime = .keepAlways
                         add(diagnostic)
@@ -189,8 +247,12 @@ final class FixedSystemArtifactPDFTests: XCTestCase {
             add(attachment)
         }
         XCTAssertGreaterThan(visibleMusic, 1_000, "The comparison must cover real music paint outside annotation masks")
-        XCTAssertLessThanOrEqual(changedMusic, max(4, visibleMusic / 1_000),
+        XCTAssertEqual(changedMusic, 0,
             "\(name): Artifact edits must leave exported musical paint fixed outside old/new artifact frames")
+        let paintSummary = XCTAttachment(string: "case=\(name); sampledDarkMusicPixels=\(visibleMusic); raw128ThresholdFlips=\(rawThresholdChanges); ignoredAchromaticEdgeFlips=\(ignoredEdgeFlips); meaningfulPaintChanges=\(changedMusic); exception=both samples achromatic96...160 and absolute intensity delta<=32; all other threshold changes must be zero")
+        paintSummary.name = "\(name)-paint-comparison-summary"
+        paintSummary.lifetime = .keepAlways
+        add(paintSummary)
         let text = (0..<second.pageCount).compactMap { second.page(at: $0)?.string }.joined(separator: "\n")
         for expected in expectedPDFText {
             XCTAssertTrue(text.contains(expected), "Actual PDF must retain the edited artifact label: \(expected)")
@@ -285,7 +347,33 @@ final class FixedSystemArtifactPDFTests: XCTestCase {
         return try XCTUnwrap(image.cgImage)
     }
 
-    private func darkMask(_ image: CGImage, region: CGRect) throws -> [Bool] {
+    private struct PaintSample {
+        let red: UInt8
+        let green: UInt8
+        let blue: UInt8
+
+        init(red: UInt8, green: UInt8, blue: UInt8) {
+            self.red = red; self.green = green; self.blue = blue
+        }
+        init(gray: UInt8) { self.init(red: gray, green: gray, blue: gray) }
+        var isDark: Bool { red < 128 && green < 128 && blue < 128 }
+        private var isAchromatic: Bool { red == green && green == blue }
+
+        func isMeaningfullyDifferent(from other: PaintSample) -> Bool {
+            guard isDark != other.isDark else { return false }
+            // Adding ending/section text changed only3–4 mid-gray curve-edge
+            // samples per C/G glyph in the captured regression, with exact
+            // geometry and sub0.052px ink-centroid movement. Permit only that
+            // bounded coverage quantization; never permit a pixel translation.
+            let midGray: ClosedRange<UInt8> = 96...160
+            let boundedCoverageQuantization = isAchromatic && other.isAchromatic
+                && midGray.contains(red) && midGray.contains(other.red)
+                && abs(Int(red) - Int(other.red)) <= 32
+            return !boundedCoverageQuantization
+        }
+    }
+
+    private func paintSamples(_ image: CGImage, region: CGRect) throws -> [PaintSample] {
         let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         let crop = try XCTUnwrap(image.cropping(to: region.integral.intersection(bounds)))
         var rgba = [UInt8](repeating: 255, count: crop.width * crop.height * 4)
@@ -296,7 +384,7 @@ final class FixedSystemArtifactPDFTests: XCTestCase {
             context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
         }
         return stride(from: 0, to: rgba.count, by: 4).map {
-            rgba[$0] < 128 && rgba[$0 + 1] < 128 && rgba[$0 + 2] < 128
+            PaintSample(red: rgba[$0], green: rgba[$0 + 1], blue: rgba[$0 + 2])
         }
     }
 

@@ -63,7 +63,8 @@ enum LeadSheetAnnotationPositionEditOverlay {
             guard let frame = LeadSheetEndingOverlayPlacement.frame(
                 size: CGSize(width: width, height: touchHeight), preferredOrigin: preferred,
                 inside: paper, obstacles: obstacles, reserved: reserved, scale: scale,
-                maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel
+                maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel,
+                attachmentPoint: CGPoint(x: annotationFrame.maxX, y: annotationFrame.midY)
             ) else { return nil }
             reserved.append(frame)
             return Handle(frame: frame, annotationFrame: annotationFrame, offsetFromDefault: offsetFromDefault,

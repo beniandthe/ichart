@@ -154,13 +154,20 @@ final class LeadSheetEndingEditOverlayTests: XCTestCase {
                 let frames = [control.moveHandle] + (control.lengthenHandle.map { [$0] } ?? [])
                 for (index, frame) in frames.enumerated() {
                     XCTAssertFalse(frame.intersects(fixture.layout.header.frame), "Header occlusion at zoom \(scale)")
-                    let preferred = CGPoint(x: (index == 0 ? control.segmentFrame.minX : control.segmentFrame.maxX) - frame.width / 2,
+                    let rawPreferred = CGPoint(x: (index == 0 ? control.segmentFrame.minX : control.segmentFrame.maxX) - frame.width / 2,
                         y: control.segmentFrame.minY - 8 / scale - frame.height)
+                    let usable = control.paperFrame.insetBy(dx: 6 / scale, dy: 6 / scale)
+                    let preferred = CGPoint(x: min(max(rawPreferred.x, usable.minX), usable.maxX - frame.width),
+                        y: min(max(rawPreferred.y, usable.minY), usable.maxY - frame.height))
+                    let attachment: CGPoint
+                    if index == 0 { attachment = control.moveAttachment }
+                    else { attachment = try XCTUnwrap(control.lengthAttachment) }
                     let nearbyClearSlot = LeadSheetEndingOverlayPlacement.frame(size: frame.size,
                         preferredOrigin: preferred, inside: control.paperFrame,
                         obstacles: obstacles, reserved: allFrames, scale: scale,
                         requiresClearSpace: true,
-                        maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel)
+                        maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel,
+                        attachmentPoint: attachment)
                     if nearbyClearSlot != nil {
                         XCTAssertTrue(obstacles.allSatisfy { !frame.intersects($0) },
                             "A control covered notation despite an available nearby clear slot at zoom \(scale)")

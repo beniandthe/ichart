@@ -75,14 +75,16 @@ enum LeadSheetEndingEditOverlay {
             guard let move = LeadSheetEndingOverlayPlacement.frame(
                 size: CGSize(width: moveWidth, height: height), preferredOrigin: CGPoint(x: moveX, y: y),
                 inside: paper, obstacles: obstacles, reserved: reserved, scale: scale,
-                maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel) else { continue }
+                maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel,
+                attachmentPoint: CGPoint(x: ending.frame.minX, y: ending.frame.minY + 3)) else { continue }
             var length: CGRect?
             if isLast {
                 length = LeadSheetEndingOverlayPlacement.frame(
                     size: CGSize(width: lengthWidth, height: height),
                     preferredOrigin: CGPoint(x: lengthX, y: y),
                     inside: paper, obstacles: obstacles, reserved: reserved + [move], scale: scale,
-                    maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel)
+                    maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel,
+                    attachmentPoint: CGPoint(x: ending.frame.maxX, y: ending.frame.minY + 3))
                 guard length != nil else { continue }
             }
             reserved.append(move)

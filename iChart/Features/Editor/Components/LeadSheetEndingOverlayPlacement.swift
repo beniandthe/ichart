@@ -6,7 +6,7 @@ import Foundation
 enum LeadSheetEndingOverlayPlacement {
     /// Essential controls stay with the artifact even when the nearby notation
     /// is crowded. Remote blank paper is not a usable substitute for locality.
-    static let essentialMaximumScreenOriginTravel: CGFloat = 160
+    static let essentialMaximumScreenOriginTravel: CGFloat = 80
 
     static func notationObstacles(in layout: LeadSheetPageLayout, scale: CGFloat) -> [CGRect] {
         var frames = [layout.header.frame, layout.header.handwrittenFrame]
@@ -38,7 +38,8 @@ enum LeadSheetEndingOverlayPlacement {
         obstacles: [CGRect], reserved: [CGRect], scale: CGFloat,
         requiresClearSpace: Bool = false,
         maximumScreenOriginTravel: CGFloat? = nil,
-        clearanceScreenPoints: CGFloat = 6
+        clearanceScreenPoints: CGFloat = 6,
+        attachmentPoint: CGPoint? = nil
     ) -> CGRect? {
         let usable = paper.insetBy(dx: 6 / scale, dy: 6 / scale)
         guard valid(usable), size.width > 0, size.height > 0,
@@ -46,16 +47,23 @@ enum LeadSheetEndingOverlayPlacement {
         let gap = clearanceScreenPoints / scale
         let blocked = obstacles.filter { $0.intersects(usable) }
         let hard = reserved.filter { $0.intersects(usable) }.map { $0.insetBy(dx: -gap, dy: -gap) }
-        let preferred = CGRect(origin: preferredOrigin, size: size)
+        let hasLocalEssentialLimit = !requiresClearSpace && maximumScreenOriginTravel != nil
+        // A preferred slot beside a right-edge annotation can begin outside
+        // paper. Start its local search at the closest usable slot rather than
+        // spending the movement allowance merely fitting the control on paper.
+        let searchOrigin = hasLocalEssentialLimit
+            ? CGPoint(x: min(max(preferredOrigin.x, usable.minX), usable.maxX - size.width),
+                y: min(max(preferredOrigin.y, usable.minY), usable.maxY - size.height))
+            : preferredOrigin
+        let preferred = CGRect(origin: searchOrigin, size: size)
         let nearest = (blocked + hard).sorted {
-            distance($0.origin, preferredOrigin) < distance($1.origin, preferredOrigin)
+            distance($0.origin, searchOrigin) < distance($1.origin, searchOrigin)
         }.prefix(12)
         var xs = [preferred.minX, usable.minX, usable.maxX - size.width, usable.midX - size.width / 2]
         var ys = [preferred.minY, usable.minY, usable.maxY - size.height, usable.midY - size.height / 2]
         // A nearby band can be fully occupied by music. In that case obstacle
         // edges alone offer no local fallback for independent essential handles.
         // Include compact rows/columns around the owner before scoring overlap.
-        let hasLocalEssentialLimit = !requiresClearSpace && maximumScreenOriginTravel != nil
         if hasLocalEssentialLimit {
             for step: CGFloat in [-1, 1, -2, 2, -3, 3] {
                 xs.append(preferred.minX + step * (size.width + gap))
@@ -80,9 +88,15 @@ enum LeadSheetEndingOverlayPlacement {
         for x in xs {
             for y in ys {
                 let candidate = CGRect(x: x, y: y, width: size.width, height: size.height)
-                let travel = distance(candidate.origin, preferredOrigin)
+                let travel = distance(candidate.origin, searchOrigin)
                 if let maximumScreenOriginTravel,
                    travel * scale * scale > maximumScreenOriginTravel * maximumScreenOriginTravel { continue }
+                if let attachmentPoint, let maximumScreenOriginTravel {
+                    let nearestPoint = CGPoint(x: min(max(attachmentPoint.x, candidate.minX), candidate.maxX),
+                        y: min(max(attachmentPoint.y, candidate.minY), candidate.maxY))
+                    if distance(nearestPoint, attachmentPoint) * scale * scale
+                        > maximumScreenOriginTravel * maximumScreenOriginTravel { continue }
+                }
                 guard !hard.contains(where: { candidate.intersects($0) }) else { continue }
                 var overlap: CGFloat = 0
                 for obstacle in blocked {

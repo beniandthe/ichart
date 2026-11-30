@@ -139,7 +139,7 @@ final class EndingOverlayLocalityCanvasTests: XCTestCase {
         let handle = try verticalHandle(in: canvas)
         XCTAssertFalse(handle.isHidden, file: file, line: line)
         XCTAssertEqual(handle.accessibilityIdentifier, "annotation.move-up-or-down", file: file, line: line)
-        XCTAssertLessThanOrEqual(edgeDistance(handle.frame, ending.occupiedFrame) * scale, 180,
+        XCTAssertLessThanOrEqual(edgeDistance(handle.frame, ending.occupiedFrame) * scale, 80.001,
             "The selected ending's adjustment label must stay nearby, even when notation overlaps its preferred slot",
             file: file, line: line)
         var selection = RenderedEditSelectionState()
@@ -158,7 +158,7 @@ final class EndingOverlayLocalityCanvasTests: XCTestCase {
         let router = RenderedEditRouter()
         let raster = backingImage(canvas)
         for (frame, action) in [(controls.moveHandle, RenderedEditAction.move), (length, .resizeTrailing)] {
-            XCTAssertLessThanOrEqual(edgeDistance(frame, ending.occupiedFrame) * scale, 180,
+            XCTAssertLessThanOrEqual(edgeDistance(frame, ending.occupiedFrame) * scale, 80.001,
                 "Essential move and length grips must remain near the selected bracket", file: file, line: line)
             XCTAssertFalse(frame.intersects(handle.frame), file: file, line: line)
             XCTAssertGreaterThanOrEqual(frame.height * scale, 44 - 0.001, file: file, line: line)

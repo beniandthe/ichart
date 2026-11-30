@@ -125,7 +125,7 @@ final class EndingOverlayLocalPlacementTests: XCTestCase {
         let nearest = CGPoint(x: min(max(attachment.x, frame.minX), frame.maxX),
             y: min(max(attachment.y, frame.minY), frame.maxY))
         let leader = hypot(nearest.x - attachment.x, nearest.y - attachment.y) * scale
-        XCTAssertLessThanOrEqual(leader, 180,
+        XCTAssertLessThanOrEqual(leader, 80.001,
             "An ending control must stay with its annotation, not jump to distant blank paper", file: file, line: line)
     }
 
