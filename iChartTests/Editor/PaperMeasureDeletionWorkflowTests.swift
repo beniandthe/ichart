@@ -25,7 +25,10 @@ final class PaperMeasureDeletionWorkflowTests: XCTestCase {
         defer { host.close() }
         let beforePage = page(host.canvas)
         let originalMiddle = try XCTUnwrap(beforePage.systems.first?.measures.first { $0.sourceMeasureID == ids[1] })
-        let oldMiddlePoint = CGPoint(x: originalMiddle.staffFrame.midX, y: originalMiddle.frame.maxY - 12)
+        // The old midpoint becomes the new shared boundary after deletion.
+        // Probe inside the deleted interval, clear of both survivors' tap halos.
+        let oldMiddlePoint = CGPoint(x: originalMiddle.staffFrame.minX + originalMiddle.staffFrame.width * 0.25,
+            y: originalMiddle.frame.maxY - 12)
         var deleted = original
         let removedIDs: Set<UUID>
         if deletesRange {
@@ -54,6 +57,11 @@ final class PaperMeasureDeletionWorkflowTests: XCTestCase {
         let axis = try XCTUnwrap(row.paperWritingFrame)
         let oldFraction = Double((oldMiddlePoint.x - axis.minX) / axis.width)
         if let expectedTarget = deleted.paperMeasureTarget(inRow: 0, at: oldFraction) {
+            let expectedMeasure = try XCTUnwrap(row.measures.first { $0.sourceMeasureID == expectedTarget.measureID })
+            XCTAssertGreaterThan(oldMiddlePoint.x - expectedMeasure.staffFrame.minX, 12)
+            XCTAssertGreaterThan(expectedMeasure.staffFrame.maxX - oldMiddlePoint.x, 12)
+            XCTAssertTrue(expectedMeasure.frame.contains(oldMiddlePoint),
+                "The cached tap target must be checked inside the surviving measure, away from shared-edge ambiguity")
             var tappedID: UUID?
             host.canvas.onMeasureSelectedFromCanvas = { tappedID = $0 }
             host.canvas.handleRenderedEditTapGesture(DeletionMeasureTap(point: oldMiddlePoint, view: host.canvas))
