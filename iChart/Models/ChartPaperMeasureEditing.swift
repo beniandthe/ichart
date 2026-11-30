@@ -96,6 +96,84 @@ enum PaperMeasureMoveProposal {
     }
 }
 
+/// A resize changes existing shared edges; it does not author another measure.
+/// The canvas uses this same frozen-row proposal for its live grip preview.
+enum PaperMeasureResizeProposal {
+    static func positions(
+        resizing measureID: UUID, startFraction start: Double, endFraction end: Double,
+        among positions: [UUID: PaperMeasureLayout]
+    ) -> [UUID: PaperMeasureLayout]? {
+        let minimumWidth = 0.0001
+        let tolerance = 0.0001
+        guard start.isFinite, end.isFinite, start >= 0, end <= 1,
+              end - start >= minimumWidth, let source = positions[measureID], source.isValid,
+              positions.values.allSatisfy({ $0.isValid && $0.rowIndex == source.rowIndex }) else { return nil }
+        let ordered = positions.sorted {
+            if $0.value.startFraction != $1.value.startFraction {
+                return $0.value.startFraction < $1.value.startFraction
+            }
+            return $0.key.uuidString < $1.key.uuidString
+        }
+        guard let selectedIndex = ordered.firstIndex(where: { $0.key == measureID }) else { return nil }
+        var result = positions
+        var resized = source
+        resized.startFraction = start
+        resized.endFraction = end
+        resized.needsSystemFit = false
+        result[measureID] = resized
+        var requiresPacking = false
+        if selectedIndex > 0 {
+            let previous = ordered[selectedIndex - 1]
+            if abs(previous.value.endFraction - source.startFraction) <= tolerance {
+                var placement = previous.value
+                placement.endFraction = start
+                placement.needsSystemFit = false
+                if placement.widthFraction < minimumWidth { requiresPacking = true }
+                else { result[previous.key] = placement }
+            }
+        }
+        if selectedIndex + 1 < ordered.count {
+            let next = ordered[selectedIndex + 1]
+            if abs(source.endFraction - next.value.startFraction) <= tolerance {
+                var placement = next.value
+                placement.startFraction = end
+                placement.needsSystemFit = false
+                if placement.widthFraction < minimumWidth { requiresPacking = true }
+                else { result[next.key] = placement }
+            }
+        }
+        let overlaps = result.contains { id, placement in
+            id != measureID && start < placement.endFraction - tolerance
+                && end > placement.startFraction + tolerance
+        }
+        guard requiresPacking || overlaps else { return result }
+
+        // Keep the original order when a grip reaches through a peer. Moving
+        // a measure is the separate gesture which can intentionally reorder it.
+        let peerCount = ordered.count - 1
+        let maximumSelectedWidth = 1 - Double(peerCount) * minimumWidth
+        guard maximumSelectedWidth >= minimumWidth else { return nil }
+        let selectedWidth = min(end - start, maximumSelectedWidth)
+        let extraPeerSpace = max(0, 1 - selectedWidth - Double(peerCount) * minimumWidth)
+        let peerTotal = max(minimumWidth, ordered.reduce(0) {
+            $0 + ($1.key == measureID ? 0 : $1.value.widthFraction)
+        })
+        var cursor = 0.0
+        for (index, item) in ordered.enumerated() {
+            let width = item.key == measureID ? selectedWidth
+                : minimumWidth + item.value.widthFraction * extraPeerSpace / peerTotal
+            var placement = item.value
+            placement.startFraction = cursor
+            placement.endFraction = index == ordered.count - 1 ? 1 : min(1, cursor + width)
+            placement.needsSystemFit = false
+            guard placement.isValid else { return nil }
+            result[item.key] = placement
+            cursor = placement.endFraction
+        }
+        return result
+    }
+}
+
 extension Chart {
     /// New paper charts retain real row targets so writing in a lower row
     /// never redirects the mark to an earlier row's open measure.
@@ -242,6 +320,9 @@ extension Chart {
                     systems[rowIndex].measures[index].paperLayout?.needsSystemFit = true
                 }
                 systems[rowIndex].measures[index].authoringState = .committed
+                if placement.leadingBarline == nil {
+                    systems[rowIndex].measures[index].paperLayout?.leadingBarline = .single
+                }
                 if wasOpen && normalizeSingleChords {
                     anchorLoneChordsToMeasureStart(in: [systems[rowIndex].measures[index].id])
                 }
@@ -368,39 +449,111 @@ extension Chart {
     mutating func resizePaperMeasure(_ id: UUID, startFraction start: Double, endFraction end: Double) -> Bool {
         guard usesPaperMeasureLayout, start.isFinite, end.isFinite,
               let location = measureLocation(id: id),
-              start >= 0, end <= 1, end - start >= 0.0001 else { return false }
+              let positions = paperMeasureMovePositions(for: id),
+              let proposed = PaperMeasureResizeProposal.positions(resizing: id,
+                  startFraction: start, endFraction: end, among: positions) else { return false }
         let row = location.systemIndex
-        var measure = systems[row].measures[location.measureIndex]
-        guard measure.paperLayout != nil else { return false }
-        measure.paperLayout?.startFraction = start
-        measure.paperLayout?.endFraction = end
-        measure.paperLayout?.needsSystemFit = false
-        let peers = systems[row].measures.filter {
-            $0.id != id && ($0.authoringState == .committed || paperMeasureHasContent($0))
+        systems[row].measures = systems[row].measures.compactMap { source in
+            guard let placement = proposed[source.id] else { return nil }
+            var measure = source
+            measure.paperLayout = placement
+            return measure
         }
-        let overlaps = peers.contains {
-            guard let placement = $0.paperLayout else { return false }
-            return start < placement.endFraction - 0.0001 && end > placement.startFraction + 0.0001
-        }
-        if overlaps {
-            var ordered = peers + [measure]
-            ordered.sort { ($0.paperLayout?.startFraction ?? 0) < ($1.paperLayout?.startFraction ?? 0) }
-            let minimumPeerWidth = 0.0001
-            let selectedWidth = min(end - start, 1 - Double(peers.count) * minimumPeerWidth)
-            let remaining = max(Double(peers.count) * minimumPeerWidth, 1 - selectedWidth)
-            let peerTotal = max(0.0001, peers.compactMap(\.paperLayout).map(\.widthFraction).reduce(0, +))
-            let extraPeerSpace = max(0, remaining - Double(peers.count) * minimumPeerWidth)
-            let widths = ordered.map { $0.id == id ? selectedWidth
-                : minimumPeerWidth + ($0.paperLayout?.widthFraction ?? 0) * extraPeerSpace / peerTotal }
-            systems[row].measures = packedPaperMeasures(ordered, row: row, widths: widths)
-        } else {
-            systems[row].measures = peers + [measure]
-            sortPaperRow(row)
-        }
-        renumberPaperMeasures()
+        sortPaperRow(row)
         _ = repairEnclosedPaperMeasures()
         updatedAt = .now
         return true
+    }
+
+    /// Paper deletion needs authored content or an explicit boundary. The last
+    /// real measure can be removed, while blank writing targets stay unavailable.
+    func canDeleteFinalPaperMeasures(in measureIDs: Set<UUID>) -> Bool {
+        usesPaperMeasureLayout && measures.contains {
+            measureIDs.contains($0.id) && ($0.authoringState == .committed
+                || $0.paperLayout?.leadingBarline != nil || paperMeasureHasContent($0))
+        }
+    }
+
+    /// Close a deleted interval inside its original connected group. Fitting
+    /// keeps outer margins and unrelated rows/groups fixed, while all surviving
+    /// IDs, music and source coordinates remain available to ink projection.
+    func paperMeasuresClosingDeletedIntervals(
+        _ remainingMeasures: [Measure], removing removedIDs: Set<UUID>
+    ) -> [Measure] {
+        guard usesPaperMeasureLayout, !removedIDs.isEmpty else { return remainingMeasures }
+        var result = remainingMeasures
+        let resultIndex = Dictionary(uniqueKeysWithValues: result.enumerated().map { ($0.element.id, $0.offset) })
+        let tolerance = 0.0001
+        for system in systems {
+            let ordered = system.measures.sorted {
+                ($0.paperLayout?.startFraction ?? 0) < ($1.paperLayout?.startFraction ?? 0)
+            }
+            let surviving = ordered.enumerated().filter { resultIndex[$0.element.id] != nil }
+            if surviving.count == 1, let tail = surviving.first, tail.offset > 0,
+               let index = resultIndex[tail.element.id],
+               let placement = tail.element.paperLayout,
+               let previous = ordered[tail.offset - 1].paperLayout,
+               removedIDs.contains(ordered[tail.offset - 1].id),
+               abs(previous.endFraction - placement.startFraction) <= tolerance,
+               placement.leadingBarline == ordered[tail.offset - 1].barlineAfter,
+               result[index].authoringState == .open, !paperMeasureHasContent(result[index]),
+               !keyChanges.contains(where: { $0.measureID == tail.element.id }),
+               !timeSignatureChanges.contains(where: { $0.afterMeasureID == tail.element.id }) {
+                // An empty split tail inherits the removed bar's closing line.
+                // Reuse its ID for pending draft anchors, but leave a blank row.
+                result[index].paperLayout = PaperMeasureLayout(rowIndex: placement.rowIndex,
+                    startFraction: 0, endFraction: 1, leadingBarline: nil, needsSystemFit: false)
+                result[index].barlineAfter = .single
+                continue
+            }
+            var groups: [[Measure]] = []
+            var group: [Measure] = []
+            for measure in ordered {
+                guard let placement = measure.paperLayout, placement.isValid,
+                      measure.authoringState == .committed || removedIDs.contains(measure.id)
+                        || paperMeasureHasContent(measure) else {
+                    if !group.isEmpty { groups.append(group); group = [] }
+                    continue
+                }
+                if let previous = group.last?.paperLayout,
+                   abs(previous.endFraction - placement.startFraction) > tolerance {
+                    groups.append(group)
+                    group = []
+                }
+                group.append(measure)
+            }
+            if !group.isEmpty { groups.append(group) }
+            for members in groups where members.contains(where: { removedIDs.contains($0.id) }) {
+                let survivors = members.enumerated().filter { resultIndex[$0.element.id] != nil }
+                guard !survivors.isEmpty, let lower = members.first?.paperLayout?.startFraction,
+                      let upper = members.last?.paperLayout?.endFraction else { continue }
+                let width = upper - lower
+                let total = survivors.reduce(0) { $0 + ($1.element.paperLayout?.widthFraction ?? 0) }
+                guard width > 0, total > 0 else { continue }
+                var cursor = lower
+                for (offset, survivor) in survivors.enumerated() {
+                    guard let index = resultIndex[survivor.element.id],
+                          var placement = survivor.element.paperLayout else { continue }
+                    let originalWidth = placement.widthFraction
+                    placement.startFraction = cursor
+                    placement.endFraction = offset == survivors.count - 1 ? upper
+                        : min(upper, cursor + width * originalWidth / total)
+                    placement.needsSystemFit = false
+                    result[index].paperLayout = placement
+                    cursor = placement.endFraction
+                    if offset > 0 {
+                        let previous = survivors[offset - 1]
+                        guard survivor.offset - previous.offset > 1,
+                              let previousIndex = resultIndex[previous.element.id] else { continue }
+                        let kind = paperBoundaryKind(result[index].paperLayout?.leadingBarline ?? .single,
+                            preserving: result[previousIndex].barlineAfter)
+                        result[previousIndex].barlineAfter = kind
+                        result[index].paperLayout?.leadingBarline = kind
+                    }
+                }
+            }
+        }
+        return result
     }
 
     /// Build 201 could leave an interval between two authored boundaries
@@ -409,7 +562,7 @@ extension Chart {
     @discardableResult
     mutating func repairEnclosedPaperMeasures() -> Bool {
         guard usesPaperMeasureLayout else { return false }
-        var changed = false
+        var changed = repairPaperMeasureLeadingBoundaries()
         let tolerance = 0.0001
         for row in systems.indices {
             let ordered = systems[row].measures.sorted {
@@ -438,6 +591,25 @@ extension Chart {
             if repaired.count != systems[row].measures.count { systems[row].measures = repaired }
         }
         if changed { renumberPaperMeasures() }
+        return changed
+    }
+
+    /// A committed paper measure has a real right boundary. Supply its
+    /// missing left edge at the existing start, without moving content or
+    /// turning an unused open writing lane into an authored measure.
+    @discardableResult
+    mutating func repairPaperMeasureLeadingBoundaries() -> Bool {
+        guard usesPaperMeasureLayout else { return false }
+        var changed = false
+        for row in systems.indices {
+            for index in systems[row].measures.indices {
+                guard systems[row].measures[index].authoringState == .committed,
+                      let placement = systems[row].measures[index].paperLayout,
+                      placement.isValid, placement.leadingBarline == nil else { continue }
+                systems[row].measures[index].paperLayout?.leadingBarline = .single
+                changed = true
+            }
+        }
         return changed
     }
 
@@ -490,7 +662,7 @@ extension Chart {
         let boundary = original.startFraction + original.widthFraction * fraction
         left.paperLayout = PaperMeasureLayout(rowIndex: original.rowIndex,
             startFraction: original.startFraction, endFraction: boundary,
-            leadingBarline: original.leadingBarline, needsSystemFit: true)
+            leadingBarline: original.leadingBarline ?? .single, needsSystemFit: true)
         right.paperLayout = PaperMeasureLayout(rowIndex: original.rowIndex,
             startFraction: boundary, endFraction: original.endFraction,
             leadingBarline: barlineAfter, needsSystemFit: true)

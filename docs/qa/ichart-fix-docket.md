@@ -6,7 +6,7 @@ Active app work uses `codex/app-readiness-offline-20261130` in `.build/offline-r
 
 The full temporary216–218app-source checkout is unavailable; surviving deltas and evidence are preserved, so do not call that source fully recovered. This does not block native app fixes on the recovered complete checkpoint. No app-store/release readiness claim is made from the source change alone.
 
-Next active docket item: await the user's app-fix priority. Existing parked items and the separate paid-plan release work keep their prior scope. The carried-forward dated docket below is historical where this current focus overrides it.
+Next active docket item: **FIX-048 · P1 · Keep written measure boundaries, deletion and resizing consistent.** The user reported a missing opening boundary after chord-first writing and mechanically deleted measures that remain visible or return on later resize. Audit and repair both chart styles in Automatic and Manual, including first/last/range deletion, connected resize edges, stale gestures, repeat/ending/ink ownership and save/reopen. No new Write & Render stops; API work stays parked. Existing parked items and the separate paid-plan release work keep their prior scope. The carried-forward dated docket below is historical where this current focus overrides it.
 
 ---
 

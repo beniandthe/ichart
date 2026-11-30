@@ -953,8 +953,11 @@ extension Chart {
             return false
         }
 
+        let hasDeletableMeasure = usesPaperMeasureLayout
+            ? canDeleteFinalPaperMeasures(in: [measureID]) : measures.count > 1
         return canClearFirstMeasureTrailingBarline(at: location)
-            || (measures.count > 1 && (layoutStyle == .simpleChordSheet || !hasFreeInkArticulations(in: [measureID])))
+            || (hasDeletableMeasure
+                && (layoutStyle == .simpleChordSheet || !hasFreeInkArticulations(in: [measureID])))
     }
 
     func canDeleteMeasures(from startMeasureID: UUID, through endMeasureID: UUID) -> Bool {
@@ -964,7 +967,9 @@ extension Chart {
 
         let flattenedMeasures = measures
         let removedMeasureIDs = Set(flattenedMeasures[deletionRange].map(\.id))
-        return deletionRange.count < flattenedMeasures.count
+        let hasDeletableRange = usesPaperMeasureLayout
+            ? canDeleteFinalPaperMeasures(in: removedMeasureIDs) : deletionRange.count < flattenedMeasures.count
+        return hasDeletableRange
             && (layoutStyle == .simpleChordSheet || !hasFreeInkArticulations(in: removedMeasureIDs))
     }
 
@@ -3990,7 +3995,7 @@ extension Chart {
     private func canClearFirstMeasureTrailingBarline(
         at location: (systemIndex: Int, measureIndex: Int)
     ) -> Bool {
-        flattenedMeasureIndex(for: location) == 0
+        !usesPaperMeasureLayout && flattenedMeasureIndex(for: location) == 0
             && systems[location.systemIndex].measures[location.measureIndex].barlineAfter != .single
     }
 
@@ -4011,6 +4016,7 @@ extension Chart {
         for removedMeasure in removedMeasures {
             removeAnnotations(attachedTo: removedMeasure, fromRemainingMeasures: &flattenedMeasures)
         }
+        flattenedMeasures = paperMeasuresClosingDeletedIntervals(flattenedMeasures, removing: removedIDs)
         rebuildSystems(using: flattenedMeasures)
         reanchorSimpleArticulationsToExistingChords()
     }

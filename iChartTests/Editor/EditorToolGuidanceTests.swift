@@ -38,6 +38,15 @@ final class EditorToolGuidanceTests: XCTestCase {
                 let guidance = EditorCanvasMode.chordEntry.toolGuidance(
                     layoutStyle: style, manualRenderWithPreview: manual,
                     usesPaperMeasureLayout: true)
+                XCTAssertTrue(guidance.steps[0].contains("missing left edge"))
+                XCTAssertTrue(guidance.referenceText.contains("write a chord first"))
+                XCTAssertTrue(guidance.referenceText.contains("Touching measures share that edge"))
+                let measures = EditorCanvasMode.measureEdit.toolGuidance(
+                    layoutStyle: style, manualRenderWithPreview: manual,
+                    usesPaperMeasureLayout: true)
+                XCTAssertTrue(measures.referenceText.contains("remaining measures close its space"))
+                XCTAssertTrue(measures.referenceText.contains("last written measure leaves a blank writing row"))
+                XCTAssertFalse(measures.referenceText.contains("Reset Barline"))
                 XCTAssertTrue(guidance.referenceText.contains("shorter than the lane"))
                 XCTAssertTrue(guidance.referenceText.contains("upward or downward"))
                 XCTAssertTrue(guidance.referenceText.contains(

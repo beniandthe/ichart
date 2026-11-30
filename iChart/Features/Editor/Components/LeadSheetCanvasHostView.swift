@@ -1600,6 +1600,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             guard oldValue != chart else {
                 return
             }
+            let layoutChanged = LeadSheetCanvasChartUpdatePolicy.requiresLayoutRefresh(
+                previousChart: oldValue, nextChart: chart)
             if activePaperMeasureMove != nil {
                 cancelPaperMeasureMove()
             }
@@ -1613,10 +1615,15 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             let resizedMeasureWasRemoved = activeMeasureResizeDrag.map {
                 chart.id != oldValue.id || chart.measure(id: $0.measureID) == nil
             } ?? false
+            // A surviving owner can still have stale captured row geometry
+            // after a neighbor, meter or layout edit. Ink/timestamp echoes do
+            // not change that geometry and must leave the active resize alone.
+            let resizedMeasureGeometryChanged = activeMeasureResizeDrag != nil && layoutChanged
             let movedMarkerWasRemoved = activeRoadmapMarkerEditDrag.map {
                 chart.id != oldValue.id || chart.roadmapObject(id: $0.markerID) == nil
             } ?? false
-            if chart.id != oldValue.id || resizedMeasureWasRemoved || movedMarkerWasRemoved {
+            if chart.id != oldValue.id || resizedMeasureWasRemoved
+                || resizedMeasureGeometryChanged || movedMarkerWasRemoved {
                 cancelRenderedObjectGesture()
             }
             if !endingEditInteraction.isCompatible(chart: chart, pageLayout: pageLayout,
@@ -1683,10 +1690,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                chart.cueText(id: activeCueTextMoveDrag.cueTextID) == nil {
                 self.activeCueTextMoveDrag = nil
             }
-            if LeadSheetCanvasChartUpdatePolicy.requiresLayoutRefresh(
-                previousChart: oldValue,
-                nextChart: chart
-            ) {
+            if layoutChanged {
                 // An engraving edit can invalidate the deleted mark's anchor.
                 if activeChartUpdateReason != .deleteFreeInkArticulation,
                    lastDeletedFreeInkArticulation != nil {
@@ -2354,9 +2358,13 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     private var chordInkRecognitionRequestState = LeadSheetChordInkRecognitionRequestState()
     private var activeMeasureResizeDrag: ActiveMeasureResizeDrag? {
         didSet {
-            if activeMeasureResizeDrag == nil { measureResizePreviewLayer.removeFromSuperlayer() }
+            if activeMeasureResizeDrag == nil {
+                paperMeasureResizeSourcePositions.removeAll(keepingCapacity: true)
+                measureResizePreviewLayer.removeFromSuperlayer()
+            }
         }
     }
+    private var paperMeasureResizeSourcePositions: [UUID: PaperMeasureLayout] = [:]
     private let measureResizePreviewLayer = CALayer()
     private let measureResizePreviewSelection = CAShapeLayer()
     private let measureResizePreviewGuides = CAShapeLayer()
@@ -6167,7 +6175,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         setNeedsDisplay()
     }
 
-    private func paperMeasureResizeFrame(
+    private func paperMeasureRequestedResizeFrame(
         _ drag: ActiveMeasureResizeDrag, translationX: CGFloat, rowFrame: CGRect
     ) -> CGRect {
         let minimumWidth = min(drag.initialFrame.width, max(12, rowFrame.width * 0.015))
@@ -6179,6 +6187,23 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         } else {
             frame.size.width = max(minimumWidth, min(rowFrame.maxX, frame.maxX + translationX) - frame.minX)
         }
+        return frame
+    }
+
+    private func paperMeasureResizeFrame(
+        _ drag: ActiveMeasureResizeDrag, translationX: CGFloat, rowFrame: CGRect
+    ) -> CGRect {
+        var frame = paperMeasureRequestedResizeFrame(drag, translationX: translationX, rowFrame: rowFrame)
+        guard let positions = PaperMeasureResizeProposal.positions(
+            resizing: drag.measureID,
+            startFraction: Double((frame.minX - rowFrame.minX) / rowFrame.width),
+            endFraction: Double((frame.maxX - rowFrame.minX) / rowFrame.width),
+            among: paperMeasureResizeSourcePositions),
+              let selected = positions[drag.measureID] else { return drag.initialFrame }
+        // Preview the exact selected bounds that the model will commit. The
+        // lightweight proposal shares edge/overlap policy with resizePaperMeasure.
+        frame.origin.x = rowFrame.minX + CGFloat(selected.startFraction) * rowFrame.width
+        frame.size.width = CGFloat(selected.widthFraction) * rowFrame.width
         return frame
     }
 
@@ -6424,6 +6449,15 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         case .began:
             let location = recognizer.location(in: self)
             activeMeasureResizeDrag = measureResizeHandleHitTarget(at: location)
+            if let drag = activeMeasureResizeDrag, drag.paperRowFrame != nil {
+                // Capture once: Pencil samples must not scan/decode saved ink
+                // or build a modified Chart to preview a shared boundary.
+                paperMeasureResizeSourcePositions = chart.paperMeasureMovePositions(for: drag.measureID) ?? [:]
+                guard !paperMeasureResizeSourcePositions.isEmpty else {
+                    activeMeasureResizeDrag = nil
+                    return
+                }
+            }
             if activeMeasureResizeDrag != nil {
                 editorPerformanceMetrics.recordDragState(kind: .measureResize, state: recognizer.state)
                 beginMeasureResizePreview()
@@ -6473,7 +6507,9 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 return
             }
             if let rowFrame = activeMeasureResizeDrag.paperRowFrame {
-                let frame = paperMeasureResizeFrame(activeMeasureResizeDrag,
+                // Submit the original request: preview and model each apply
+                // the shared proposal once to the same captured row geometry.
+                let frame = paperMeasureRequestedResizeFrame(activeMeasureResizeDrag,
                     translationX: translationX, rowFrame: rowFrame)
                 let changed = updatedChart.resizePaperMeasure(activeMeasureResizeDrag.measureID,
                     startFraction: Double((frame.minX - rowFrame.minX) / rowFrame.width),

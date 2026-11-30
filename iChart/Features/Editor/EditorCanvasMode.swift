@@ -272,7 +272,9 @@ enum EditorCanvasMode: Hashable {
             var details: [EditorToolGuidanceSection] = [
                 .init(title: "Add measures", text: "Select a measure and tap Add One After to insert one measure or Add Multiple After… to choose how many. Add at Beginning inserts before the first measure. Add Double Barline adds a double boundary."),
                 Self.layoutPlacementGuide,
-                .init(title: "Delete one measure", text: "Select the measure, tap Delete Measure…, and confirm the measure shown. When the first measure shows Reset Barline…, you can restore its right barline to a single line."),
+                .init(title: "Delete one measure", text: usesPaperMeasureLayout
+                    ? "Select the measure, tap Delete Measure…, and confirm the measure shown. The measure and its contents are removed, and the remaining measures close its space. Deleting the last written measure leaves a blank writing row."
+                    : "Select the measure, tap Delete Measure…, and confirm the measure shown. When the first measure shows Reset Barline…, you can restore its right barline to a single line."),
                 .init(title: "Delete a range", text: "Select the first measure and tap Delete Range… to start. Tap the last measure and check the highlighted range, then tap Delete To or Cancel.")
             ]
             if layoutStyle == .simpleChordSheet || layoutStyle == .rhythmSectionSheet {
@@ -501,7 +503,7 @@ enum EditorCanvasMode: Hashable {
         .init(
             title: "Write your chart",
             steps: [
-                "Write chords and single or double barlines in a blue lane.",
+                "Write chords and barlines in a blue lane. Closing a measure adds its missing left edge.",
                 manualRenderWithPreview
                     ? "Check the previews, then tap Render Chords or Review & Render. Tap Done to finish the row."
                     : "Complete chords render as you continue writing. Pause to finish the last mark, then tap Done to finish the row."
@@ -511,9 +513,9 @@ enum EditorCanvasMode: Hashable {
             details: [
                 Self.onDeviceChordRecognitionGuide,
                 .init(title: "Start anywhere",
-                    text: "New charts have empty writing rows. A starting barline sets the left edge. Draw the next barline to close that measure. Two double barlines enclose one measure. Space enclosed between drawn boundaries is a measure you can select. Barlines can be shorter than the lane. Draw nearly vertical strokes upward or downward; they need not touch the lane edges. Leave a gap between chords and barlines."),
+                    text: "New charts have empty writing rows. A starting barline sets the left edge. You can also write a chord first and draw its closing barline; iChart adds a missing single left edge at the start of that measure. Two double barlines enclose one measure. Space enclosed between drawn boundaries is a measure you can select. Barlines can be shorter than the lane. Draw nearly vertical strokes upward or downward; they need not touch the lane edges. Leave a gap between chords and barlines."),
                 .init(title: "Finish the row",
-                    text: "Tap Done to size the measures across the system. A single measure written away from the left edge keeps its position. In Select, tap a measure and drag its grab handle to move it, or drag an edge handle to resize."),
+                    text: "Tap Done to size the measures across the system. A single measure written away from the left edge keeps its position. In Select, tap a measure and drag its grab handle to move it, or drag an edge handle to resize. Touching measures share that edge, so resizing adjusts their neighboring widths."),
                 .init(title: "Keep writing",
                     text: manualRenderWithPreview
                         ? "Write in any empty row, including its right end. Keep chord suffixes close to their roots. Check the previews before rendering. A lone chord in a newly formed measure sits on beat 1."
