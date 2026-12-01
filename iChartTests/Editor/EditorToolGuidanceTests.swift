@@ -247,9 +247,9 @@ final class EditorToolGuidanceTests: XCTestCase {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             let guide = EditorCanvasMode.browse.toolGuidance(
                 layoutStyle: style, manualRenderWithPreview: false)
-            XCTAssertTrue(guide.referenceText.contains("nearby Move Up or Down control to adjust its height"))
+            XCTAssertTrue(guide.referenceText.contains("opposing vertical arrows to adjust its height"))
             XCTAssertTrue(guide.referenceText.contains("Reset Position restores automatic height"))
-            XCTAssertTrue(guide.referenceText.contains("Move and Lengthen adjust the measures"))
+            XCTAssertTrue(guide.referenceText.contains("separate horizontal arrows (Move) shift the range"))
             XCTAssertTrue(guide.referenceText.contains("staff systems and spacing fixed"))
             XCTAssertTrue(guide.referenceText.contains("System Spacing"))
         }

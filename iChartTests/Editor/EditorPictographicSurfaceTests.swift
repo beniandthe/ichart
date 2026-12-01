@@ -1,0 +1,574 @@
+#if canImport(UIKit) && canImport(PencilKit)
+import PencilKit
+import SwiftUI
+import UIKit
+import XCTest
+@testable import iChart
+
+/// Hosted activation verifies actual rendered controls and their ordinary
+/// actions. It does not claim physical Pencil/finger corner-tap evidence.
+@MainActor
+final class EditorPictographicSurfaceTests: XCTestCase {
+    func testCatalogPaintsAllEditorRolesAndKeepsImportantMeaningsDistinct() throws {
+        NotationFontRegistrar.registerBundledFontsIfNeeded()
+        let roles = catalogRoles
+        var masks: [EditorActionPictograph: [UInt8]] = [:]
+        for (name, role) in roles {
+            let image = role.templateImage
+            XCTAssertEqual(image.renderingMode, .alwaysTemplate, name)
+            let mask = try pixels(raster(role))
+            XCTAssertGreaterThan(darkCount(mask), 15, "Missing pictograph: \(name)")
+            masks[role] = mask
+        }
+        let pairs: [(EditorActionPictograph, EditorActionPictograph)] = [
+            (.select, .writeAndRender), (.writeAndRender, .freeInk), (.measures, .repeats),
+            (.startRepeat, .endRepeat), (.addInsideRepeat, .addAfterRepeat),
+            (.joinRowAbove, .mergeMeasures), (.startNewRow, .moveToRowBelow),
+            (.textAbove, .textBelow), (.larger, .smaller), (.editEnding, .removeEnding),
+            (.timeSignature(numerator: 4, denominator: 4), .timeSignature(numerator: 6, denominator: 8)),
+            (.formMarker(.segno), .formMarker(.codaMarker)),
+            (.manipulation(.moveHorizontal), .manipulation(.lengthen))
+        ]
+        for (first, second) in pairs {
+            XCTAssertTrue(try XCTUnwrap(masks[first]) != XCTUnwrap(masks[second]),
+                "These actions must have different artwork: \(first), \(second)")
+        }
+        let columns = 8
+        let cell = CGSize(width: 92, height: 72)
+        let size = CGSize(width: CGFloat(columns) * cell.width,
+            height: CGFloat((roles.count + columns - 1) / columns) * cell.height)
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let sheet = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill(); context.fill(CGRect(origin: .zero, size: size))
+            for (index, item) in roles.enumerated() {
+                let origin = CGPoint(x: CGFloat(index % columns) * cell.width, y: CGFloat(index / columns) * cell.height)
+                item.1.templateImage.withTintColor(.black, renderingMode: .alwaysOriginal)
+                    .draw(in: CGRect(x: origin.x + 14, y: origin.y + 3, width: 64, height: 40))
+                (item.0 as NSString).draw(in: CGRect(x: origin.x + 3, y: origin.y + 46, width: 86, height: 24),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 8), .foregroundColor: UIColor.black])
+            }
+        }
+        attach(sheet, name: "Editor pictograph contact sheet")
+    }
+
+    func testValueLabelsPaintReadableDataRatherThanAnActionIcon() async throws {
+        let values = [DocumentKey.dFlatMajor.titleDisplayText,
+            TranspositionView.bb.displayText, ChartFontFamilyPreset.leland.displayText, "Key (D♭)", "6/8"]
+        let mounted = try await mount(ValueReferenceSurface(values: values), width: 420)
+        let image = screenshot(mounted.window)
+        for index in values.indices {
+            let actual = try await node(identifier: "pictograph-data-\(index)", in: mounted)
+            let reference = try await node(identifier: "pictograph-reference-\(index)", in: mounted)
+            XCTAssertEqual(actual.element.accessibilityLabel, values[index])
+            let actualPixels = try pixels(crop(image, to: actual.frame(in: mounted.window)))
+            let referencePixels = try pixels(crop(image, to: reference.frame(in: mounted.window)))
+            XCTAssertGreaterThan(darkCount(actualPixels), 20)
+            XCTAssertLessThanOrEqual(abs(darkCount(actualPixels) - darkCount(referencePixels)), 12,
+                "The preserved value must visibly paint the same text as Text(value), not only announce it")
+        }
+        attach(image, name: "Key instrument font and meter data remain text")
+        await mounted.close()
+    }
+
+    func testPrimaryAndSidebarActionsKeepReachableBoxesAcrossBothStylesAndWidths() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for width: CGFloat in [900, 420, 320] {
+                let mounted = try await mountEditor(style: style, width: width)
+                let original = mounted.binding.wrappedValue
+                var frames: [CGRect] = []
+                for label in ["Select", "Write & Render", "Free Ink", "Measures", "Repeats"] {
+                    let action = try await button(label: label, in: mounted)
+                    assertBox(action, in: mounted)
+                    let frame = action.frame(in: mounted.window)
+                    XCTAssertTrue(frames.allSatisfy { !frame.insetBy(dx: 1, dy: 1).intersects($0.insetBy(dx: 1, dy: 1)) })
+                    frames.append(frame)
+                }
+                for id in ["editor-sidebar-repeat", "editor-sidebar-text", "editor-sidebar-form-markers",
+                           "editor-sidebar-time-signature"] {
+                    assertBox(try await node(identifier: id, in: mounted), in: mounted)
+                }
+                let freeInk = try await button(label: "Free Ink", in: mounted)
+                let before = try pixels(crop(screenshot(mounted.window), to: freeInk.frame(in: mounted.window)))
+                try activate(freeInk)
+                try await wait(mounted) { mounted.canvas?.interactionMode == .freeHand }
+                let selected = try await button(label: "Free Ink", in: mounted)
+                XCTAssertTrue(selected.element.accessibilityTraits.contains(.selected))
+                try await Task.sleep(nanoseconds: 180_000_000)
+                let after = try pixels(crop(screenshot(mounted.window), to: selected.frame(in: mounted.window)))
+                XCTAssertTrue(before != after, "Selected mode must have visible state as well as a semantic name")
+                try activate(try await button(label: "Select", in: mounted))
+                try await wait(mounted) { mounted.canvas?.interactionMode == .browse }
+                XCTAssertEqual(mounted.binding.wrappedValue.measures.flatMap(\.chordEvents), original.measures.flatMap(\.chordEvents))
+                XCTAssertEqual(mounted.binding.wrappedValue.roadmapObjects, original.roadmapObjects)
+                if width != 420 { attach(screenshot(mounted.window), name: "\(style.rawValue) editor tools width \(Int(width))") }
+                await mounted.close()
+            }
+        }
+    }
+
+    func testRepeatStartEndCancelAndMeasureInsertionChoicesKeepTheirMeaning() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for width: CGFloat in [900, 320] {
+                let mounted = try await mountEditor(style: style, width: width)
+                let ids = mounted.binding.wrappedValue.measures.map(\.id)
+                try activate(try await button(label: "Repeats", in: mounted))
+                try await selectMeasure(ids[0], in: mounted)
+                let start = try await node(identifier: "editor-repeat-top-boundary", in: mounted)
+                assertBox(start, in: mounted)
+                XCTAssertEqual(start.element.accessibilityLabel, "Start Repeat")
+                try activate(start)
+                let end = try await node(identifier: "editor-repeat-top-boundary", in: mounted)
+                XCTAssertEqual(end.element.accessibilityLabel, "End Repeat")
+                assertBox(end, in: mounted)
+                assertBox(try await button(label: "Cancel", in: mounted), in: mounted)
+                try await selectMeasure(ids[1], in: mounted)
+                try activate(try await node(identifier: "editor-repeat-top-boundary", in: mounted))
+                try await wait(mounted) { mounted.binding.wrappedValue.roadmapObjects.contains { $0.type == .repeatSpan } }
+                let repeatSpan = try XCTUnwrap(mounted.binding.wrappedValue.roadmapObjects.first { $0.type == .repeatSpan })
+                XCTAssertEqual(repeatSpan.startMeasureID, ids[0]); XCTAssertEqual(repeatSpan.endMeasureID, ids[1])
+                let saved = mounted.binding.wrappedValue
+                try await selectMeasure(ids[2], in: mounted)
+                try activate(try await node(identifier: "editor-repeat-top-boundary", in: mounted))
+                try activate(try await button(label: "Cancel", in: mounted))
+                XCTAssertEqual(mounted.binding.wrappedValue, saved, "Cancel cannot commit the pending repeat")
+                try activate(try await button(label: "Measures", in: mounted))
+                try await selectMeasure(ids[1], in: mounted)
+                let insertionLabels = ["Add Inside Repeat", "Add After Repeat", "Add Multiple…",
+                    "Add at Beginning", "Add Double Barline"]
+                for label in insertionLabels { _ = try await button(label: label, in: mounted) }
+                // Inspect one settled layout, so revealing an offscreen item
+                // cannot masquerade as all five fitting simultaneously.
+                let snapshot = try NativeAccessibilityLookup.nodes(in: mounted.window)
+                var insertionFrames: [CGRect] = []
+                for label in insertionLabels {
+                    let action = try XCTUnwrap(snapshot.first { $0.isButton && $0.element.accessibilityLabel == label })
+                    XCTAssertTrue(action.isEnabled); assertBox(action, in: mounted)
+                    let frame = action.frame(in: mounted.window)
+                    XCTAssertTrue(insertionFrames.allSatisfy { !frame.insetBy(dx: 1, dy: 1).intersects($0.insetBy(dx: 1, dy: 1)) },
+                        "Insertion pictographs must have independent boxes in the same layout")
+                    insertionFrames.append(frame)
+                }
+                if width == 320 {
+                    attach(screenshot(mounted.window), name: "\(style.rawValue) all five narrow repeat insertion actions")
+                }
+                XCTAssertEqual(mounted.binding.wrappedValue, saved)
+                await mounted.close()
+            }
+        }
+    }
+
+    func testTimeFormAndTextToolsExposeSemanticChoicesWithoutPrematureEdits() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for width: CGFloat in [900, 320] {
+                let mounted = try await mountEditor(style: style, width: width)
+                let original = mounted.binding.wrappedValue
+                try activate(try await node(identifier: "editor-sidebar-time-signature", in: mounted))
+                for id in ["editor-time-signature-4-4", "editor-time-signature-6-8", "editor-time-signature-custom"] {
+                    let action = try await node(identifier: id, in: mounted)
+                    XCTAssertTrue(action.isEnabled); assertBox(action, in: mounted)
+                }
+                if width == 320 && style == .rhythmSectionSheet {
+                    attach(screenshot(mounted.window), name: "Narrow Rhythm time signature values and custom action")
+                }
+                try activate(try await button(label: "Select", in: mounted))
+                try activate(try await node(identifier: "editor-sidebar-form-markers", in: mounted))
+                for type in RoadmapType.navigationPointMarkerTypes {
+                    let action = try await node(identifier: "form-marker-option-\(type.rawValue)", in: mounted)
+                    XCTAssertEqual(action.element.accessibilityLabel, type.editorMenuDisplayText)
+                    XCTAssertTrue(action.isEnabled); assertBox(action, in: mounted)
+                }
+                if width == 320 && style == .rhythmSectionSheet {
+                    attach(screenshot(mounted.window), name: "Narrow Rhythm form symbols and musical words")
+                }
+                try activate(try await button(label: "Select", in: mounted))
+                try activate(try await node(identifier: "editor-sidebar-text", in: mounted))
+                for label in ["Above", "Below"] {
+                    assertBox(try await button(label: label, in: mounted), in: mounted)
+                }
+                XCTAssertEqual(mounted.binding.wrappedValue, original,
+                    "Opening tool choices cannot add a cue, form marker, or meter change")
+                await mounted.close()
+            }
+        }
+    }
+
+    func testSelectedCueActionsAndUnavailableLayoutRetainStateAndData() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for width: CGFloat in [900, 320] {
+                let mounted = try await mountEditor(style: style, width: width)
+                let original = mounted.binding.wrappedValue
+                try await selectMeasure(original.measures[0].id, in: mounted)
+                let join = try await node(identifier: "measure-layout-action-joinRowAbove", in: mounted)
+                assertBox(join, in: mounted)
+                XCTAssertFalse(join.isEnabled, "A first-row measure has no row above")
+                _ = join.element.accessibilityActivate()
+                XCTAssertEqual(mounted.binding.wrappedValue, original)
+                let cue = try XCTUnwrap(original.cueTexts.first)
+                mounted.canvas?.selectedCueTextID = cue.id
+                let larger = try await button(label: "Larger", in: mounted)
+                for label in ["Edit", "Larger", "Smaller", "Delete"] {
+                    assertBox(try await button(label: label, in: mounted), in: mounted)
+                }
+                let staff = pageLayout(mounted).systems.flatMap(\.measures).map(\.staffFrame)
+                try activate(larger)
+                try await wait(mounted) { mounted.binding.wrappedValue.cueText(id: cue.id)?.scale != cue.scale }
+                XCTAssertEqual(mounted.binding.wrappedValue.cueText(id: cue.id)?.text, cue.text)
+                XCTAssertEqual(mounted.binding.wrappedValue.measures.flatMap(\.chordEvents), original.measures.flatMap(\.chordEvents))
+                XCTAssertEqual(pageLayout(mounted).systems.flatMap(\.measures).map(\.staffFrame), staff)
+                if width == 320 && style == .rhythmSectionSheet {
+                    attach(screenshot(mounted.window), name: "Narrow selected cue pictographs and unavailable layout action")
+                }
+                await mounted.close()
+            }
+        }
+    }
+
+    func testDocumentChoicesKeepChosenDataVisibleAndWritingDisablesUnsafeActions() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for width: CGFloat in [900, 320] {
+                let mounted = try await mountEditor(style: style, width: width)
+                let original = mounted.binding.wrappedValue
+                try activate(try await node(identifier: "editor-document-settings", in: mounted))
+                try activate(try await menuRow("document-settings-key", in: mounted))
+                try activate(try await menuRow("document-settings-chart-key", in: mounted))
+                let currentKey = try await menuRow("document-settings-key-\(original.displayedDocumentKey.id)", in: mounted)
+                XCTAssertTrue(currentKey.element.accessibilityTraits.contains(.selected))
+                XCTAssertEqual(currentKey.element.accessibilityLabel, original.displayedDocumentKey.titleDisplayText)
+                if width == 320 && style == .simpleChordSheet {
+                    attach(screenshot(mounted.window), name: "Narrow document menu retains chosen key data")
+                }
+                try activate(try await menuRow("document-settings-back", in: mounted))
+                try activate(try await menuRow("document-settings-back", in: mounted))
+                try activate(try await menuRow("document-settings-instrument", in: mounted))
+                let instrument = try await menuRow("document-settings-instrument-\(original.defaultTranspositionView.rawValue)", in: mounted)
+                XCTAssertTrue(instrument.element.accessibilityTraits.contains(.selected))
+                XCTAssertTrue((instrument.element.accessibilityLabel ?? "").contains(original.defaultTranspositionView.displayText))
+                try activate(try await menuRow("document-settings-back", in: mounted))
+                try activate(try await menuRow("document-settings-fonts", in: mounted))
+                let font = original.typography.matchedSet.releaseSafeTextFamily
+                let fontRow = try await node(identifier: "font-matched-\(font.rawValue)", in: mounted)
+                XCTAssertTrue((fontRow.element.accessibilityLabel ?? "").contains(font.displayText))
+                assertBox(fontRow, in: mounted)
+                if width == 320 && style == .simpleChordSheet {
+                    attach(screenshot(mounted.window), name: "Narrow font names remain readable data")
+                }
+                XCTAssertEqual(mounted.binding.wrappedValue, original)
+                await mounted.close()
+            }
+            let writing = try await mountEditor(style: style, width: 320, mode: .chordEntry)
+            let original = writing.binding.wrappedValue
+            try activate(try await node(identifier: "editor-document-settings", in: writing))
+            for id in ["document-settings-header", "document-settings-key", "document-settings-style"] {
+                let row = try await menuRow(id, in: writing)
+                XCTAssertFalse(row.isEnabled)
+                _ = row.element.accessibilityActivate()
+            }
+            XCTAssertEqual(writing.binding.wrappedValue, original)
+            XCTAssertEqual(writing.canvas?.interactionMode, .chordEntry)
+            await writing.close()
+        }
+    }
+
+    private var catalogRoles: [(String, EditorActionPictograph)] {
+        var roles: [(String, EditorActionPictograph)] = [
+            ("Select", .select), ("Write/Render", .writeAndRender), ("Ink", .freeInk), ("Measures", .measures), ("Repeats", .repeats),
+            ("Start repeat", .startRepeat), ("End repeat", .endRepeat), ("One repeat", .repeatMeasure), ("Remove repeat", .removeRepeat),
+            ("Add ending", .addEnding), ("Edit ending", .editEnding), ("Remove ending", .removeEnding),
+            ("1st ending", .firstEnding), ("2nd ending", .secondEnding), ("Custom ending", .customEnding),
+            ("Add measure", .addMeasureAfter), ("Inside", .addInsideRepeat), ("After", .addAfterRepeat),
+            ("Multiple", .addMultipleMeasures), ("At beginning", .addMeasureAtBeginning), ("Double bar", .addDoubleBarline),
+            ("Delete bar", .deleteMeasure), ("Delete range", .deleteMeasureRange), ("Confirm range", .confirmDeleteRange),
+            ("New row", .startNewRow), ("Join above", .joinRowAbove), ("Move below", .moveToRowBelow),
+            ("Even row", .evenSystemMeasures), ("Fill row", .fillRow), ("Merge bars", .mergeMeasures),
+            ("Add text", .addText), ("Above", .textAbove), ("Below", .textBelow), ("Edit text", .editText),
+            ("Larger", .larger), ("Smaller", .smaller), ("Reset width", .resetWidth), ("Reset height", .resetPosition),
+            ("Form", .formMarkers), ("4/4", .timeSignature(numerator: 4, denominator: 4)),
+            ("6/8", .timeSignature(numerator: 6, denominator: 8)), ("12/8", .timeSignature(numerator: 12, denominator: 8)),
+            ("Custom time", .customTimeSignature), ("Key", .keySignature), ("Transpose", .transpose),
+            ("Fonts", .typography), ("Header", .header), ("Appearance", .appearance),
+            ("Automatic", .automaticRender), ("Manual", .manualRender),
+            ("Move", .manipulation(.moveHorizontal)), ("Lengthen", .manipulation(.lengthen)), ("Height", .manipulation(.moveVertical))
+        ]
+        roles += RoadmapType.navigationPointMarkerTypes.map { ($0.editorMenuDisplayText, .formMarker($0)) }
+        return roles
+    }
+
+    private func raster(_ role: EditorActionPictograph) -> UIImage {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 64, height: 40), format: format).image { context in
+            UIColor.white.setFill(); context.fill(CGRect(x: 0, y: 0, width: 64, height: 40))
+            role.templateImage.withTintColor(.black, renderingMode: .alwaysOriginal)
+                .draw(in: CGRect(x: 0, y: 0, width: 64, height: 40))
+        }
+    }
+
+    private func mountEditor(style: ChartLayoutStyle, width: CGFloat,
+        mode: EditorCanvasMode = .browse) async throws -> Mounted {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        var chart = Chart.blank(title: "Pictographic editor QA", measureCount: 4, layoutStyle: style)
+        chart.hasCompletedInitialSetup = true
+        chart.documentKey = .gMajor
+        chart.defaultTranspositionView = .bb
+        chart.typography.matchedSet = .leland
+        let ids = chart.measures.map(\.id)
+        for row in chart.systems.indices {
+            for index in chart.systems[row].measures.indices {
+                chart.systems[row].measures[index].authoringState = .committed
+                chart.systems[row].measures[index].barlineAfter = .single
+            }
+        }
+        let rows: [[UUID: ClosedRange<Double>]] = [
+            [ids[0]: 0...0.5, ids[1]: 0.5...1], [ids[2]: 0...0.5, ids[3]: 0.5...1]
+        ]
+        XCTAssertTrue(chart.adoptPaperMeasureLayout(rows))
+        for (index, id) in ids.enumerated() {
+            let text = ["C7", "Dm7", "G7", "Cmaj7"][index]
+            XCTAssertNotNil(chart.appendRecognizedChordEvent(try ChordSymbolParser.parse(text), rawInput: text,
+                to: id, atFraction: 0.2))
+        }
+        XCTAssertNotNil(chart.addCueText("Strings\nenter softly", anchorMeasureID: ids[0], position: .above, atFraction: 0.5))
+        let store = ChartLibraryStore(charts: [chart], selectedChartID: chart.id,
+            repository: FileChartRepository(url: directory.appendingPathComponent("library.json")))
+        let binding = try XCTUnwrap(store.editorBinding(for: chart.id))
+        let view = NavigationStack {
+            EditorView(chart: binding,
+                chordInkUserCorrectionMemoryStore: .init(url: directory.appendingPathComponent("corrections.json")),
+                initialCanvasMode: mode, recognizesChordInk: false)
+        }
+        .environmentObject(store)
+        .environmentObject(IChartPDFLibraryStore(baseDirectory: directory.appendingPathComponent("PDF Library")))
+        .environment(\.accessibilityEnabled, true)
+        let mounted = try await mount(view, width: width)
+        mounted.binding = binding
+        mounted.canvas = descendants(mounted.host.view).compactMap { $0 as? LeadSheetCanvasUIKitView }.first
+        XCTAssertNotNil(mounted.canvas)
+        return mounted
+    }
+
+    private func mount<Content: View>(_ root: Content, width: CGFloat) async throws -> Mounted {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let host = PictographicSurfaceHostingController(rootView: root.frame(width: width)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading))
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        window.rootViewController = host; window.makeKeyAndVisible()
+        let mounted = Mounted(window: window, host: host, previous: previous)
+        addTeardownBlock { @MainActor in await mounted.close() }
+        try await wait(mounted) { host.hasAppeared && window.isKeyWindow }
+        return mounted
+    }
+
+    private func selectMeasure(_ id: UUID, in mounted: Mounted) async throws {
+        let canvas = try XCTUnwrap(mounted.canvas)
+        let page = pageLayout(mounted)
+        let measure = try XCTUnwrap(page.systems.flatMap(\.measures).first { $0.sourceMeasureID == id })
+        let point = CGPoint(x: measure.staffFrame.midX, y: measure.staffFrame.maxY - 4)
+        canvas.handleRenderedEditTapGesture(PictographicSurfaceTap(point: point, view: canvas))
+        try await wait(mounted) { mounted.canvas?.selectedMeasureID == id }
+    }
+
+    private func pageLayout(_ mounted: Mounted) -> LeadSheetPageLayout {
+        LeadSheetPageLayoutEngine.pageLayout(for: mounted.binding.wrappedValue,
+            pageSize: mounted.canvas?.bounds.size ?? CGSize(width: 900, height: 1400))
+    }
+
+    private func node(identifier: String, in mounted: Mounted) async throws -> NativeAccessibilityLookup.Node {
+        try await find(in: mounted) { $0.identifier == identifier }
+    }
+
+    private func button(label: String, in mounted: Mounted) async throws -> NativeAccessibilityLookup.Node {
+        try await find(in: mounted) { $0.isButton && $0.element.accessibilityLabel == label }
+    }
+
+    private func find(in mounted: Mounted, matching predicate: (NativeAccessibilityLookup.Node) -> Bool) async throws -> NativeAccessibilityLookup.Node {
+        for _ in 0..<60 {
+            mounted.window.layoutIfNeeded()
+            if let node = try NativeAccessibilityLookup.nodes(in: mounted.window).first(where: predicate) {
+                reveal(node, in: mounted)
+                mounted.window.layoutIfNeeded()
+                if let refreshed = try NativeAccessibilityLookup.nodes(in: mounted.window).first(where: predicate) { return refreshed }
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        attach(screenshot(mounted.window), name: "Missing pictographic surface control")
+        throw SurfaceFailure.missingControl
+    }
+
+    private func menuRow(_ identifier: String, in mounted: Mounted) async throws -> NativeAccessibilityLookup.Node {
+        let action = try await node(identifier: identifier, in: mounted)
+        if let panel = presentedController(in: mounted.host)?.view {
+            for scroll in descendants(panel).compactMap({ $0 as? UIScrollView })
+                where scroll.contentSize.height > scroll.bounds.height {
+                scroll.scrollRectToVisible(mounted.window.convert(action.frame(in: mounted.window), to: scroll)
+                    .insetBy(dx: 0, dy: -4), animated: false)
+            }
+        }
+        mounted.window.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 20_000_000)
+        let refreshed = try await node(identifier: identifier, in: mounted)
+        assertBox(refreshed, in: mounted)
+        return refreshed
+    }
+
+    private func reveal(_ node: NativeAccessibilityLookup.Node, in mounted: Mounted) {
+        let frame = node.frame(in: mounted.window)
+        guard !mounted.window.bounds.contains(frame) else { return }
+        let scope = presentedController(in: mounted.host)?.view ?? mounted.host.view!
+        for scroll in descendants(scope).reversed().compactMap({ $0 as? UIScrollView }) {
+            let viewport = scroll.convert(scroll.bounds, to: mounted.window)
+            let horizontal = scroll.contentSize.width > scroll.bounds.width + 1
+            let vertical = scroll.contentSize.height > scroll.bounds.height + 1
+            let sameRow = frame.maxY > viewport.minY && frame.minY < viewport.maxY
+            let sameColumn = frame.maxX > viewport.minX && frame.minX < viewport.maxX
+            if (horizontal && sameRow) || (vertical && sameColumn) {
+                scroll.scrollRectToVisible(mounted.window.convert(frame, to: scroll).insetBy(dx: -2, dy: -2), animated: false)
+            }
+        }
+    }
+
+    private func activate(_ node: NativeAccessibilityLookup.Node) throws {
+        XCTAssertTrue(node.isButton); XCTAssertTrue(node.isEnabled)
+        if let button = node.element as? UIButton { button.sendActions(for: .touchUpInside) }
+        else { XCTAssertTrue(node.element.accessibilityActivate()) }
+    }
+
+    private func assertBox(_ node: NativeAccessibilityLookup.Node, in mounted: Mounted,
+        file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(node.isButton, file: file, line: line)
+        let frame = node.frame(in: mounted.window)
+        XCTAssertGreaterThanOrEqual(frame.width, 43.9, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(frame.height, 43.9, file: file, line: line)
+        XCTAssertTrue(mounted.window.bounds.insetBy(dx: -1, dy: -1).contains(frame),
+            "Action is outside the reachable window: \(node.identifier ?? node.element.accessibilityLabel ?? "unknown") \(frame)", file: file, line: line)
+        for point in [CGPoint(x: frame.minX + 3, y: frame.minY + 3), CGPoint(x: frame.maxX - 3, y: frame.maxY - 3),
+                      CGPoint(x: frame.midX, y: frame.midY)] {
+            XCTAssertNotNil(mounted.window.hitTest(point, with: nil), file: file, line: line)
+        }
+    }
+
+    private func wait(_ mounted: Mounted, until condition: () -> Bool) async throws {
+        for _ in 0..<80 {
+            mounted.window.layoutIfNeeded()
+            if condition() { return }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        attach(screenshot(mounted.window), name: "Pictographic surface did not settle")
+        throw SurfaceFailure.didNotSettle
+    }
+
+    private func descendants(_ view: UIView) -> [UIView] {
+        view.subviews.flatMap { [$0] + descendants($0) }
+    }
+
+    private func presentedController(in controller: UIViewController?) -> UIViewController? {
+        guard let controller else { return nil }
+        if let presented = controller.presentedViewController { return presentedController(in: presented) ?? presented }
+        return controller.children.compactMap { presentedController(in: $0) }.last
+    }
+
+    private func screenshot(_ window: UIWindow) -> UIImage {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+    }
+
+    private func crop(_ image: UIImage, to frame: CGRect) throws -> UIImage {
+        let bounds = CGRect(origin: .zero, size: image.size)
+        let region = frame.integral.intersection(bounds)
+        return UIImage(cgImage: try XCTUnwrap(image.cgImage?.cropping(to: region)))
+    }
+
+    private func pixels(_ image: UIImage) throws -> [UInt8] {
+        let cgImage = try XCTUnwrap(image.cgImage)
+        var bytes = [UInt8](repeating: 0, count: cgImage.width * cgImage.height * 4)
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: cgImage.width, height: cgImage.height,
+                bitsPerComponent: 8, bytesPerRow: cgImage.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
+            return true
+        }
+        XCTAssertTrue(drawn)
+        return bytes
+    }
+
+    private func darkCount(_ bytes: [UInt8]) -> Int {
+        stride(from: 0, to: bytes.count, by: 4).reduce(0) {
+            $0 + (bytes[$1 + 3] > 40 && Int(bytes[$1]) + Int(bytes[$1 + 1]) + Int(bytes[$1 + 2]) < 600 ? 1 : 0)
+        }
+    }
+
+    private func attach(_ image: UIImage, name: String) {
+        let attachment = XCTAttachment(image: image); attachment.name = name; attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private enum SurfaceFailure: Error { case missingControl, didNotSettle }
+
+    @MainActor
+    private final class Mounted {
+        let window: UIWindow
+        let host: UIViewController
+        let previous: UIWindow?
+        var binding: Binding<Chart> = .constant(.draft(title: "Unused"))
+        var canvas: LeadSheetCanvasUIKitView?
+        private var isClosed = false
+        init(window: UIWindow, host: UIViewController, previous: UIWindow?) {
+            self.window = window; self.host = host; self.previous = previous
+        }
+        func close() async {
+            guard !isClosed else { return }
+            isClosed = true
+            if host.presentedViewController != nil {
+                await withCheckedContinuation { continuation in
+                    host.dismiss(animated: false) { continuation.resume() }
+                }
+            }
+            window.endEditing(true)
+            await Task.yield()
+            window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible()
+        }
+    }
+}
+
+@MainActor
+private final class PictographicSurfaceHostingController<Content: View>: UIHostingController<Content> {
+    private(set) var hasAppeared = false
+    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); hasAppeared = true }
+}
+
+@MainActor
+private struct ValueReferenceSurface: View {
+    let values: [String]
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(values.enumerated()), id: \.offset) { index, value in
+                HStack(spacing: 0) {
+                    EditorPictographLabel(title: value, preservesValue: true)
+                        .frame(width: 200, height: 44)
+                        .accessibilityIdentifier("pictograph-data-\(index)")
+                    Text(value).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 200, height: 44)
+                        .accessibilityIdentifier("pictograph-reference-\(index)")
+                }
+            }
+        }
+        .font(.system(size: 14)).foregroundStyle(Color.black).background(Color.white)
+        .frame(width: 400)
+    }
+}
+
+@MainActor
+private final class PictographicSurfaceTap: UITapGestureRecognizer {
+    let point: CGPoint
+    let coordinateView: UIView
+    init(point: CGPoint, view: UIView) { self.point = point; coordinateView = view; super.init(target: nil, action: nil) }
+    override var state: UIGestureRecognizer.State { get { .ended } set {} }
+    override func location(in view: UIView?) -> CGPoint { coordinateView.convert(point, to: view) }
+}
+#endif

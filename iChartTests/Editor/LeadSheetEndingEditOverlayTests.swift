@@ -199,9 +199,11 @@ final class LeadSheetEndingEditOverlayTests: XCTestCase {
                 XCTAssertFalse(display.candidateSegments.isEmpty, "The initial ending must remain visible when Host fades its source")
                 XCTAssertEqual(display.coverage.map(\.measureIndex), [1])
                 let callout = try XCTUnwrap(display.callout)
-                XCTAssertEqual(callout.title, action == .move ? "Move ending" : "Adjust length")
-                XCTAssertEqual(callout.rangeText, "Measure 2 · 1 measure")
-                XCTAssertEqual(callout.instruction, action == .move ? "Release to place" : "Release to set length")
+                XCTAssertEqual(callout.pictograph, action == .move ? .moveHorizontal : .lengthen)
+                XCTAssertEqual(callout.firstMeasureNumber, 2)
+                XCTAssertEqual(callout.lastMeasureNumber, 2)
+                XCTAssertEqual(callout.measureCount, 1)
+                XCTAssertEqual(callout.rangeText, "2")
                 let frames = display.controls.flatMap { [$0.moveHandle] + ($0.lengthenHandle.map { [$0] } ?? []) }
                 XCTAssertTrue(frames.allSatisfy { !callout.frame.intersects($0) })
                 XCTAssertFalse(callout.frame.intersects(fixture.layout.header.frame))
@@ -225,19 +227,21 @@ final class LeadSheetEndingEditOverlayTests: XCTestCase {
             pageLayout: fixture.layout, previewChart: moved,
             dragFeedback: .init(action: .move, range: 4...11, sourceSystemIndex: sourceRow))
         XCTAssertEqual(moving.activeMoveSystemIndex, 2)
-        XCTAssertEqual(moving.rangeCaption, "Bars 5–12", "The active capsule must retain numeric feedback when a separate card cannot fit")
+        XCTAssertEqual(moving.rangeCaption, "5–12", "The active grip must retain numeric feedback when a separate card cannot fit")
         let activeMove = try XCTUnwrap(moving.controls.first { $0.systemIndex == moving.activeMoveSystemIndex })
         XCTAssertEqual(activeMove.systemIndex, 2, "The active control follows the grabbed continuation independently of optional status")
         if moving.callout == nil {
             try attachPlacementDiagnostics(fixture: fixture, display: moving, activeControl: activeMove)
         }
         let moveCallout = try XCTUnwrap(moving.callout,
-            "The populated fixture has a 66-point inter-row gap for a 52-point card with six total points of padding on each side")
+            "The populated fixture has a 66-point inter-row gap for compact local feedback")
         XCTAssertEqual(moveCallout.systemIndex, 2, "Status must accompany the grabbed continuation, not the offscreen first segment")
-        XCTAssertEqual(moveCallout.rangeText, "Measures 5–12 · 8 measures")
+        XCTAssertEqual(moveCallout.pictograph, .moveHorizontal)
+        XCTAssertEqual(moveCallout.rangeText, "5–12")
+        XCTAssertEqual(moveCallout.measureCount, 8)
         let preferred = CGPoint(x: activeMove.moveHandle.midX - moveCallout.frame.width / 2,
             y: activeMove.moveHandle.minY - moveCallout.frame.height - 8)
-        XCTAssertEqual(moveCallout.frame.height, 52, accuracy: 0.001)
+        XCTAssertEqual(moveCallout.frame.height, 44, accuracy: 0.001)
         XCTAssertLessThanOrEqual(hypot(moveCallout.frame.minX - preferred.x, moveCallout.frame.minY - preferred.y), 240)
         XCTAssertEqual(moving.coverage.map(\.measureIndex), Array(4...11))
         XCTAssertEqual(moving.controls.last?.lengthAttachment?.x, moving.candidateSegments.last?.frame.maxX)
@@ -249,10 +253,12 @@ final class LeadSheetEndingEditOverlayTests: XCTestCase {
             dragFeedback: .init(action: .resizeTrailing, range: 0...14, sourceSystemIndex: sourceRow))
         if let callout = resizing.callout {
             XCTAssertEqual(callout.systemIndex, resizing.controls.last?.systemIndex)
-            XCTAssertEqual(callout.rangeText, "Measures 1–15 · 15 measures")
+            XCTAssertEqual(callout.pictograph, .lengthen)
+            XCTAssertEqual(callout.rangeText, "1–15")
+            XCTAssertEqual(callout.measureCount, 15)
         }
         XCTAssertEqual(resizing.controls.last?.lengthAttachment?.x, resizing.candidateSegments.last?.frame.maxX)
-        XCTAssertEqual(resizing.rangeCaption, "Bars 1–15")
+        XCTAssertEqual(resizing.rangeCaption, "1–15")
         XCTAssertEqual(LeadSheetEndingEditOverlay.controlFrames(for: fixture.id, in: fixture.layout), originalControls,
             "Candidate presentation must not rewrite the frozen source begin/hit geometry")
     }
@@ -273,7 +279,7 @@ final class LeadSheetEndingEditOverlayTests: XCTestCase {
                 XCTAssertFalse(display.candidateSegments.isEmpty)
                 XCTAssertFalse(display.coverage.isEmpty)
                 XCTAssertNil(display.callout, "Optional status must not cover a fully occupied page")
-                XCTAssertEqual(display.rangeCaption, "Bars 2–3", "The active capsule retains the range when the larger card is hidden")
+                XCTAssertEqual(display.rangeCaption, "2–3", "The active grip retains the range when the optional card is hidden")
                 var frames: [CGRect] = []
                 for control in display.controls {
                     for frame in [control.moveHandle] + (control.lengthenHandle.map { [$0] } ?? []) {

@@ -87,8 +87,11 @@ struct ChartAppearanceSheetView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
+                    Button {
                         dismiss()
+                    } label: {
+                        EditorPictographLabel(title: "Done")
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                 }
             }

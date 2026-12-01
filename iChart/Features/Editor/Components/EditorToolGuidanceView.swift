@@ -136,7 +136,7 @@ struct EditorToolGuidanceHeader: View {
 
     private func guideButton(width: CGFloat?) -> some View {
         IChartTapFeedbackButton(isRaised: true, action: onOpenGuide) {
-            Label("Guide", systemImage: "book")
+            EditorPictographLabel(title: "Guide", systemImage: "book")
                 .font(.caption.weight(.medium))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(width: width)
@@ -199,6 +199,10 @@ private struct EditorToolGuideSheet: View {
                     }
                 }
 
+                Section("Tool symbols") {
+                    EditorPictographLegend()
+                }
+
                 ForEach(Array(guidance.details.enumerated()), id: \.offset) { _, section in
                     Section(section.title) {
                         if let example = section.example {
@@ -220,11 +224,46 @@ private struct EditorToolGuideSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button { dismiss() } label: {
+                        EditorPictographLabel(title: "Done", systemImage: "checkmark")
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                        .accessibilityLabel("Done")
                         .accessibilityIdentifier("editor-tool-guide-done")
                 }
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// The existing Guide teaches the same artwork used by working controls.
+/// These rows are explanations, not an additional interaction step.
+private struct EditorPictographLegend: View {
+    private let entries: [(EditorActionPictograph, String)] = [
+        (.select, "Select"), (.writeAndRender, "Write & Render"),
+        (.freeInk, "Free Ink"), (.measures, "Measures"), (.repeats, "Repeats"),
+        (.startRepeat, "Start Repeat"), (.endRepeat, "End Repeat"),
+        (.addEnding, "Add Ending"), (.addText, "Add Text"),
+        (.formMarkers, "Form Markers"),
+        (.timeSignature(numerator: 4, denominator: 4), "Time Signature"),
+        (.manipulation(.moveHorizontal), "Move the ending range"),
+        (.manipulation(.lengthen), "Change the ending length"),
+        (.manipulation(.moveVertical), "Change annotation height")
+    ]
+
+    var body: some View {
+        ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
+            HStack(spacing: 12) {
+                Image(uiImage: entry.0.templateImage)
+                    .renderingMode(.template)
+                    .resizable().scaledToFit()
+                    .frame(width: 52, height: 32)
+                    .accessibilityHidden(true)
+                Text(entry.1).fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(entry.1)
+        }
     }
 }

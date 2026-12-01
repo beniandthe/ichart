@@ -487,6 +487,7 @@ struct IChartHelpArticleSection: Identifiable {
             systemImageName: "square.and.pencil",
             body: "In Select, use Apple Pencil to edit items on the chart. Use a finger to scroll.",
             bullets: [
+                "Editor controls use pictures: the pointer selects, pencil-to-chord writes and renders, a freehand stroke keeps Free Ink, and bar objects edit measures and repeats. The book opens the symbol legend. Keyboard and pencil icons choose typing or Scribble. Musical values, names and your text stay readable.",
                 "Double-tap a chord in Select to correct it. Tap once to show its controls.",
                 "Drag a chord body to move it, then lift to place it. Snap to beat 1 at the first guide, or keep dragging toward the left barline for tighter spacing. Cross the barline to move into the previous measure in the row.",
                 "Drag a side handle to resize the selected chord. Tap the red X to delete it.",
@@ -494,9 +495,9 @@ struct IChartHelpArticleSection: Identifiable {
                 "Tap text or roadmap markers in Select to move, resize, edit, or delete them.",
                 "Tap a text cue with Apple Pencil, then tap Edit to change its wording, size, Bold, Italic or alignment. These controls format the whole cue; the preview shows the result before Apply. Press and hold the cue, then drag it in any direction. The blue line stays at the center of its measure until you cross a barline and disappears in the row margin.",
                 "While typing a cue, press Return for a new line in the same cue.",
-                "For endings and form marks in Select, drag the nearby Move Up or Down control. Reset Position restores automatic height.",
+                "For endings and form marks in Select, drag the opposing vertical-arrow pictograph to change the height. Reset Position restores automatic height.",
                 "Adding, moving, editing or resizing chart items, including text, form markers and endings, leaves staff systems and spacing fixed. Move an item if it clashes with other notation. Use System Spacing to change the spacing yourself.",
-                "An ending's controls stay close to its bracket. Use Move to shift its measure range or Lengthen to change the last measure.",
+                "An ending's controls stay close to its bracket. Drag the separate horizontal arrows (Move) to shift its measure range or the connected horizontal arrow (Lengthen) to change the last measure.",
                 "Tap a measure in Select to use its Layout actions.",
                 "To remove an eligible chord-only divider, choose Select, tap the divider, then its red X or Delete. Protected Rhythm boundaries keep their content and remain in place."
             ]

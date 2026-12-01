@@ -74,6 +74,8 @@ struct EditorToolActionMenu<Trigger: View>: View {
 struct EditorToolMenuRow: View {
     private let title: String
     private let systemImage: String?
+    private let pictograph: EditorActionPictograph?
+    private let preservesValue: Bool
     private let isSelected: Bool
     private let role: ButtonRole?
     private let identifier: String?
@@ -87,6 +89,8 @@ struct EditorToolMenuRow: View {
     init(
         _ title: String,
         systemImage: String? = nil,
+        pictograph: EditorActionPictograph? = nil,
+        preservesValue: Bool = false,
         isSelected: Bool = false,
         role: ButtonRole? = nil,
         identifier: String? = nil,
@@ -96,6 +100,8 @@ struct EditorToolMenuRow: View {
     ) {
         self.title = title
         self.systemImage = systemImage
+        self.pictograph = pictograph
+        self.preservesValue = preservesValue
         self.isSelected = isSelected
         self.role = role
         self.identifier = identifier
@@ -110,13 +116,8 @@ struct EditorToolMenuRow: View {
             action()
         } label: {
             HStack(spacing: 10) {
-                if let systemImage {
-                    Image(systemName: systemImage)
-                        .frame(width: 22)
-                        .accessibilityHidden(true)
-                }
-                Text(title)
-                    .fixedSize(horizontal: false, vertical: true)
+                EditorPictographLabel(title: title, systemImage: systemImage,
+                    pictograph: pictograph, preservesValue: preservesValue)
                 if isSelected || showsDisclosureIndicator {
                     Spacer(minLength: 0)
                     Image(systemName: showsDisclosureIndicator ? "chevron.right" : "checkmark")
@@ -129,6 +130,7 @@ struct EditorToolMenuRow: View {
             .frame(maxWidth: .infinity, minHeight: EditorCommandLayoutPolicy.minimumTapTarget, alignment: .leading)
         }
         .buttonStyle(.iChartRaisedToolTapFeedback)
+        .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier(identifier ?? title)
     }

@@ -6,6 +6,7 @@ struct PDFExportPreviewView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(IChartAppAppearance.preferenceKey, store: IChartStorageNamespace.defaults) private var appAppearanceValue = IChartAppAppearance.light.rawValue
     let exportedPDF: ExportedPDF
+    var usesEditorPictographs = false
     var source: IChartPDFLibrarySource? = nil
     var pdfItemID: UUID? = nil
     var editableChartConversionUnavailableMessage: String? = nil
@@ -35,8 +36,15 @@ struct PDFExportPreviewView: View {
                 .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Done") {
+                        Button {
                             dismiss()
+                        } label: {
+                            if usesEditorPictographs {
+                                EditorPictographLabel(title: "Done")
+                                    .frame(minWidth: 44, minHeight: 44)
+                            } else {
+                                Text("Done")
+                            }
                         }
                         .accessibilityIdentifier("pdf.preview.done")
                     }
@@ -45,7 +53,12 @@ struct PDFExportPreviewView: View {
                         Button {
                             showingShareSheet = true
                         } label: {
-                            Label("Share", systemImage: "square.and.arrow.up")
+                            if usesEditorPictographs {
+                                EditorPictographLabel(title: "Share", systemImage: "square.and.arrow.up")
+                                    .frame(minWidth: 44, minHeight: 44)
+                            } else {
+                                Label("Share", systemImage: "square.and.arrow.up")
+                            }
                         }
                     }
                 }
@@ -98,9 +111,14 @@ struct PDFExportPreviewView: View {
                 Button {
                     showingAddToSetlist = true
                 } label: {
-                    Label("Add to Setlist", systemImage: "music.note.list")
-                        .labelStyle(.titleAndIcon)
-                        .frame(minHeight: 32)
+                    if usesEditorPictographs {
+                        EditorPictographLabel(title: "Add to Setlist", systemImage: "music.note.list")
+                            .frame(minWidth: 44, minHeight: 44)
+                    } else {
+                        Label("Add to Setlist", systemImage: "music.note.list")
+                            .labelStyle(.titleAndIcon)
+                            .frame(minHeight: 32)
+                    }
                 }
                 .buttonStyle(.bordered)
                 .tint(IChartInterfaceStyle.actionText)
@@ -112,8 +130,13 @@ struct PDFExportPreviewView: View {
                     guard canCreateEditableChart else { return }
                     showingEditableChartReview = true
                 } label: {
-                    Label("Create Editable Chart", systemImage: "square.and.pencil")
-                        .frame(minHeight: 32)
+                    if usesEditorPictographs {
+                        EditorPictographLabel(title: "Create Editable Chart", systemImage: "square.and.pencil")
+                            .frame(minWidth: 44, minHeight: 44)
+                    } else {
+                        Label("Create Editable Chart", systemImage: "square.and.pencil")
+                            .frame(minHeight: 32)
+                    }
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(IChartInterfaceStyle.actionText)

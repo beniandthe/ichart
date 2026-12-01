@@ -142,7 +142,8 @@ struct ChordDraftEndingReviewSheet: View {
                             placeholder: "Ending label",
                             text: $label,
                             isFocused: $isLabelFocused,
-                            borderStyle: .none
+                            borderStyle: .none,
+                            usesEditorPictographs: true
                         )
                         .frame(minHeight: 56)
                         .accessibilityLabel("Ending label")

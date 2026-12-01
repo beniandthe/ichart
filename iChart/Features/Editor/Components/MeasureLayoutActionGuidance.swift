@@ -187,7 +187,7 @@ struct MeasureLayoutActionsView<SidebarActions: View>: View {
             IChartTapFeedbackButton(isRaised: true) {
                 onSelect(option.action)
             } label: {
-                Text(title)
+                EditorPictographLabel(title: title)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(isEnabled && option.availability.isEnabled ? Color.primary : Color.secondary)
                     .multilineTextAlignment(.center)

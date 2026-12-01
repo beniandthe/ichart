@@ -9,14 +9,9 @@ struct EditorMenuTabLabel: View {
     var usesCompactLabel = false
 
     var body: some View {
-        Group {
-            if usesCompactLabel {
-                Text(title)
-                    .minimumScaleFactor(0.8)
-            } else {
-                Label(title, systemImage: systemImage)
-            }
-        }
+        EditorPictographLabel(title: title, systemImage: systemImage)
+            .scaleEffect(usesCompactLabel ? 40.0 / 52.0 : 1)
+            .frame(width: usesCompactLabel ? 40 : 52, height: 32)
             .font(.caption.weight(.semibold))
             .lineLimit(2)
             .multilineTextAlignment(.center)
@@ -31,6 +26,7 @@ struct EditorMenuTabLabel: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
+            .accessibilityLabel(title)
             .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             .tourActionHighlight(
                 isActive: isTourHighlighted,

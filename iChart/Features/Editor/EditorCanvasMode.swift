@@ -237,7 +237,7 @@ enum EditorCanvasMode: Hashable {
                 text: Self.cueMoveGuidance
             ), .init(
                 title: "Space endings and form marks",
-                text: "Tap the item, then drag the nearby Move Up or Down control to adjust its height. Reset Position restores automatic height. For endings, Move and Lengthen adjust the measures. These edits keep staff systems and spacing fixed; use System Spacing to change staff spacing."
+                text: "Tap the item, then drag the opposing vertical arrows to adjust its height. Reset Position restores automatic height. For endings, the separate horizontal arrows (Move) shift the range; the connected horizontal arrow (Lengthen) changes the last measure. These edits keep staff systems and spacing fixed; use System Spacing to change staff spacing."
             ), Self.layoutPlacementGuide]
             if layoutStyle == .simpleChordSheet || layoutStyle == .rhythmSectionSheet {
                 details.append(Self.measureRowActionsGuide(layoutStyle: layoutStyle))
@@ -294,7 +294,7 @@ enum EditorCanvasMode: Hashable {
             return .init(
                 title: "Change measures and rows",
                 steps: [isClosingRepeatSelected
-                    ? "Choose Add Inside Repeat or Add After Repeat."
+                    ? "Choose the + inside or outside the closing repeat bar."
                     : "Tap a measure, then choose an action."],
                 detailsTitle: "Measures guide",
                 details: details
@@ -307,7 +307,7 @@ enum EditorCanvasMode: Hashable {
                 details: [
                     .init(title: "Repeat a range", text: "Select the first measure and tap Start Repeat in Quick Actions or Repeats. Tap the last measure and check the highlight. Tap End Repeat where you started. If Quick Actions is hidden, finish with End Repeat in Repeats. Tap Cancel in Repeats to discard the range."),
                     .init(title: "Repeat one measure", text: "Select a measure and choose Repeat This Measure to place repeat boundaries around it. This differs from a % chord-repeat symbol."),
-                    .init(title: "Endings", text: "Use Add Ending to choose a 1st, 2nd, or custom ending. Choose the label and first and last measures, then check the right edge and preview before applying. For a range selected on the page, choose Start 1st Ending Here or Start 2nd Ending Here, then tap the last measure and finish the ending. In Select, the nearby Move, Lengthen and Move Up or Down controls adjust the ending without moving staff systems."),
+                    .init(title: "Endings", text: "Use Add Ending to choose a 1st, 2nd, or custom ending. Choose the label and first and last measures, then check the right edge and preview before applying. For a range selected on the page, choose Start 1st Ending Here or Start 2nd Ending Here, then tap the last measure and finish the ending. In Select, drag the separate horizontal arrows to move the ending range, the connected horizontal arrow to change its length, or the opposing vertical arrows to change its height. Staff systems stay fixed."),
                     .init(title: "Remove a repeat", text: "Select the first or last measure of a repeat, then tap Remove Repeat. If repeats share the measure, choose the range to remove."),
                     .init(title: "Edit or remove an ending", text: "Select a measure covered by an ending. Tap Edit Ending… to change it, or tap Remove Ending and confirm. If endings overlap, choose the ending by label and range.")
                 ]
@@ -318,7 +318,7 @@ enum EditorCanvasMode: Hashable {
                 steps: ["Tap the starting measure, then choose a time signature above the chart."],
                 detailsTitle: "Time signature guide",
                 details: [
-                    .init(title: "Choose a time signature", text: "Choose a preset or tap Custom… to set the numerator and denominator."),
+                    .init(title: "Choose a time signature", text: "Choose the stacked meter numbers, or the editable n/d icon (Custom) to set your own numerator and denominator."),
                     .init(title: "Choose the scope", text: "The time-signature change starts at the selected measure. Check its scope before applying it.")
                 ]
             )
@@ -332,7 +332,7 @@ enum EditorCanvasMode: Hashable {
         case .headerEntry:
             return .init(
                 title: "Write the chart heading",
-                steps: ["Use Apple Pencil to write or erase in the page header. Choose Typed to enter text."],
+                steps: ["Write or erase in the page header. Choose the keyboard icon for Typed text."],
                 detailsTitle: "Header guide",
                 details: [.init(title: "Typed or handwritten", text: "Typed lets you edit the title, credit, and style note. Handwritten lets you write directly in the page header.")]
             )
@@ -389,8 +389,8 @@ enum EditorCanvasMode: Hashable {
         case .textEdit:
             return .init(
                 title: "Place or edit a text cue",
-                steps: ["Tap where the cue should start, then choose Above or Below.",
-                        "Choose Keyboard or Scribble. For Scribble, tap the field with Apple Pencil before writing. Tap Add or Apply."],
+                steps: ["Tap where the cue should start, then choose Aa above or below the measure line.",
+                        "Choose the keyboard or Scribble pencil. For Scribble, tap the field before writing. Use + to Add or the checkmark to Apply."],
                 detailsTitle: "Text guide",
                 details: [
                     .init(title: "Cue placement", text: "The blue marker shows the cue’s beat. Check the measure and placement in the Text panel before tapping Add."),

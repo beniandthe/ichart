@@ -19,6 +19,8 @@ struct PencilOnlyActionButton: UIViewRepresentable {
     var role: Role = .standard
     var isEnabled = true
     var accessibilityLabel: String?
+    // Musical candidates and other content values retain their readable title.
+    var usesPictographs = true
     // Modal controls opt in; canvas/toolbar controls retain Pencil-only input.
     var acceptsDirectTouches = false
     let action: () -> Void
@@ -67,9 +69,12 @@ struct PencilOnlyActionButton: UIViewRepresentable {
             configuration.background.backgroundColor = .tertiarySystemBackground
             configuration.background.cornerRadius = 8
         }
-        configuration.title = title
-        configuration.image = systemImageName.flatMap(UIImage.init(systemName:))
-        configuration.imagePadding = systemImageName == nil ? 0 : 6
+        let pictograph = usesPictographs
+            ? EditorActionPictograph.resolve(title: title, systemImage: systemImageName) : nil
+        configuration.title = pictograph == nil ? title : nil
+        configuration.image = pictograph.map(PencilOnlyActionPictographImages.image)
+            ?? systemImageName.flatMap(UIImage.init(systemName:))
+        configuration.imagePadding = pictograph != nil || systemImageName == nil ? 0 : 6
         configuration.contentInsets = NSDirectionalEdgeInsets(
             top: style == .plain ? 6 : 8,
             leading: style == .plain ? 4 : 10,
@@ -92,6 +97,27 @@ struct PencilOnlyActionButton: UIViewRepresentable {
         @objc func performAction() {
             action()
         }
+    }
+}
+
+/// Rasterize each native-sized template once; repeated SwiftUI updates do not
+/// resize artwork or change the existing 44-point button layout.
+@MainActor
+private enum PencilOnlyActionPictographImages {
+    private static var images: [EditorActionPictograph: UIImage] = [:]
+
+    static func image(_ pictograph: EditorActionPictograph) -> UIImage {
+        if let cached = images[pictograph] { return cached }
+        let source = pictograph.templateImage
+        let scale = min(1, 40 / max(1, source.size.width), 24 / max(1, source.size.height))
+        let size = CGSize(width: source.size.width * scale, height: source.size.height * scale)
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            source.withTintColor(.black, renderingMode: .alwaysOriginal).draw(in: CGRect(origin: .zero, size: size))
+        }.withRenderingMode(.alwaysTemplate)
+        images[pictograph] = image
+        return image
     }
 }
 

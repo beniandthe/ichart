@@ -1306,7 +1306,7 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(libraryText.contains("Press and hold the cue, then drag it in any direction."))
         XCTAssertTrue(libraryText.contains("Reset Position restores automatic height."))
         XCTAssertTrue(libraryText.contains("The blue line stays at the center of its measure until you cross a barline and disappears in the row margin."))
-        XCTAssertTrue(libraryText.contains("use Move to shift its measure range or Lengthen to change the last measure."))
+        XCTAssertTrue(libraryText.contains("separate horizontal arrows (Move) to shift its measure range or the connected horizontal arrow (Lengthen) to change the last measure."))
         XCTAssertTrue(libraryText.contains("Drag a chord body to move it, then lift to place it."))
         XCTAssertTrue(libraryText.contains("Cross the barline to move into the previous measure in the row."))
         XCTAssertTrue(libraryText.contains("Drag a side handle to resize the selected chord. Tap the red X to delete it."))

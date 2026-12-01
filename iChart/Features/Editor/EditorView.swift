@@ -296,12 +296,7 @@ private struct EditorActionLabel: View {
     let systemImage: String?
 
     var body: some View {
-        if let systemImage {
-            Label(title, systemImage: systemImage)
-                .labelStyle(.titleAndIcon)
-        } else {
-            Text(title)
-        }
+        EditorPictographLabel(title: title, systemImage: systemImage)
     }
 }
 
@@ -340,7 +335,7 @@ private struct EditorToolActionButton: View {
             .fixedSize(horizontal: false, vertical: expandsActionLabel)
             .padding(.horizontal, 8)
             .frame(
-                minWidth: expandsActionLabel ? EditorCommandLayoutPolicy.minimumTapTarget : nil,
+                minWidth: EditorCommandLayoutPolicy.minimumTapTarget,
                 maxWidth: expandsActionLabel ? .infinity : nil,
                 minHeight: EditorCommandLayoutPolicy.minimumTapTarget
             )
@@ -557,13 +552,18 @@ private struct IChartEditorGuidedTourRail: View {
                 Spacer(minLength: 0)
 
                 if let forwardActionTitle = step.forwardActionTitle {
-                    Button(forwardActionTitle) {
+                    Button {
                         if step == .finish {
                             onFinish()
                         } else {
                             onNext()
                         }
+                    } label: {
+                        EditorPictographLabel(title: forwardActionTitle,
+                            systemImage: step == .finish ? "checkmark" : "arrow.right")
+                            .frame(minWidth: 44, minHeight: 44)
                     }
+                    .accessibilityLabel(forwardActionTitle)
                     .buttonStyle(.borderedProminent)
                     .tint(actionAccent)
                 }
@@ -898,6 +898,7 @@ struct EditorView: View {
                     .environmentObject(store)
             case .export(let exportedPDF):
                 PDFExportPreviewView(exportedPDF: exportedPDF,
+                    usesEditorPictographs: true,
                     pdfItemID: pdfLibraryStore.itemID(forExportedURL: exportedPDF.url))
             }
         }
@@ -1343,7 +1344,7 @@ struct EditorView: View {
                             ProgressView()
                                 .progressViewStyle(.circular)
                         } else {
-                            Label(exportButtonTitle, systemImage: "square.and.arrow.up")
+                            EditorPictographLabel(title: exportButtonTitle, systemImage: "square.and.arrow.up")
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                         }
@@ -1382,8 +1383,12 @@ struct EditorView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Label("Chart not saved", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
-                Text(isRetryingChartSave ? "Saving…" : "Retry Save")
-                    .foregroundStyle(Color.accentColor)
+                if isRetryingChartSave {
+                    ProgressView().controlSize(.small)
+                } else {
+                    EditorPictographLabel(title: "Retry Save", systemImage: "arrow.clockwise")
+                        .foregroundStyle(Color.accentColor)
+                }
             }
             .font(.caption.weight(.semibold))
             .lineLimit(1)
@@ -1627,8 +1632,19 @@ struct EditorView: View {
     private func documentSettingsNavigationRow(
         _ title: String, systemImage: String, page: DocumentSettingsMenuPage, identifier: String
     ) -> some View {
-        EditorToolMenuRow(title, systemImage: systemImage, identifier: identifier,
-            dismissesMenu: false, showsDisclosureIndicator: true) {
+        let pictograph: EditorActionPictograph
+        switch page {
+        case .header: pictograph = .header
+        case .key, .chartKey, .measureKey: pictograph = .keySignature
+        case .instrument: pictograph = .systemSymbol("pianokeys")
+        case .transpose: pictograph = .transpose
+        case .style: pictograph = .appearance
+        case .engraving: pictograph = .engraving
+        case .spacing: pictograph = .staffSpacing
+        case .root: pictograph = .systemSymbol(systemImage)
+        }
+        return EditorToolMenuRow(title, systemImage: systemImage, pictograph: pictograph,
+            identifier: identifier, dismissesMenu: false, showsDisclosureIndicator: true) {
             documentSettingsMenuPage = page
         }
     }
@@ -1721,7 +1737,7 @@ struct EditorView: View {
             documentSettingsMenuNote("Choose the instrument view for displayed pitches.")
             ForEach(TranspositionView.instrumentOptions) { view in
                 EditorToolMenuRow("\(view.displayText) (\(view.intervalDisplayText))",
-                    isSelected: chart.defaultTranspositionView == view && chart.chordTranspositionSemitones == 0,
+                    preservesValue: true, isSelected: chart.defaultTranspositionView == view && chart.chordTranspositionSemitones == 0,
                     identifier: "document-settings-instrument-\(view.rawValue)") {
                     activateSelectTool(clearsMeasureSelection: true)
                     chart.setInstrumentTranspositionView(view)
@@ -1729,7 +1745,7 @@ struct EditorView: View {
             }
 
         case .transpose:
-            documentSettingsMenuNote("Intervals shift chord pitches immediately. Applying another interval adds another shift.")
+            documentSettingsMenuNote("The arrow actions move chord pitches by one half step. Applying another interval adds another shift.")
             EditorToolMenuRow("Up Half Step", systemImage: "arrow.up", identifier: "document-settings-transpose-up") {
                 activateSelectTool(clearsMeasureSelection: true)
                 chart.transposeChordsByHalfSteps(1)
@@ -1746,7 +1762,7 @@ struct EditorView: View {
             .accessibilityHint("Clear the display offset without undoing earlier changes to chord pitches")
             Divider()
             ForEach(Array(0...11), id: \.self) { semitones in
-                EditorToolMenuRow(chordTranspositionOptionTitle(semitones),
+                EditorToolMenuRow(chordTranspositionOptionTitle(semitones), preservesValue: true,
                     identifier: "document-settings-transpose-\(semitones)") {
                     activateSelectTool(clearsMeasureSelection: true)
                     chart.setChordTranspositionSemitones(semitones)
@@ -1755,7 +1771,7 @@ struct EditorView: View {
 
         case .style:
             ForEach(StylePreset.sheetPresets(for: chart.layoutStyle), id: \.self) { preset in
-                EditorToolMenuRow(preset.sheetDisplayText(for: chart.layoutStyle), isSelected: chart.stylePreset == preset,
+                EditorToolMenuRow(preset.sheetDisplayText(for: chart.layoutStyle), preservesValue: true, isSelected: chart.stylePreset == preset,
                     identifier: "document-settings-style-\(preset.rawValue)") {
                     activateSelectTool(clearsMeasureSelection: true)
                     runEditorOperation("Updating page style...") { chart.setStylePreset(preset) }
@@ -1764,7 +1780,7 @@ struct EditorView: View {
 
         case .engraving:
             ForEach(EngravingPreset.allCases, id: \.self) { preset in
-                EditorToolMenuRow(preset.displayText, isSelected: chart.engravingPreset == preset,
+                EditorToolMenuRow(preset.displayText, preservesValue: true, isSelected: chart.engravingPreset == preset,
                     identifier: "document-settings-engraving-\(preset.rawValue)") {
                     activateSelectTool(clearsMeasureSelection: true)
                     runEditorOperation("Updating engraving...") { chart.setEngravingPreset(preset) }
@@ -1779,7 +1795,7 @@ struct EditorView: View {
 
         case .spacing:
             ForEach(StaffSystemDensity.allCases, id: \.self) { density in
-                EditorToolMenuRow(density.displayText, isSelected: chart.staffSystemDensity == density,
+                EditorToolMenuRow(density.displayText, preservesValue: true, isSelected: chart.staffSystemDensity == density,
                     identifier: "document-settings-spacing-\(density.rawValue)") {
                     activateSelectTool(clearsMeasureSelection: true)
                     runEditorOperation("Updating system spacing...") { chart.setStaffSystemDensity(density) }
@@ -1803,12 +1819,12 @@ struct EditorView: View {
     ) -> some View {
         EditorToolMenuHeading("Major")
         ForEach(DocumentKey.standardMajorKeys) { key in
-            EditorToolMenuRow(key.titleDisplayText, isSelected: selectedKey == key,
+            EditorToolMenuRow(key.titleDisplayText, preservesValue: true, isSelected: selectedKey == key,
                 identifier: "document-settings-key-\(key.id)") { action(key) }
         }
         EditorToolMenuHeading("Minor")
         ForEach(DocumentKey.standardMinorKeys) { key in
-            EditorToolMenuRow(key.titleDisplayText, isSelected: selectedKey == key,
+            EditorToolMenuRow(key.titleDisplayText, preservesValue: true, isSelected: selectedKey == key,
                 identifier: "document-settings-key-\(key.id)") { action(key) }
         }
     }
@@ -2058,10 +2074,10 @@ struct EditorView: View {
 
     private var renderingModeMenu: some View {
         EditorToolActionMenu(menuIdentifier: "editor-rendering-mode-popover") {
-            EditorToolMenuRow("Automatic — render as you write", isSelected: !manualRenderWithPreview) {
+            EditorToolMenuRow("Automatic — render as you write", pictograph: .automaticRender, isSelected: !manualRenderWithPreview) {
                 manualRenderWithPreview = false
             }
-            EditorToolMenuRow("Manual — check previews, then render", isSelected: manualRenderWithPreview) {
+            EditorToolMenuRow("Manual — check previews, then render", pictograph: .manualRender, isSelected: manualRenderWithPreview) {
                 manualRenderWithPreview = true
             }
         } label: {
@@ -2088,7 +2104,7 @@ struct EditorView: View {
 
     @ViewBuilder
     private var activeToolControlItems: some View {
-        Label(canvasMode.activeToolTitle, systemImage: canvasMode.activeToolSymbol)
+        EditorPictographLabel(title: canvasMode.activeToolTitle, systemImage: canvasMode.activeToolSymbol)
             .font(.subheadline.weight(.semibold))
             .fixedSize()
 
@@ -2181,26 +2197,26 @@ struct EditorView: View {
         case .browse where selectedCueText != nil, .textEdit where selectedCueText != nil:
             guidance = guidance.replacingNextAction("Hold the cue, then drag it to move it.")
         case .browse where selectedEndingSpan != nil:
-            guidance = guidance.replacingNextAction("Move, Lengthen and Move Up or Down stay near the ending. Staff systems stay fixed.")
+            guidance = guidance.replacingNextAction("Horizontal arrows move, the connected arrow lengthens, and vertical arrows change height. Staff spacing stays fixed.")
         case .browse where selectedRoadmapMarker != nil:
-            guidance = guidance.replacingNextAction("Drag the nearby Move Up or Down control to change the marker's height. Staff systems stay fixed.")
+            guidance = guidance.replacingNextAction("Drag the opposing vertical arrows to change the marker's height. Staff systems stay fixed.")
         case .chordEntry:
             if let focus = draftEndingBlockerFocus, focus.matches(chart: chart, state: chordPreviewState) {
                 guidance = guidance.replacingNextAction("Use Erase on the highlighted barline. Switch to Write to redraw it, then review the ending again.")
             }
         case .measureEdit:
             if pendingDeleteStartMeasureID != nil {
-                guidance = guidance.replacingNextAction("Tap the last measure, then choose Delete To.")
+                guidance = guidance.replacingNextAction("Tap the last measure, then the checked measure-span icon (Delete To).")
             } else if freeInkArticulationBlocksMeasureEdit {
                 guidance = guidance.replacingNextAction("Choose a measure action. If a converted mark blocks an edit, use Restore Ink in Free Ink first.")
             }
         case .repeatEdit:
             if pendingRepeatStart != nil {
                 guidance = guidance.replacingNextAction(usesQuickActionsForRepeatEnd
-                    ? "Tap the last measure, then choose End Repeat in Quick Actions."
-                    : "Tap the last measure, then choose End Repeat.")
+                    ? "Tap the last measure, then the closing repeat-bar icon in Quick Actions."
+                    : "Tap the last measure, then the closing repeat-bar icon (End Repeat).")
             } else if let pendingEndingType {
-                guidance = guidance.replacingNextAction("Tap the last measure, then choose End \(endingToolTitle(for: pendingEndingType)).")
+                guidance = guidance.replacingNextAction("Tap the last measure, then the numbered ending bracket to finish \(endingToolTitle(for: pendingEndingType)).")
             }
         case .headerEntry where chart.headerInputMode == .typed:
             guidance = guidance.replacingNextAction("Tap Typed to edit the header, or Handwritten to write in the page header.")
@@ -2237,7 +2253,7 @@ struct EditorView: View {
     private var restoreFreeInkMenu: some View {
         EditorToolActionMenu(menuIdentifier: "editor-restore-ink-popover") {
             ForEach(chart.freeInkArticulations) { mark in
-                EditorToolMenuRow(restoreFreeInkLabel(for: mark)) {
+                EditorToolMenuRow(restoreFreeInkLabel(for: mark), preservesValue: true) {
                     restoreFreeInkArticulation(mark.id)
                 }
             }
@@ -2298,7 +2314,7 @@ struct EditorView: View {
 
     private var activeToolDoneButton: some View {
         Button(action: handleActiveToolDoneTapped) {
-            Label("Done", systemImage: "checkmark")
+            EditorPictographLabel(title: "Done", systemImage: "checkmark")
         }
         .buttonStyle(ActiveToolDoneButtonStyle())
         .fixedSize()
@@ -2443,38 +2459,19 @@ struct EditorView: View {
     @ViewBuilder
     private var selectedRenderedEditLabel: some View {
         if selectedChord != nil {
-            VStack(alignment: .leading, spacing: 1) {
-                Label("Chord", systemImage: "textformat")
-                    .font(.subheadline.weight(.semibold))
-                Text(EditorChordWidthAdjustmentPolicy.selectionInstruction)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            .accessibilityElement(children: .combine)
+            EditorPictographLabel(title: "Chord", pictograph: .chord)
+                .accessibilityHint(EditorChordWidthAdjustmentPolicy.selectionInstruction)
         } else if selectedCommittedBarlineMeasureID != nil {
-            Label("Barline", systemImage: "pause")
-                .font(.subheadline.weight(.semibold))
+            EditorPictographLabel(title: "Barline", pictograph: .barline)
         } else if selectedCueText != nil {
-            Label("Text", systemImage: "text.bubble")
-                .font(.subheadline.weight(.semibold))
+            EditorPictographLabel(title: "Text", pictograph: .text)
         } else if selectedRoadmapMarker != nil {
-            Label("Marker", systemImage: "signpost.right")
-                .font(.subheadline.weight(.semibold))
+            EditorPictographLabel(title: "Marker", pictograph: .formMarkers)
         } else if selectedEndingSpan != nil {
-            VStack(alignment: .leading, spacing: 1) {
-                Label("Ending", systemImage: "arrow.left.and.right")
-                    .font(.subheadline.weight(.semibold))
-                Text("Drag Move or Lengthen to adjust its measures.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            .accessibilityElement(children: .combine)
+            EditorPictographLabel(title: "Ending", pictograph: .ending)
+                .accessibilityHint("Drag the separate horizontal arrows to move the range or the connected arrow to lengthen it.")
         } else if selectedMeasureID != nil {
-            Label("Measure", systemImage: "rectangle.split.3x1")
-                .font(.subheadline.weight(.semibold))
+            EditorPictographLabel(title: "Measure", pictograph: .measures)
         }
     }
 
@@ -3021,8 +3018,9 @@ struct EditorView: View {
                         Text(status.detail).font(.caption2).lineLimit(status.canReview ? 1 : 2)
                     }
                     if status.canReview {
-                        Text(primaryAutomaticChordFeedback?.globalReason == .endingReview
-                            ? "Review Ending" : (status.title == "Review Chord" ? "Review Chord" : "Fix Writing"))
+                        EditorPictographLabel(title: primaryAutomaticChordFeedback?.globalReason == .endingReview
+                            ? "Review Ending" : (status.title == "Review Chord" ? "Review Chord" : "Fix Writing"),
+                            systemImage: "checkmark.message")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Color.accentColor)
                     }
@@ -7974,6 +7972,7 @@ private struct CueTextEntryPanelView: View {
                             accessibilityIdentifier: "editor-cue-text-entry",
                             accessibilityLabel: "Cue text",
                             accessibilityHint: "Choose Keyboard to type. Choose Scribble, then tap the field with Apple Pencil before writing.",
+                            usesEditorPictographs: true,
                             onContentHeightChange: { measuredInputHeight = $0 },
                             onAvailableHeightChange: { availableInputHeight = $0 }
                         )
@@ -8151,8 +8150,10 @@ private struct MeasureStackInsertionSheetView: View {
                 if offersRepeatPlacement {
                     Section("Placement") {
                         Picker("Placement", selection: $placement) {
-                            Text(MeasureStackPlacement.afterRepeat.rawValue).tag(MeasureStackPlacement.afterRepeat)
-                            Text(MeasureStackPlacement.insideRepeat.rawValue).tag(MeasureStackPlacement.insideRepeat)
+                            EditorPictographLabel(title: MeasureStackPlacement.afterRepeat.rawValue,
+                                pictograph: .addAfterRepeat).tag(MeasureStackPlacement.afterRepeat)
+                            EditorPictographLabel(title: MeasureStackPlacement.insideRepeat.rawValue,
+                                pictograph: .addInsideRepeat).tag(MeasureStackPlacement.insideRepeat)
                         }
                         .pickerStyle(.segmented)
                     }
@@ -8186,16 +8187,24 @@ private struct MeasureStackInsertionSheetView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") {
+                    Button {
                         onCancel()
                         dismiss()
+                    } label: {
+                        EditorPictographLabel(title: "Cancel", systemImage: "xmark")
+                            .frame(minWidth: 44, minHeight: 44)
                     }
+                    .accessibilityLabel("Cancel")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Add") {
+                    Button {
                         onAdd(measureCount, placement)
                         dismiss()
+                    } label: {
+                        EditorPictographLabel(title: "Add", systemImage: "plus")
+                            .frame(minWidth: 44, minHeight: 44)
                     }
+                    .accessibilityLabel("Add")
                     .tourActionHighlight(
                         isActive: highlightsAddAction,
                         cornerRadius: 8
@@ -8242,8 +8251,8 @@ private struct TimeSignatureScopeSheetView: View {
                     onApplyCount(additionalMeasureCount)
                     dismiss()
                 } label: {
-                    Text("Apply Measure Count")
-                        .frame(maxWidth: .infinity)
+                    EditorPictographLabel(title: "Apply Measure Count", pictograph: .applyMeasureCount)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
                 .tourActionHighlight(
@@ -8257,12 +8266,12 @@ private struct TimeSignatureScopeSheetView: View {
                         .foregroundStyle(.secondary)
 
                     HStack(spacing: 10) {
-                        bubbleButton(title: "To next time signature") {
+                        bubbleButton(title: "To next time signature", pictograph: .applyToNextTimeSignature) {
                             onApplyToNextTimeSignature()
                             dismiss()
                         }
 
-                        bubbleButton(title: "To end of piece") {
+                        bubbleButton(title: "To end of piece", pictograph: .applyToEnd) {
                             onApplyToEndOfPiece()
                             dismiss()
                         }
@@ -8276,9 +8285,11 @@ private struct TimeSignatureScopeSheetView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Cancel") {
-                        dismiss()
+                    Button { dismiss() } label: {
+                        EditorPictographLabel(title: "Cancel", systemImage: "xmark")
+                            .frame(minWidth: 44, minHeight: 44)
                     }
+                    .accessibilityLabel("Cancel")
                 }
             }
         }
@@ -8286,12 +8297,14 @@ private struct TimeSignatureScopeSheetView: View {
     }
 
     @ViewBuilder
-    private func bubbleButton(title: String, action: @escaping () -> Void) -> some View {
+    private func bubbleButton(title: String, pictograph: EditorActionPictograph,
+                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
+            EditorPictographLabel(title: title, pictograph: pictograph)
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.vertical, 6)
+                .frame(minWidth: 44, minHeight: 44)
                 .background(Color(red: 0.90, green: 0.95, blue: 1.0))
                 .foregroundStyle(Color(red: 0.11, green: 0.31, blue: 0.64))
                 .clipShape(Capsule())
