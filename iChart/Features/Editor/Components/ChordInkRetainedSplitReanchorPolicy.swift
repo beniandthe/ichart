@@ -15,7 +15,8 @@ enum ChordInkRetainedSplitReanchorPolicy {
         sourceFrame: CGRect,
         layoutStyle: ChartLayoutStyle,
         originalDrawing: PKDrawing? = nil,
-        removingSourceIndices: Set<Int> = []
+        removingSourceIndices: Set<Int> = [],
+        independentTrailingSourceIndices: Set<Int>? = nil
     ) -> ChordPreviewState? {
         let originalRegion = LeadSheetActiveInkScope.chordWritingRegion(for: originalLayout)
         let destinationRegion = LeadSheetActiveInkScope.chordWritingRegion(for: destinationLayout)
@@ -29,7 +30,8 @@ enum ChordInkRetainedSplitReanchorPolicy {
         let remappedBarlines = ChordDraftBarlineDeletionPolicy.remappingSourceIndices(
             state.draftBarlines, afterRemoving: removingSourceIndices)
         guard remappedBarlines.count == state.draftBarlines.count else { return nil }
-        if !state.draftBarlines.isEmpty {
+        var remappedIndependentSourceIndices: Set<Int>?
+        if !state.draftBarlines.isEmpty || independentTrailingSourceIndices != nil {
             // Structural claims use indices into the whole original source.
             // Prove that rebasing them refers to those very same raw strokes,
             // rather than a nearby line at the new canonical fraction.
@@ -40,6 +42,24 @@ enum ChordInkRetainedSplitReanchorPolicy {
             })
             guard ChordInkAutomaticSourcePrefixPolicy.hasIdenticalOrderedSource(
                 snapshot: retainedSource, current: drawing) else { return nil }
+            if let unknown = independentTrailingSourceIndices {
+                guard !unknown.isEmpty,
+                      allPhysicalRowsUnchanged(originalLayout: originalLayout,
+                        destinationLayout: destinationLayout),
+                      unknown.allSatisfy(originalDrawing.strokes.indices.contains),
+                      unknown.isDisjoint(with: removingSourceIndices),
+                      ChordInkAutomaticSourcePrefixPolicy.trailingInkIsIndependent(
+                        unknownIndices: unknown, selectedIndices: removingSourceIndices,
+                        drawing: originalDrawing, layout: originalLayout, sourceFrame: sourceFrame) else { return nil }
+                let retainedOriginalIndices = originalDrawing.strokes.indices.filter {
+                    !removingSourceIndices.contains($0)
+                }
+                let remainingIndex = Dictionary(uniqueKeysWithValues:
+                    zip(retainedOriginalIndices, drawing.strokes.indices))
+                let remapped = Set(unknown.compactMap { remainingIndex[$0] })
+                guard remapped.count == unknown.count else { return nil }
+                remappedIndependentSourceIndices = remapped
+            }
         }
 
         // Match whole, uniquely owned live strokes, including chronology and
@@ -60,9 +80,17 @@ enum ChordInkRetainedSplitReanchorPolicy {
             ownedIndices.formUnion(indices)
         }
 
+        if let unknown = remappedIndependentSourceIndices {
+            // The explicit proof must name every unrepresented original path,
+            // rather than a convenient subset or a represented old claim.
+            guard unknown.isDisjoint(with: ownedIndices),
+                  unknown == Set(drawing.strokes.indices).subtracting(ownedIndices) else { return nil }
+        }
+
         // Run the shipping full-source partitioner on the destination layout.
-        // A split, merge, extra target, or newly structural interpretation is
-        // deliberately refused rather than assigning old text to changed ink.
+        // A split, merge or changed old source is always refused. By default,
+        // extra targets are refused too. An explicit trailing-source proof may
+        // admit only disjoint new targets after every old exact match succeeds.
         guard let drawingData = LeadSheetPersistentInkColorPolicy.serialization(for: drawing).drawingData else { return nil }
         let preparation = ChordInkRecognitionPreparation.prepare(.init(
             requestID: UUID(), scheduledAt: .now, requestedDelay: 0,
@@ -70,7 +98,10 @@ enum ChordInkRetainedSplitReanchorPolicy {
             chordFrame: sourceFrame, pageLayout: destinationLayout,
             flow: .draftPreview, options: .live, layoutStyle: layoutStyle
         ))
-        guard preparation.barlines.count == remappedBarlines.count, preparation.endings.isEmpty else { return nil }
+        guard preparation.endings.isEmpty else { return nil }
+        if remappedIndependentSourceIndices == nil {
+            guard preparation.barlines.count == remappedBarlines.count else { return nil }
+        }
         let requests: [ChordInkRecognitionSessionRequest]
         switch preparation.outcome {
         case .ready(let preparedRequests, _): requests = preparedRequests
@@ -80,7 +111,9 @@ enum ChordInkRetainedSplitReanchorPolicy {
             requests = []
         default: return nil
         }
-        guard requests.count == state.draftChords.count else { return nil }
+        if remappedIndependentSourceIndices == nil {
+            guard requests.count == state.draftChords.count else { return nil }
+        }
 
         var result = state
         var claimedRequests = Set<Int>()
@@ -136,9 +169,58 @@ enum ChordInkRetainedSplitReanchorPolicy {
             canonical.id = prior.id
             canonicalBarlines.append(canonical)
         }
+        if let unknown = remappedIndependentSourceIndices {
+            // Old targets have already passed every exact one-to-one source,
+            // canonical destination and physical-row check above. Fresh extras
+            // may only describe whole caller-proved unknown paths. They remain
+            // ink and are deliberately not added to the returned state.
+            var claimedSource = ownedIndices
+            for index in requests.indices where !claimedRequests.contains(index) {
+                guard let extra = try? PKDrawing(data: requests[index].drawingData),
+                      let indices = ChordInkDraftLocalRewritePolicy.wholeSourceStrokeIndices(
+                        for: extra, in: drawing),
+                      !indices.isEmpty, indices.isSubset(of: unknown),
+                      claimedSource.isDisjoint(with: indices) else { return nil }
+                claimedSource.formUnion(indices)
+            }
+            for index in preparation.barlines.indices where !claimedBarlines.contains(index) {
+                let extra = preparation.barlines[index]
+                let indices = extra.ownedSourceStrokeIndices
+                guard let anchorIndex = extra.sourceStrokeIndex, indices.contains(anchorIndex),
+                      !indices.isEmpty, indices.allSatisfy(drawing.strokes.indices.contains),
+                      indices.isSubset(of: unknown), claimedSource.isDisjoint(with: indices),
+                      indices.allSatisfy({ PencilKitInkAdapter.visibleStrokeFragments(
+                        from: drawing.strokes[$0]).count == 1 }) else { return nil }
+                claimedSource.formUnion(indices)
+            }
+        }
         result.draftBarlines = canonicalBarlines
         result.layoutPageSize = destinationLayout.pageBounds.size
         return result
+    }
+
+    /// Unknown paths may be unparsed and therefore have no fresh target whose
+    /// row can be checked below. Verify every physical writing row before
+    /// accepting that proof; an ordinary divider may change measure IDs only.
+    private static func allPhysicalRowsUnchanged(
+        originalLayout: LeadSheetPageLayout,
+        destinationLayout: LeadSheetPageLayout
+    ) -> Bool {
+        let originalRows = Dictionary(grouping: originalLayout.systems, by: \.index)
+        let destinationRows = Dictionary(grouping: destinationLayout.systems, by: \.index)
+        guard originalRows.count == originalLayout.systems.count,
+              destinationRows.count == destinationLayout.systems.count,
+              Set(originalRows.keys) == Set(destinationRows.keys) else { return false }
+        for (index, rows) in originalRows {
+            guard let original = rows.first, let destination = destinationRows[index]?.first,
+                  let originalFrame = LeadSheetActiveInkScope.chordWritingSystemInputFrame(
+                    for: original, paperFrame: originalLayout.paperFrame(for: original)),
+                  let destinationFrame = LeadSheetActiveInkScope.chordWritingSystemInputFrame(
+                    for: destination, paperFrame: destinationLayout.paperFrame(for: destination)),
+                  originalFrame == destinationFrame,
+                  original.staffLineYPositions == destination.staffLineYPositions else { return false }
+        }
+        return true
     }
 
     private static func samePhysicalRow(

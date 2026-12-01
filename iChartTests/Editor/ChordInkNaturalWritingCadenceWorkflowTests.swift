@@ -343,21 +343,51 @@ final class ChordInkNaturalWritingCadenceWorkflowTests: XCTestCase {
             append(g, to: host)
             append([last], to: host)
             let earliestLastDeadline = lastWrittenAt.addingTimeInterval(ChordInkAutomaticRenderPolicy.structuralIdleDelay)
-            assertTrue(await eventually(timeout: max(0.01, firstDeadline.timeIntervalSinceNow - 0.15)) {
-                host.view.hasCurrentAutomaticChordCensus
-                    && host.view.chordPreviewState.draftBarlines.count == 3
-                    && host.view.chordPreviewState.draftChords.count == 2
-            }, "A fresh complete census must contain the newer boundary before the older pair matures")
-            XCTAssertLessThan(Date(), firstDeadline,
-                "This is a mature-subset test, not a completed all-boundary idle batch")
             let firstCommitLimit = min(firstDeadline.addingTimeInterval(0.60), earliestLastDeadline.addingTimeInterval(-0.25))
-            let completedFirst = await eventually(timeout: max(0.01, firstCommitLimit.timeIntervalSinceNow)) {
-                self.events(host.model.chart).map(\.symbol.displayText) == ["C"]
+            var firstObservedCompletionAt: Date?
+            var setupObservedAt: Date?
+            assertTrue(await eventually(timeout: max(0.01, firstCommitLimit.timeIntervalSinceNow)) {
+                // A complete census can be consumed between two polling turns.
+                // Record a partial result immediately; exact source checks below
+                // remain mandatory before this test can pass.
+                let observedAt = Date()
+                let partial = self.hasEarlierPaperPairCommit(in: host)
+                    && host.ink.drawing.strokes.count == g.count + 1
+                if partial, firstObservedCompletionAt == nil { firstObservedCompletionAt = observedAt }
+                let ready = partial || (host.view.hasCurrentAutomaticChordCensus
+                    && host.view.chordPreviewState.draftBarlines.count == 3
+                    && host.view.chordPreviewState.draftChords.count == 2)
+                if ready, setupObservedAt == nil { setupObservedAt = observedAt }
+                return ready && observedAt <= firstCommitLimit && observedAt < earliestLastDeadline
+            }, "A fresh census or the already-correct earlier partial commit must be observed by the original completion limit")
+            let setupCompletedAt = try XCTUnwrap(setupObservedAt)
+            XCTAssertLessThanOrEqual(setupCompletedAt, firstCommitLimit,
+                "Setup observation must not extend the original completion deadline")
+            XCTAssertLessThan(setupCompletedAt, earliestLastDeadline,
+                "Setup must finish while the younger boundary is still inside its own full grace")
+            let completedFirst: Bool
+            if firstObservedCompletionAt != nil {
+                // Setup already observed the commit. Validate immediately,
+                // without another awaited observation before exact source checks.
+                completedFirst = self.hasEarlierPaperPairCommit(in: host)
+                    && host.ink.drawing.strokes.count == g.count + 1
+            } else {
+                completedFirst = await eventually(timeout: max(0.01, firstCommitLimit.timeIntervalSinceNow)) {
+                    let observedAt = Date()
+                    let completed = self.hasEarlierPaperPairCommit(in: host)
+                        && host.ink.drawing.strokes.count == g.count + 1
+                    if completed, firstObservedCompletionAt == nil { firstObservedCompletionAt = observedAt }
+                    return completed
+                }
             }
-            diagnose("mature-pair-before-later-boundary", host: host)
             assertTrue(completedFirst,
                 "The eligible leading/closing pair must render jointly while the third boundary is still immature")
-            XCTAssertLessThan(Date(), earliestLastDeadline,
+            let completedAt = try XCTUnwrap(firstObservedCompletionAt)
+            XCTAssertGreaterThanOrEqual(completedAt, firstDeadline,
+                "An observed partial commit must not consume the older pair before its full grace")
+            XCTAssertLessThanOrEqual(completedAt, firstCommitLimit,
+                "The earlier pair must complete by the unchanged original absolute limit")
+            XCTAssertLessThan(completedAt, earliestLastDeadline,
                 "The later boundary must still be inside its own full two-second grace")
             let committed = try XCTUnwrap(host.model.chart.measures.first {
                 $0.chordEvents.contains { $0.symbol.displayText == "C" }
@@ -370,6 +400,7 @@ final class ChordInkNaturalWritingCadenceWorkflowTests: XCTestCase {
             assertSameInk(retained, host.ink.drawing)
             assertSameInk(retained,
                 try PKDrawing(data: XCTUnwrap(host.model.chart.pageHandwrittenChordData)))
+            diagnose("mature-pair-before-later-boundary", host: host)
             assertTrue(await eventually(timeout: 5) {
                 self.events(host.model.chart).map(\.symbol.displayText) == ["C", "G"]
                     && host.ink.drawing.strokes.isEmpty
@@ -402,21 +433,51 @@ final class ChordInkNaturalWritingCadenceWorkflowTests: XCTestCase {
             let lastWrittenAt = Date()
             append([last], to: host)
             let earliestLastDeadline = lastWrittenAt.addingTimeInterval(ChordInkAutomaticRenderPolicy.structuralIdleDelay)
-            assertTrue(await eventually(timeout: max(0.01, firstDeadline.timeIntervalSinceNow - 0.15)) {
-                host.view.hasCurrentAutomaticChordCensus
-                    && host.view.chordPreviewState.draftBarlines.count == 3
-                    && host.view.chordPreviewState.draftChords.count == 1
-            }, "The younger boundary must be observed in a fresh census before the older pair matures")
-            XCTAssertLessThan(Date(), firstDeadline)
             let firstCommitLimit = min(firstDeadline.addingTimeInterval(0.60), earliestLastDeadline.addingTimeInterval(-0.25))
-            let completedFirst = await eventually(timeout: max(0.01, firstCommitLimit.timeIntervalSinceNow)) {
-                self.events(host.model.chart).map(\.symbol.displayText) == ["C"]
+            var firstObservedCompletionAt: Date?
+            var setupObservedAt: Date?
+            assertTrue(await eventually(timeout: max(0.01, firstCommitLimit.timeIntervalSinceNow)) {
+                // A complete census can be consumed between two polling turns.
+                // Record a partial result immediately; exact source checks below
+                // remain mandatory before this test can pass.
+                let observedAt = Date()
+                let partial = self.hasEarlierPaperPairCommit(in: host)
                     && host.ink.drawing.strokes.count == 1
+                if partial, firstObservedCompletionAt == nil { firstObservedCompletionAt = observedAt }
+                let ready = partial || (host.view.hasCurrentAutomaticChordCensus
+                    && host.view.chordPreviewState.draftBarlines.count == 3
+                    && host.view.chordPreviewState.draftChords.count == 1)
+                if ready, setupObservedAt == nil { setupObservedAt = observedAt }
+                return ready && observedAt <= firstCommitLimit && observedAt < earliestLastDeadline
+            }, "The younger boundary census or the already-correct earlier partial commit must be observed by the original completion limit")
+            let setupCompletedAt = try XCTUnwrap(setupObservedAt)
+            XCTAssertLessThanOrEqual(setupCompletedAt, firstCommitLimit,
+                "Setup observation must not extend the original completion deadline")
+            XCTAssertLessThan(setupCompletedAt, earliestLastDeadline,
+                "Setup must finish while the younger boundary is still inside its own full grace")
+            let completedFirst: Bool
+            if firstObservedCompletionAt != nil {
+                // Setup already observed the commit. Validate immediately,
+                // without another awaited observation before exact source checks.
+                completedFirst = self.hasEarlierPaperPairCommit(in: host)
+                    && host.ink.drawing.strokes.count == 1
+            } else {
+                completedFirst = await eventually(timeout: max(0.01, firstCommitLimit.timeIntervalSinceNow)) {
+                    let observedAt = Date()
+                    let completed = self.hasEarlierPaperPairCommit(in: host)
+                        && host.ink.drawing.strokes.count == 1
+                    if completed, firstObservedCompletionAt == nil { firstObservedCompletionAt = observedAt }
+                    return completed
+                }
             }
-            diagnose("mature-pair-before-bar-only-tail", host: host)
             assertTrue(completedFirst,
                 "An exact younger structural-only tail must not delay the eligible leading/closing pair")
-            XCTAssertLessThan(Date(), earliestLastDeadline)
+            let completedAt = try XCTUnwrap(firstObservedCompletionAt)
+            XCTAssertGreaterThanOrEqual(completedAt, firstDeadline,
+                "An observed partial commit must not consume the older pair before its full grace")
+            XCTAssertLessThanOrEqual(completedAt, firstCommitLimit,
+                "The earlier pair must complete by the unchanged original absolute limit")
+            XCTAssertLessThan(completedAt, earliestLastDeadline)
             let committed = try XCTUnwrap(host.model.chart.measures.first {
                 $0.chordEvents.contains { $0.symbol.displayText == "C" }
             })
@@ -427,9 +488,24 @@ final class ChordInkNaturalWritingCadenceWorkflowTests: XCTestCase {
             let retained = PKDrawing(strokes: [last])
             assertSameInk(retained, host.ink.drawing)
             assertSameInk(retained, try PKDrawing(data: XCTUnwrap(host.model.chart.pageHandwrittenChordData)))
+            diagnose("mature-pair-before-bar-only-tail", host: host)
             assertTrue(await eventually(timeout: 5) { host.ink.drawing.strokes.isEmpty },
                 "The barline-only remainder must finish without another stroke or manual action")
             try assertFinal(host, expected: [("C", c)])
+        }
+    }
+
+    /// Cheap observation only: exact C/source/tail validation remains in both
+    /// tests after the completion timestamp, without an intervening await.
+    private func hasEarlierPaperPairCommit(in host: Host) -> Bool {
+        let chart = host.model.chart
+        let committedEvents = events(chart)
+        guard committedEvents.count == 1, committedEvents[0].symbol.displayText == "C" else { return false }
+        return chart.measures.contains { measure in
+            guard measure.authoringState == .committed,
+                  measure.chordEvents.contains(where: { $0.id == committedEvents[0].id }),
+                  let paper = measure.paperLayout, paper.rowIndex == 0 else { return false }
+            return abs(paper.startFraction - 0.04) <= 0.001 && abs(paper.endFraction - 0.40) <= 0.001
         }
     }
 

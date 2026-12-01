@@ -721,7 +721,8 @@ final class ChordInkDraftRenderCoordinator {
                       let reanchored = ChordInkRetainedSplitReanchorPolicy.reanchored(
                         state: remainingState, drawing: remaining, originalLayout: sourceLayout,
                         destinationLayout: destination, sourceFrame: sourceFrame, layoutStyle: chart.layoutStyle,
-                        originalDrawing: currentDrawing, removingSourceIndices: selectedIndices)
+                        originalDrawing: currentDrawing, removingSourceIndices: selectedIndices,
+                        independentTrailingSourceIndices: hasIndependentTrailingInk ? unknownIndices : nil)
                 else { failureReason = .needsSourceRefresh; return nil }
                 remainingState = reanchored
                 retainedStructureWasReanchored = true

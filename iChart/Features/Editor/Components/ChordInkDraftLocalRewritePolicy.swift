@@ -60,7 +60,14 @@ enum ChordInkDraftLocalRewritePolicy {
 
     static func plan(for draft: ChordInkDraft, source: PKDrawing) -> Plan? {
         guard let target = try? PKDrawing(data: draft.drawingData),
-              ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(expected: source, current: source),
+              let originalIndices = wholeSourceStrokeIndices(for: target, in: source) else { return nil }
+        return Plan(draftID: draft.id, expectedSource: source, originalStrokeIndices: originalIndices)
+    }
+
+    /// Exact whole-original-stroke ownership, with the same ambiguity and
+    /// visible-fragment safeguards used by selective source rewriting.
+    static func wholeSourceStrokeIndices(for target: PKDrawing, in source: PKDrawing) -> Set<Int>? {
+        guard ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(expected: source, current: source),
               ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(expected: target, current: target) else {
             return nil
         }
@@ -84,7 +91,7 @@ enum ChordInkDraftLocalRewritePolicy {
         guard sourceFragments.indices.allSatisfy({ index in
             !originalIndices.contains(sourceFragments[index].originalIndex) || selectedFragments.contains(index)
         }) else { return nil }
-        return Plan(draftID: draft.id, expectedSource: source, originalStrokeIndices: originalIndices)
+        return originalIndices
     }
 }
 #endif
