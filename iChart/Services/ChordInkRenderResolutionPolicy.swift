@@ -82,6 +82,16 @@ enum ChordInkRenderResolutionPolicy {
 
     static func candidateTexts(for result: ChordInkRecognitionResult) -> [String] {
         guard !result.requiresTriangleQualityReview else { return [] }
+        if let online = result.onlineEvidence,
+           online.provider == OnlineChordInkResponse.provider,
+           OnlineChordInkResponse.supportedModels.contains(online.model) {
+            // Online offers already passed the server/client chord grammar.
+            // Preserve their order without inventing native confidence scores,
+            // and keep the same three-choice limit as the ordinary review UI.
+            let primary = result.match.map { [$0.displayText] } ?? []
+            return Array(ChordRecognitionCompendium.userFacingCandidateTexts(
+                from: primary + result.rawCandidates).prefix(3))
+        }
         if let personal = result.personalSuggestion {
             var baseline = result
             baseline.personalSuggestion = nil

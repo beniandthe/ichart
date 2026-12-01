@@ -50,6 +50,33 @@ struct CueTextHorizontalPlacement: Codable, Hashable {
     }
 }
 
+enum CueTextAlignment: String, Codable, CaseIterable, Hashable {
+    case left, center, right
+}
+
+/// Whole-cue formatting. Older chart readers ignore this optional object and
+/// continue to read the existing text, scale, emphasis and attachment fields.
+struct CueTextFormatting: Codable, Hashable {
+    var isBold: Bool
+    var isItalic: Bool
+    var alignment: CueTextAlignment?
+
+    init(isBold: Bool = false, isItalic: Bool = false, alignment: CueTextAlignment? = nil) {
+        self.isBold = isBold
+        self.isItalic = isItalic
+        self.alignment = alignment
+    }
+
+    private enum CodingKeys: String, CodingKey { case isBold, isItalic, alignment }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        isBold = try values.decodeIfPresent(Bool.self, forKey: .isBold) ?? false
+        isItalic = try values.decodeIfPresent(Bool.self, forKey: .isItalic) ?? false
+        alignment = try values.decodeIfPresent(CueTextAlignment.self, forKey: .alignment)
+    }
+}
+
 struct CueText: Identifiable, Codable, Hashable {
     var id: UUID
     var text: String
@@ -64,6 +91,11 @@ struct CueText: Identifiable, Codable, Hashable {
     /// Explicit displacement from the automatic lane, with verticalOffset
     /// retained as the constrained fallback for earlier chart readers.
     var manualVerticalOffset: Double?
+    var formatting: CueTextFormatting?
+
+    var resolvedAlignment: CueTextAlignment {
+        formatting?.alignment ?? (position == .trailingEdge ? .right : .left)
+    }
 
     init(
         id: UUID,
@@ -76,7 +108,8 @@ struct CueText: Identifiable, Codable, Hashable {
         verticalOffset: Double = 0,
         rawInput: String? = nil,
         horizontalPlacement: CueTextHorizontalPlacement? = nil,
-        manualVerticalOffset: Double? = nil
+        manualVerticalOffset: Double? = nil,
+        formatting: CueTextFormatting? = nil
     ) {
         self.id = id
         self.text = text
@@ -89,6 +122,7 @@ struct CueText: Identifiable, Codable, Hashable {
         self.verticalOffset = Self.clampedVerticalOffset(self.manualVerticalOffset ?? verticalOffset)
         self.rawInput = rawInput
         self.horizontalPlacement = horizontalPlacement
+        self.formatting = formatting
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -103,6 +137,7 @@ struct CueText: Identifiable, Codable, Hashable {
         case rawInput
         case horizontalPlacement
         case manualVerticalOffset
+        case formatting
     }
 
     init(from decoder: Decoder) throws {
@@ -122,6 +157,7 @@ struct CueText: Identifiable, Codable, Hashable {
         manualVerticalOffset = Self.finiteManualVerticalOffset(
             try container.decodeIfPresent(Double.self, forKey: .manualVerticalOffset)
         )
+        formatting = try container.decodeIfPresent(CueTextFormatting.self, forKey: .formatting)
     }
 
     static let defaultScale: Double = 1

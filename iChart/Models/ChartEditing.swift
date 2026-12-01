@@ -953,8 +953,11 @@ extension Chart {
             return false
         }
 
+        let hasDeletableMeasure = usesPaperMeasureLayout
+            ? canDeleteFinalPaperMeasures(in: [measureID]) : measures.count > 1
         return canClearFirstMeasureTrailingBarline(at: location)
-            || (measures.count > 1 && (layoutStyle == .simpleChordSheet || !hasFreeInkArticulations(in: [measureID])))
+            || (hasDeletableMeasure
+                && (layoutStyle == .simpleChordSheet || !hasFreeInkArticulations(in: [measureID])))
     }
 
     func canDeleteMeasures(from startMeasureID: UUID, through endMeasureID: UUID) -> Bool {
@@ -964,7 +967,9 @@ extension Chart {
 
         let flattenedMeasures = measures
         let removedMeasureIDs = Set(flattenedMeasures[deletionRange].map(\.id))
-        return deletionRange.count < flattenedMeasures.count
+        let hasDeletableRange = usesPaperMeasureLayout
+            ? canDeleteFinalPaperMeasures(in: removedMeasureIDs) : deletionRange.count < flattenedMeasures.count
+        return hasDeletableRange
             && (layoutStyle == .simpleChordSheet || !hasFreeInkArticulations(in: removedMeasureIDs))
     }
 
@@ -1539,7 +1544,11 @@ extension Chart {
         let normalizedData = assumesNormalizedPersistentInk
             ? normalizedNonemptyPersistentInkData(drawingData)
             : normalizedPersistentInkDrawingData(drawingData)
-        let normalizedCoordinateSpace = persistentInkCoordinateSpace(coordinateSpace, for: normalizedData)
+        let savedSpace = LeadSheetFreeInkDocumentLayoutPolicy.savedPageCoordinateSpace(for: self)
+        let requestedSpace = normalizedData == nil
+            ? savedSpace ?? coordinateSpace : coordinateSpace ?? savedSpace
+        let normalizedCoordinateSpace = LeadSheetFreeInkDocumentLayoutPolicy.retainedPageCoordinateSpace(
+            requestedSpace, drawingData: normalizedData, legacyArticulations: freeInkArticulations)
         guard pageHandwrittenNotationData != normalizedData
             || pageHandwrittenNotationCoordinateSpace != normalizedCoordinateSpace else {
             return false
@@ -3120,6 +3129,15 @@ extension Chart {
     }
 
     @discardableResult
+    mutating func setCueTextFormatting(_ cueTextID: UUID, to formatting: CueTextFormatting?) -> Bool {
+        guard let index = cueTexts.firstIndex(where: { $0.id == cueTextID }),
+              measure(id: cueTexts[index].anchorMeasureID) != nil else { return false }
+        cueTexts[index].formatting = formatting
+        updatedAt = .now
+        return true
+    }
+
+    @discardableResult
     mutating func resizeCueText(_ cueTextID: UUID, byScaleDelta delta: Double) -> Bool {
         guard let cueText = cueText(id: cueTextID) else {
             return false
@@ -3990,7 +4008,7 @@ extension Chart {
     private func canClearFirstMeasureTrailingBarline(
         at location: (systemIndex: Int, measureIndex: Int)
     ) -> Bool {
-        flattenedMeasureIndex(for: location) == 0
+        !usesPaperMeasureLayout && flattenedMeasureIndex(for: location) == 0
             && systems[location.systemIndex].measures[location.measureIndex].barlineAfter != .single
     }
 
@@ -4011,6 +4029,7 @@ extension Chart {
         for removedMeasure in removedMeasures {
             removeAnnotations(attachedTo: removedMeasure, fromRemainingMeasures: &flattenedMeasures)
         }
+        flattenedMeasures = paperMeasuresClosingDeletedIntervals(flattenedMeasures, removing: removedIDs)
         rebuildSystems(using: flattenedMeasures)
         reanchorSimpleArticulationsToExistingChords()
     }

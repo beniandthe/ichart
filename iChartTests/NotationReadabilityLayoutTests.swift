@@ -254,16 +254,29 @@ final class NotationReadabilityLayoutTests: XCTestCase {
                 XCTAssertEqual(measure.staffFrame.height, originalMeasure.staffFrame.height, accuracy: 0.001)
                 XCTAssertEqual(chord.renderFontSize, originalChord.renderFontSize)
                 XCTAssertEqual(chord.frame.height, originalChord.frame.height, accuracy: 0.001)
-                for page in layout.pages {
-                    let systems = layout.systems.filter { page.systemIDs.contains($0.id) }
-                    for (previous, next) in zip(systems, systems.dropFirst()) {
-                        XCTAssertLessThanOrEqual(
-                            previous.spacingContentBounds(for: chart).maxY + 0.5,
-                            next.spacingContentBounds(for: chart).minY + 0.001,
-                            "Readable notation must clear the next system at \(density)."
-                        )
+                var musicalChart = chart
+                // Repeat dots keep their local chord safety padding. They
+                // cannot change the staff/system/page geometry compared here.
+                musicalChart.roadmapObjects.removeAll { $0.type != .repeatSpan }
+                musicalChart.cueTexts = []
+                musicalChart.sectionLabels = []
+                let musicalLayout = LeadSheetPageLayoutEngine.pageLayout(for: musicalChart, pageSize: pageSize)
+                func pageOwners(_ source: LeadSheetPageLayout) -> [[UUID]] {
+                    source.pages.map { page in
+                        source.systems.filter { page.systemIDs.contains($0.id) }.flatMap(\.measures).compactMap(\.sourceMeasureID)
                     }
                 }
+                XCTAssertEqual(layout.pages.map(\.frame), musicalLayout.pages.map(\.frame))
+                XCTAssertEqual(pageOwners(layout), pageOwners(musicalLayout))
+                XCTAssertEqual(layout.systems.map(\.frame), musicalLayout.systems.map(\.frame))
+                XCTAssertEqual(layout.systems.map(\.staffLineYPositions), musicalLayout.systems.map(\.staffLineYPositions))
+                let actual = layout.systems.flatMap(\.measures)
+                let expected = musicalLayout.systems.flatMap(\.measures)
+                XCTAssertEqual(actual.map(\.staffFrame), expected.map(\.staffFrame))
+                XCTAssertEqual(actual.map(\.chordBandFrame), expected.map(\.chordBandFrame))
+                XCTAssertEqual(actual.map(\.chordLayouts), expected.map(\.chordLayouts))
+                XCTAssertEqual(actual.map { $0.noteLayouts.map { $0.paintedBounds(for: chart) } },
+                    expected.map { $0.noteLayouts.map { $0.paintedBounds(for: musicalChart) } })
             }
         }
     }

@@ -12,7 +12,7 @@ final class EditorCommandLayoutPolicyTests: XCTestCase {
         XCTAssertTrue(editor.contains("if canResetSelectedChordWidth {"))
         XCTAssertTrue(editor.contains("title: \"Reset Width\""))
         XCTAssertTrue(editor.contains("action: resetSelectedChordWidth"))
-        XCTAssertTrue(editor.contains("Text(EditorChordWidthAdjustmentPolicy.selectionInstruction)"))
+        XCTAssertTrue(editor.contains(".accessibilityHint(EditorChordWidthAdjustmentPolicy.selectionInstruction)"))
         XCTAssertTrue(editor.contains("EditorChordWidthAdjustmentPolicy.resetWidth("))
         XCTAssertTrue(editor.contains("for: selectedChordID, in: &chart, pageSize: latestEditorContentSize"))
         XCTAssertEqual(EditorCommandLayoutPolicy.primaryDestinations, [.select, .chords, .ink, .measures, .repeats])
@@ -96,9 +96,9 @@ final class EditorCommandLayoutPolicyTests: XCTestCase {
 
     func testQuickStartKeepsOptionalExitAndCoreTargetsClear() {
         XCTAssertNil(IChartEditorGuidedTourStep.setup.forwardActionTitle)
-        XCTAssertEqual(IChartEditorGuidedTourStep.writeChords.targetText, "Write & Render • write C, F, G, C")
+        XCTAssertEqual(IChartEditorGuidedTourStep.writeChords.targetText, "Write & Render • C | F | G | C |")
         XCTAssertEqual(IChartEditorGuidedTourStep.renderChords.targetText, "Check notation • review remaining ink")
-        XCTAssertEqual(IChartEditorGuidedTourStep.shapeForm.targetText, "Measures • Add One After / Row Actions")
+        XCTAssertEqual(IChartEditorGuidedTourStep.shapeForm.targetText, "Measures • Add bar after")
         XCTAssertEqual(IChartEditorGuidedTourStep.addCue.targetText, "Add Text")
         XCTAssertEqual(IChartEditorGuidedTourStep.export.forwardActionTitle, "Skip Export")
         XCTAssertEqual(IChartEditorGuidedTourStep.finish.forwardActionTitle, "Done")

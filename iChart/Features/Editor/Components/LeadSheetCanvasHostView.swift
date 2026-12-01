@@ -1600,6 +1600,14 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             guard oldValue != chart else {
                 return
             }
+            if let receipt = consumedChordSource,
+               chart.id != receipt.chart.id
+                || LeadSheetCanvasChartUpdatePolicy.requiresLayoutRefresh(
+                    previousChart: receipt.chart, nextChart: chart) {
+                consumedChordSource = nil
+            }
+            let layoutChanged = LeadSheetCanvasChartUpdatePolicy.requiresLayoutRefresh(
+                previousChart: oldValue, nextChart: chart)
             if activePaperMeasureMove != nil {
                 cancelPaperMeasureMove()
             }
@@ -1613,10 +1621,15 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             let resizedMeasureWasRemoved = activeMeasureResizeDrag.map {
                 chart.id != oldValue.id || chart.measure(id: $0.measureID) == nil
             } ?? false
+            // A surviving owner can still have stale captured row geometry
+            // after a neighbor, meter or layout edit. Ink/timestamp echoes do
+            // not change that geometry and must leave the active resize alone.
+            let resizedMeasureGeometryChanged = activeMeasureResizeDrag != nil && layoutChanged
             let movedMarkerWasRemoved = activeRoadmapMarkerEditDrag.map {
                 chart.id != oldValue.id || chart.roadmapObject(id: $0.markerID) == nil
             } ?? false
-            if chart.id != oldValue.id || resizedMeasureWasRemoved || movedMarkerWasRemoved {
+            if chart.id != oldValue.id || resizedMeasureWasRemoved
+                || resizedMeasureGeometryChanged || movedMarkerWasRemoved {
                 cancelRenderedObjectGesture()
             }
             if !endingEditInteraction.isCompatible(chart: chart, pageLayout: pageLayout,
@@ -1683,10 +1696,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                chart.cueText(id: activeCueTextMoveDrag.cueTextID) == nil {
                 self.activeCueTextMoveDrag = nil
             }
-            if LeadSheetCanvasChartUpdatePolicy.requiresLayoutRefresh(
-                previousChart: oldValue,
-                nextChart: chart
-            ) {
+            if layoutChanged {
                 // An engraving edit can invalidate the deleted mark's anchor.
                 if activeChartUpdateReason != .deleteFreeInkArticulation,
                    lastDeletedFreeInkArticulation != nil {
@@ -1900,6 +1910,12 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         updateInkCanvasFocus()
     }
 
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        // Reject a newly suspended editor immediately without changing UIKit
+        // availability inside SwiftUI's active representable update.
+        !isInteractionSuspended && super.point(inside: point, with: event)
+    }
+
     private func applyInkCanvasAvailability() {
         let allowsEditorInteraction = !isInteractionSuspended
         if isUserInteractionEnabled != allowsEditorInteraction {
@@ -1909,39 +1925,41 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         if pageInkCanvasView.isHidden != hidesInkCanvas {
             pageInkCanvasView.isHidden = hidesInkCanvas
         }
-        if pageInkCanvasView.isUserInteractionEnabled != wantsInkCanvasInteraction {
-            pageInkCanvasView.isUserInteractionEnabled = wantsInkCanvasInteraction
+        let allowsInkInteraction = allowsEditorInteraction && wantsInkCanvasInteraction
+        if pageInkCanvasView.isUserInteractionEnabled != allowsInkInteraction {
+            pageInkCanvasView.isUserInteractionEnabled = allowsInkInteraction
         }
     }
 
     private func updateInkCanvasFocus() {
+        // PencilKit can focus an internal descendant while the canvas reports
+        // isFirstResponder == false. Hiding or disabling either view can still
+        // resign that descendant and synchronously query SwiftUI's responder
+        // graph. Gate new input now; defer every responder-affecting setter.
+        pageInkCanvasView.acceptsInkInput = !isInteractionSuspended
+            && wantsInkCanvasVisible && wantsInkCanvasInteraction
         let wantsFocus = shouldOwnInkFocus
+        let changesAvailability = isUserInteractionEnabled != !isInteractionSuspended
+            || pageInkCanvasView.isHidden != !wantsInkCanvasVisible
+            || pageInkCanvasView.isUserInteractionEnabled
+                != (!isInteractionSuspended && wantsInkCanvasInteraction)
         let changesFocus = pageInkCanvasView.isFirstResponder != wantsFocus
-        if !wantsFocus || !pageInkCanvasView.isFirstResponder {
-            pageInkCanvasView.allowsFirstResponder = false
-        } else {
-            pageInkCanvasView.allowsFirstResponder = true
-        }
-        // Hiding or disabling a focused UIKit view resigns it synchronously,
-        // and re-enabling or unhiding an eligible responder can synchronously
-        // promote it via UIView._promoteSelfOrDescendantToFirstResponderIfNecessary.
-        // Keep first-responder admission disabled until the deferred turn so
-        // responder changes never reenter SwiftUI's active AttributeGraph pass.
-        if !pageInkCanvasView.isFirstResponder || !changesFocus {
-            applyInkCanvasAvailability()
-        }
-
-        guard changesFocus, !isInkFocusUpdatePending else { return }
+        guard changesAvailability || changesFocus || isInkFocusUpdatePending else { return }
+        pageInkCanvasView.allowsFirstResponder = false
+        guard !isInkFocusUpdatePending else { return }
         isInkFocusUpdatePending = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.isInkFocusUpdatePending = false
+            // Resolve current intent rather than replaying an earlier mode or
+            // panel state after rapid tool changes.
             let wantsFocus = self.shouldOwnInkFocus
-            self.pageInkCanvasView.allowsFirstResponder = wantsFocus
-            if !wantsFocus, self.pageInkCanvasView.isFirstResponder {
-                self.pageInkCanvasView.resignFirstResponder()
+            self.pageInkCanvasView.allowsFirstResponder = false
+            if !wantsFocus {
+                self.pageInkCanvasView.endEditing(true)
             }
             self.applyInkCanvasAvailability()
+            self.pageInkCanvasView.allowsFirstResponder = wantsFocus
             if wantsFocus, !self.pageInkCanvasView.isFirstResponder {
                 self.pageInkCanvasView.becomeFirstResponder()
             }
@@ -1954,6 +1972,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 return
             }
 
+            consumedChordSource = nil
             cancelAutomaticFreeInkArticulation()
             cancelFreeInkArticulationDrag()
             selectedFreeInkArticulationID = nil
@@ -2128,6 +2147,16 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     private let renderedEditHitOverlayView = RenderedEditHitOverlayView()
     private let parentScrollGestureGate = LeadSheetParentScrollGestureGate()
     private let chordInkRecognizer: any ChordInkRecognizing
+    /// Shared by both chart styles; tests supply a fake instead of sending ink.
+    var chordInkOnlineRecognizer: (any OnlineChordInkRecognizing)? = IChartOnlineChordRecognition.recognizer {
+        didSet {
+            // Mode setup can initialize the lazy session before a dependency is
+            // supplied. Changing readers must not retain that old provider or
+            // let its in-flight answer publish into the replacement session.
+            chordInkRecognitionSession.cancelPendingWork()
+            chordInkRecognitionSession = makeChordInkRecognitionSession()
+        }
+    }
     private let chordInkAutomaticFallbackRecognizers: [any ChordInkAutomaticFallbackRecognizing]
     private var chordInkRecognitionOptions: ChordInkRecognitionOptions {
         var options = ChordInkRecognitionOptions.live
@@ -2161,13 +2190,17 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         label: "com.ichart.chord-ink-preparation",
         qos: .userInitiated
     )
-    private lazy var chordInkRecognitionSession = ChordInkRecognitionSession(
-        queue: chordInkRecognitionQueue,
-        recognizer: chordInkRecognizer,
-        personalProfile: HandwritingPersonalizationProductPolicy.isAvailable ? .shared : nil,
-        allowsPersonalInk: HandwritingPersonalizationProductPolicy.isAvailable,
-        automaticFallbackRecognizers: chordInkAutomaticFallbackRecognizers
-    )
+    private lazy var chordInkRecognitionSession = makeChordInkRecognitionSession()
+    private func makeChordInkRecognitionSession() -> ChordInkRecognitionSession {
+        ChordInkRecognitionSession(
+            queue: chordInkRecognitionQueue,
+            recognizer: chordInkRecognizer,
+            onlineRecognizer: chordInkOnlineRecognizer,
+            personalProfile: HandwritingPersonalizationProductPolicy.isAvailable ? .shared : nil,
+            allowsPersonalInk: HandwritingPersonalizationProductPolicy.isAvailable,
+            automaticFallbackRecognizers: chordInkAutomaticFallbackRecognizers
+        )
+    }
     private lazy var inkSerializationSession = LeadSheetInkSerializationSession(
         queue: inkSerializationQueue
     )
@@ -2283,6 +2316,15 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         action: #selector(handleChordInkConfirmTap(_:))
     )
     private var isSyncingInkCanvasFromModel = false
+    private struct ConsumedChordSource {
+        let chart: Chart
+        let scopeIdentity: LeadSheetActiveInkScope.Identity
+        let frame: CGRect
+        let coordinateSpace: PersistentInkCoordinateSpace?
+        let source: ChordInkConsumedSourceReceipt
+    }
+    private var consumedChordSource: ConsumedChordSource?
+    private var pendingInkRenderingAcknowledgementRevision: UInt64?
     private struct ManualChordPreviewContext: Equatable {
         let revision: UInt64
         let scope: ChordInkEditedTargetSessionState.Scope
@@ -2340,9 +2382,13 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     private var chordInkRecognitionRequestState = LeadSheetChordInkRecognitionRequestState()
     private var activeMeasureResizeDrag: ActiveMeasureResizeDrag? {
         didSet {
-            if activeMeasureResizeDrag == nil { measureResizePreviewLayer.removeFromSuperlayer() }
+            if activeMeasureResizeDrag == nil {
+                paperMeasureResizeSourcePositions.removeAll(keepingCapacity: true)
+                measureResizePreviewLayer.removeFromSuperlayer()
+            }
         }
     }
+    private var paperMeasureResizeSourcePositions: [UUID: PaperMeasureLayout] = [:]
     private let measureResizePreviewLayer = CALayer()
     private let measureResizePreviewSelection = CAShapeLayer()
     private let measureResizePreviewGuides = CAShapeLayer()
@@ -2879,8 +2925,13 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         LeadSheetLiveInkCanvasAppearancePolicy.configure(pageInkCanvasView)
         pageInkCanvasView.delegate = self
         pageInkCanvasView.liveInkInputBeganHandler = { [weak self] in
-            self?.cancelPendingInkSessionScheduledWork()
-            self?.beginChordInkEvaluationInputIfNeeded()
+            guard let self else { return }
+            self.consumedChordSource = nil
+            self.cancelPendingInkSessionScheduledWork(
+                preservesIncrementalTargets: self.usesIncrementalChordRecognition,
+                preservesAutomaticPreparation: self.usesIncrementalChordRecognition,
+                preservingManualSourcesIn: self.currentManualResourceLeaseDrawing())
+            self.beginChordInkEvaluationInputIfNeeded()
         }
         pageInkCanvasView.manualEraseHandler = { [weak self] startPoint, endPoint in
             self?.eraseActiveInk(from: startPoint, to: endPoint)
@@ -3003,6 +3054,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     private func handleAuthoringUndoRedoMutation(_ notification: Notification) {
         guard let manager = notification.object as? UndoManager,
               manager === pageInkCanvasView.undoManager || manager === undoManager else { return }
+        consumedChordSource = nil
         cancelAutomaticFreeInkArticulation()
     }
 
@@ -5194,6 +5246,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         guard canvasView === pageInkCanvasView else { return }
+        consumedChordSource = nil
         beginAutomaticFreeInkArticulationInput()
         isUsingInkTool = true
         if activeInkAuthoringSessionRole() == .chord {
@@ -5252,6 +5305,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             return
         }
 
+        reconcileConsumedChordSourceIfNeeded(in: canvasView)
         let drawing = canvasView.drawing
         if canvasView === pageInkCanvasView, activeInkAuthoringSessionRole() == .chord {
             chordDraftRenderCoordinator?.lastInputAt = Date()
@@ -5267,6 +5321,75 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             strokeCount: strokeCount,
             lastStroke: strokes.last
         )
+    }
+
+    func canvasViewDidFinishRendering(_ canvasView: PKCanvasView) {
+        guard canvasView === pageInkCanvasView, !isSyncingInkCanvasFromModel,
+              !isUsingInkTool else { return }
+        let revision = inkDrawingRevision
+        guard pendingInkRenderingAcknowledgementRevision != revision else { return }
+        pendingInkRenderingAcknowledgementRevision = revision
+        // Rendering acknowledgements may arrive while UIKit is painting a
+        // representable. Keep model callbacks outside that turn, and discard
+        // this check if newer input has already established another revision.
+        DispatchQueue.main.async { [weak self, weak canvasView] in
+            guard let self, let canvasView,
+                  self.pendingInkRenderingAcknowledgementRevision == revision else { return }
+            self.pendingInkRenderingAcknowledgementRevision = nil
+            guard self.inkDrawingRevision == revision, !self.isSyncingInkCanvasFromModel,
+                  !self.isUsingInkTool, canvasView === self.pageInkCanvasView else { return }
+            self.reconcileConsumedChordSourceIfNeeded(in: canvasView)
+            let drawing = canvasView.drawing
+            let strokes = drawing.strokes
+            guard strokes.count != self.activeCanvasStrokeCount else { return }
+            self.updateActiveCanvasStrokeCount(strokes.count)
+            self.handleActiveCanvasDrawingChange(eventName: "canvas_rendered_source_count_changed",
+                drawing: drawing, strokeCount: strokes.count, lastStroke: strokes.last)
+        }
+    }
+
+    private func recordConsumedChordSource(
+        before: PKDrawing, retained: PKDrawing, committedChart: Chart, scope: LeadSheetActiveInkScope
+    ) {
+        guard case .chords = scope,
+              let source = ChordInkConsumedSourceReceipt(before: before, retained: retained) else {
+            consumedChordSource = nil
+            return
+        }
+        consumedChordSource = ConsumedChordSource(chart: committedChart, scopeIdentity: scope.identity,
+            frame: scope.frame, coordinateSpace: persistedCoordinateSpace(for: scope), source: source)
+    }
+
+    private func reconcileConsumedChordSourceIfNeeded(in canvasView: PKCanvasView) {
+        guard canvasView === pageInkCanvasView, let receipt = consumedChordSource else { return }
+        guard !isUsingInkTool, interactionMode.allowsChordInkEditing,
+              chart.id == receipt.chart.id,
+              !LeadSheetCanvasChartUpdatePolicy.requiresLayoutRefresh(previousChart: receipt.chart, nextChart: chart),
+              let scope = activeInkScope(), case .chords = scope,
+              activeCanvasScope?.identity == receipt.scopeIdentity,
+              scope.frame == receipt.frame,
+              persistedCoordinateSpace(for: scope) == receipt.coordinateSpace else {
+            consumedChordSource = nil
+            return
+        }
+        let current = canvasView.drawing
+        guard let corrected = receipt.source.removingReappearedSource(from: current) else { return }
+        // Correct only exact already-consumed originals, before this delegate
+        // can mark them as new handwriting or persist them over the remainder.
+        // No timer, redraw guess, extra recognition gate or Free Ink mutation.
+        isSyncingInkCanvasFromModel = true
+        canvasView.drawing = corrected
+        isSyncingInkCanvasFromModel = false
+        let resident = canvasView.drawing
+        let serialization = LeadSheetPersistentInkColorPolicy.serialization(for: resident)
+        inkPersistenceCoordinator.recordPendingPersistedInk(activeInkScope: scope,
+            drawingData: serialization.drawingData,
+            coordinateSpace: resident.strokes.isEmpty ? nil : persistedCoordinateSpace(for: scope))
+        ChordLaneLocalBreadcrumbs.record("reconcile_consumed_chord_source", fields: [
+            "beforeStrokes": current.strokes.count,
+            "intendedStrokes": corrected.strokes.count,
+            "residentStrokes": resident.strokes.count
+        ])
     }
 
     private func handleActiveCanvasDrawingChange(
@@ -6151,7 +6274,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         setNeedsDisplay()
     }
 
-    private func paperMeasureResizeFrame(
+    private func paperMeasureRequestedResizeFrame(
         _ drag: ActiveMeasureResizeDrag, translationX: CGFloat, rowFrame: CGRect
     ) -> CGRect {
         let minimumWidth = min(drag.initialFrame.width, max(12, rowFrame.width * 0.015))
@@ -6163,6 +6286,23 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         } else {
             frame.size.width = max(minimumWidth, min(rowFrame.maxX, frame.maxX + translationX) - frame.minX)
         }
+        return frame
+    }
+
+    private func paperMeasureResizeFrame(
+        _ drag: ActiveMeasureResizeDrag, translationX: CGFloat, rowFrame: CGRect
+    ) -> CGRect {
+        var frame = paperMeasureRequestedResizeFrame(drag, translationX: translationX, rowFrame: rowFrame)
+        guard let positions = PaperMeasureResizeProposal.positions(
+            resizing: drag.measureID,
+            startFraction: Double((frame.minX - rowFrame.minX) / rowFrame.width),
+            endFraction: Double((frame.maxX - rowFrame.minX) / rowFrame.width),
+            among: paperMeasureResizeSourcePositions),
+              let selected = positions[drag.measureID] else { return drag.initialFrame }
+        // Preview the exact selected bounds that the model will commit. The
+        // lightweight proposal shares edge/overlap policy with resizePaperMeasure.
+        frame.origin.x = rowFrame.minX + CGFloat(selected.startFraction) * rowFrame.width
+        frame.size.width = CGFloat(selected.widthFraction) * rowFrame.width
         return frame
     }
 
@@ -6408,6 +6548,15 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         case .began:
             let location = recognizer.location(in: self)
             activeMeasureResizeDrag = measureResizeHandleHitTarget(at: location)
+            if let drag = activeMeasureResizeDrag, drag.paperRowFrame != nil {
+                // Capture once: Pencil samples must not scan/decode saved ink
+                // or build a modified Chart to preview a shared boundary.
+                paperMeasureResizeSourcePositions = chart.paperMeasureMovePositions(for: drag.measureID) ?? [:]
+                guard !paperMeasureResizeSourcePositions.isEmpty else {
+                    activeMeasureResizeDrag = nil
+                    return
+                }
+            }
             if activeMeasureResizeDrag != nil {
                 editorPerformanceMetrics.recordDragState(kind: .measureResize, state: recognizer.state)
                 beginMeasureResizePreview()
@@ -6457,7 +6606,9 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 return
             }
             if let rowFrame = activeMeasureResizeDrag.paperRowFrame {
-                let frame = paperMeasureResizeFrame(activeMeasureResizeDrag,
+                // Submit the original request: preview and model each apply
+                // the shared proposal once to the same captured row geometry.
+                let frame = paperMeasureRequestedResizeFrame(activeMeasureResizeDrag,
                     translationX: translationX, rowFrame: rowFrame)
                 let changed = updatedChart.resizePaperMeasure(activeMeasureResizeDrag.measureID,
                     startFraction: Double((frame.minX - rowFrame.minX) / rowFrame.width),
@@ -7667,6 +7818,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             )
         }
         if hasResidentGeometryChange, !didReprojectActiveCanvas {
+            consumedChordSource = nil
             // An origin-only frame change still invalidates captured targeting
             // geometry even though the drawing's local coordinates are equal.
             invalidatePendingInkWorkAfterProgrammaticCanvasChange(
@@ -8319,6 +8471,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             return true
         }
 
+        consumedChordSource = nil
         let projectionDrawing: PKDrawing
         let projectionCoordinateSpace: PersistentInkCoordinateSpace
         if activeInkScope.identity == .page {
@@ -8456,7 +8609,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         activeRole: LeadSheetInkAuthoringSessionRole?
     ) {
         cancelPendingInkSessionScheduledWork(preservesIncrementalTargets: usesIncrementalChordRecognition,
-            preservesAutomaticPreparation: usesIncrementalChordRecognition)
+            preservesAutomaticPreparation: usesIncrementalChordRecognition,
+            preservingManualSourcesIn: activeRole == .chord ? currentManualResourceLeaseDrawing() : nil)
         guard !hasDeferredActiveInkGeometrySync else { return }
         let evaluationRequestID: UUID?
         if activeRole == .chord {
@@ -8486,8 +8640,17 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         )
     }
 
+    private func currentManualResourceLeaseDrawing() -> PKDrawing? {
+        guard manualRenderWithPreview, recognizesChordInk,
+              interactionMode.allowsChordInkEditing,
+              activeInkAuthoringSessionRole() == .chord,
+              !hasDeferredActiveInkGeometrySync else { return nil }
+        return pageInkCanvasView.drawing
+    }
+
     private func cancelPendingInkSessionScheduledWork(
-        preservesIncrementalTargets: Bool = false, preservesAutomaticPreparation: Bool = false
+        preservesIncrementalTargets: Bool = false, preservesAutomaticPreparation: Bool = false,
+        preservingManualSourcesIn manualSourceDrawing: PKDrawing? = nil
     ) {
         inkSchedulingCoordinator.cancelAll()
         if !preservesAutomaticPreparation || !usesIncrementalChordRecognition {
@@ -8499,13 +8662,15 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         if preservesIncrementalTargets {
             chordInkRecognitionSession.cancelBatchWork()
         } else {
-            chordInkRecognitionSession.cancelPendingWork()
+            chordInkRecognitionSession.cancelPendingWork(preservingManualSourcesIn: manualSourceDrawing)
             resetIncrementalChordRecognition()
         }
         rhythmicNotationAnalysisSession.cancelPendingWork()
     }
 
-    private func resetIncrementalChordRecognition() {
+    private func resetIncrementalChordRecognition(
+        replacingOnlineSources requests: [ChordInkRecognitionSessionRequest]? = nil
+    ) {
         chordDraftRenderCoordinator?.renderSessionReadyAt = nil
         incrementalChordDraftState.reset()
         incrementalChordCensusRevision = nil
@@ -8513,7 +8678,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         incrementalChordCensusScope = nil
         incrementalChordProfileRevision = nil
         incrementalChordOptions = nil
-        chordInkRecognitionSession.cancelIncrementalWork()
+        chordInkRecognitionSession.cancelIncrementalWork(replacingOnlineSources: requests)
     }
 
     private func scheduleFreshAutomaticChordCensusIfNeeded() {
@@ -9314,7 +9479,10 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         }
         if incrementalChordCensusScope != context || incrementalChordProfileRevision != profileRevision
             || incrementalChordOptions != chordInkRecognitionOptions {
-            resetIncrementalChordRecognition()
+            // These successor requests have passed the current source/revision
+            // checks above. Invalidate old placement work while atomically
+            // leasing only the unchanged inputs in this validated census.
+            resetIncrementalChordRecognition(replacingOnlineSources: requests)
         }
         incrementalChordCensusScope = context
         incrementalChordCensusRevision = revision
@@ -10207,6 +10375,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         if let retained = outcome.retainedDraft {
             consumeSelectiveChordOutcome(chart: outcome.chart, drawing: retained.drawing, state: retained.state, scope: scope)
         } else {
+            recordConsumedChordSource(before: sourceDrawing, retained: PKDrawing(), committedChart: outcome.chart, scope: scope)
             cancelPendingInkSessionScheduledWork()
             inkPersistenceCoordinator.recordPendingPersistedInk(
                 activeInkScope: scope,
@@ -10318,6 +10487,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     private func consumeSelectiveChordOutcome(
         chart updatedChart: Chart, drawing: PKDrawing, state: ChordPreviewState, scope: LeadSheetActiveInkScope
     ) {
+        recordConsumedChordSource(before: pageInkCanvasView.drawing, retained: drawing,
+            committedChart: updatedChart, scope: scope)
         // Selective consumption has the same synchronous live-source authority
         // as manual rendering. Retained ink is recorded before publishing the
         // new model so an older pending writeback cannot restore used strokes.
@@ -10387,6 +10558,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 coordinateSpace: persistedCoordinateSpace(for: scope)
               ) else { return nil }
 
+        consumedChordSource = nil
         cancelPendingInkSessionScheduledWork()
         inkPersistenceCoordinator.recordPendingPersistedInk(
             activeInkScope: scope, drawingData: outcome.chart.pageHandwrittenChordData,
@@ -10413,6 +10585,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         }
 
         lastHandledChordDraftRenderInvalidationRequestID = requestID
+        consumedChordSource = nil
         ChordLaneLocalBreadcrumbs.record(
             "chord_draft_render_invalidation",
             fields: [
@@ -10757,6 +10930,20 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     private func currentCanvasDrawingSerialization(
         activeInkScope: LeadSheetActiveInkScope?
     ) -> LeadSheetPersistentInkSerialization {
+        if activeCanvasStrokeCount == 0, !pageInkCanvasView.drawing.strokes.isEmpty {
+            // A late SDK update can precede its drawing delegate. Cached zero
+            // is never authority to serialize a nonempty resident canvas as nil.
+            reconcileConsumedChordSourceIfNeeded(in: pageInkCanvasView)
+            let residentStrokeCount = pageInkCanvasView.drawing.strokes.count
+            if residentStrokeCount > 0 {
+                updateActiveCanvasStrokeCount(residentStrokeCount)
+                advanceInkDrawingRevision()
+                if let activeInkScope,
+                   let role = LeadSheetInkAuthoringSessionRole.resolve(activeInkScope: activeInkScope) {
+                    inkAuthoringSessionState.markDirty(role)
+                }
+            }
+        }
         if let activeInkScope,
            let cachedSerialization = inkSerializationCache.serialization(
                drawingRevision: inkDrawingRevision,

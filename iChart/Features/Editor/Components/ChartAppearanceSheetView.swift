@@ -66,7 +66,7 @@ struct ChartAppearanceSheetView: View {
                 Section {
                     EditorSheetInstruction(title: panel.instructionTitle, steps: [
                         panel.instruction(for: chart.layoutStyle),
-                        "Changes apply immediately to this chart and its exported PDF."
+                        "Changes apply immediately to this chart and to future PDF exports."
                     ] + (panel == .notationFont && !canUsePremiumFonts ? [
                         "Petaluma, MuseJazz, and Finale Jazz require Pro to apply. Fonts already saved in a chart stay in use."
                     ] : []))
@@ -87,8 +87,11 @@ struct ChartAppearanceSheetView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
+                    Button {
                         dismiss()
+                    } label: {
+                        EditorPictographLabel(title: "Done")
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                 }
             }
@@ -197,7 +200,7 @@ struct ChartAppearanceSheetView: View {
         } header: {
             Text("Notation Readability")
         } footer: {
-            Text("Applies to this chart and its exported PDF.")
+            Text("Changes apply to this chart now and to future PDF exports.")
         }
     }
 
@@ -461,6 +464,6 @@ private struct AppearanceChoiceRow: View {
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .accessibilityHint(requiresUpgrade
             ? "Opens Pro font options. The chart keeps its current fonts."
-            : "Applies immediately to this chart and its PDF")
+            : "Updates this chart now; future PDF exports use the changes.")
     }
 }

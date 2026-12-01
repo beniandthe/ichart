@@ -326,6 +326,118 @@ final class PaperMeasureGestureTests: XCTestCase {
         }
     }
 
+    func testNeighborDeletionCancelsTheCapturedMeasureResizeInBothStyles() throws {
+        try assertCapturedResizeCancels { chart, ids in
+            XCTAssertTrue(chart.deleteMeasure(id: ids[1]))
+            XCTAssertNil(chart.measure(id: ids[1]))
+        }
+    }
+
+    func testRowReorderingCancelsTheCapturedMeasureResizeInBothStyles() throws {
+        try assertCapturedResizeCancels { chart, ids in
+            XCTAssertTrue(chart.movePaperMeasure(ids[2], toStartFraction: 0))
+        }
+    }
+
+    func testMeterChangeCancelsTheCapturedMeasureResizeInBothStyles() throws {
+        try assertCapturedResizeCancels { chart, _ in
+            chart.defaultMeter = Meter(numerator: 3, denominator: 4)
+        }
+    }
+
+    func testNotationLayoutChangeCancelsTheCapturedMeasureResizeInBothStyles() throws {
+        try assertCapturedResizeCancels { chart, _ in
+            chart.notationReadability = .performance
+        }
+    }
+
+    func testInkAndTimestampEchoesKeepTheCurrentMeasureResizeInBothStyles() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let original = try fixture(style)
+            let host = mount(original)
+            defer { host.close() }
+            let id = try XCTUnwrap(original.measures.first?.id)
+            host.canvas.selectedMeasureID = id
+            let measure = try XCTUnwrap(layout(host.canvas).systems.first?.measures.first)
+            let handle = LeadSheetMeasureResizeGeometry.handleFrames(for: measure).right
+            let start = CGPoint(x: handle.midX, y: handle.midY)
+            let pan = PaperMeasurePan(point: start, movement: .zero, state: .began, view: host.canvas)
+            let selector = NSSelectorFromString("handleMeasureResizePan:")
+            host.canvas.perform(selector, with: pan)
+            let preview = try XCTUnwrap(host.canvas.layer.sublayers?.first { $0.name == "measureResize.preview" })
+            var writes = 0
+            host.canvas.onChartChanged = { _ in writes += 1 }
+            pan.simulatedState = .changed
+            pan.point.x -= 20
+            pan.movement.x = -20
+            host.canvas.perform(selector, with: pan)
+
+            var incoming = original
+            incoming.updatedAt = original.updatedAt.addingTimeInterval(1)
+            incoming.pageHandwrittenHeaderData = stroke(from: CGPoint(x: 12, y: 10),
+                to: CGPoint(x: 26, y: 16)).dataRepresentation()
+            XCTAssertFalse(LeadSheetCanvasChartUpdatePolicy.requiresLayoutRefresh(
+                previousChart: original, nextChart: incoming))
+            host.canvas.chart = incoming
+            XCTAssertNotNil(preview.superlayer, "A persistence echo must not interrupt a valid resize")
+            pan.simulatedState = .ended
+            host.canvas.perform(selector, with: pan)
+
+            XCTAssertEqual(writes, 1)
+            XCTAssertNil(preview.superlayer)
+            XCTAssertLessThan(try XCTUnwrap(host.canvas.chart.measure(id: id)?.paperLayout).widthFraction,
+                try XCTUnwrap(original.measure(id: id)?.paperLayout).widthFraction)
+            XCTAssertEqual(host.canvas.chart.pageHandwrittenHeaderData, incoming.pageHandwrittenHeaderData)
+            XCTAssertEqual(host.canvas.chart.measure(id: id)?.chordEvents, original.measure(id: id)?.chordEvents)
+        }
+    }
+
+    private func assertCapturedResizeCancels(
+        _ edit: (inout Chart, [UUID]) throws -> Void
+    ) throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            var original = Chart.blank(title: "Changed resize row", measureCount: 3, layoutStyle: style)
+            original.hasCompletedInitialSetup = true
+            let ids = original.measures.map(\.id)
+            for row in original.systems.indices {
+                for index in original.systems[row].measures.indices {
+                    original.systems[row].measures[index].authoringState = .committed
+                    original.systems[row].measures[index].barlineAfter = .single
+                }
+            }
+            XCTAssertTrue(original.adoptPaperMeasureLayout([[
+                ids[0]: 0...0.3, ids[1]: 0.3...0.6, ids[2]: 0.6...0.9
+            ]]))
+            let host = mount(original)
+            defer { host.close() }
+            host.canvas.selectedMeasureID = ids[0]
+            let measure = try XCTUnwrap(layout(host.canvas).systems.first?.measures.first)
+            let handle = LeadSheetMeasureResizeGeometry.handleFrames(for: measure).right
+            let start = CGPoint(x: handle.midX, y: handle.midY)
+            let pan = PaperMeasurePan(point: start, movement: .zero, state: .began, view: host.canvas)
+            let selector = NSSelectorFromString("handleMeasureResizePan:")
+            host.canvas.perform(selector, with: pan)
+            let preview = try XCTUnwrap(host.canvas.layer.sublayers?.first { $0.name == "measureResize.preview" })
+            var writes = 0
+            host.canvas.onChartChanged = { _ in writes += 1 }
+            pan.simulatedState = .changed
+            pan.point.x += 12
+            pan.movement.x = 12
+            host.canvas.perform(selector, with: pan)
+
+            var incoming = original
+            try edit(&incoming, ids)
+            XCTAssertNotEqual(incoming, original)
+            XCTAssertNotNil(incoming.measure(id: ids[0]), "The selected owner survives this structural edit")
+            host.canvas.chart = incoming
+            XCTAssertNil(preview.superlayer, "A row edit must discard the resize's captured geometry")
+            pan.simulatedState = .ended
+            host.canvas.perform(selector, with: pan)
+            XCTAssertEqual(writes, 0, "Ending a canceled resize must not publish stale geometry")
+            XCTAssertEqual(host.canvas.chart, incoming)
+        }
+    }
+
     func testChordResizeKeepsTheActiveGripWithThePencilAndClearsItOnCancel() throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             let original = try fixture(style)
@@ -366,6 +478,62 @@ final class PaperMeasureGestureTests: XCTestCase {
             XCTAssertEqual(host.canvas.chart, original)
         }
     }
+
+    func testPaperResizePreviewGripMatchesCommittedSharedBoundaryInBothStyles() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for edge in [ActiveMeasureResizeDrag.Edge.left, .right] {
+                for movement in [-700.0, -24.0, 24.0, 700.0] {
+                    var original = Chart.blank(title: "Shared resize preview", measureCount: 3, layoutStyle: style)
+                    original.hasCompletedInitialSetup = true
+                    let ids = original.measures.map(\.id)
+                    for row in original.systems.indices {
+                        for index in original.systems[row].measures.indices {
+                            original.systems[row].measures[index].authoringState = .committed
+                            original.systems[row].measures[index].barlineAfter = .single
+                        }
+                    }
+                    XCTAssertTrue(original.adoptPaperMeasureLayout([[
+                        ids[0]: 0...0.3, ids[1]: 0.3...0.6, ids[2]: 0.6...0.9
+                    ]]))
+                    let host = mount(original)
+                    defer { host.close() }
+                    let selectedID = ids[1]
+                    host.canvas.selectedMeasureID = selectedID
+                    let measure = try XCTUnwrap(layout(host.canvas).systems.first?.measures.first {
+                        $0.sourceMeasureID == selectedID
+                    })
+                    let handles = LeadSheetMeasureResizeGeometry.handleFrames(for: measure)
+                    let handle = edge == .left ? handles.left : handles.right
+                    let start = CGPoint(x: handle.midX, y: handle.midY)
+                    let pan = PaperMeasurePan(point: start, movement: .zero, state: .began, view: host.canvas)
+                    let selector = NSSelectorFromString("handleMeasureResizePan:")
+                    host.canvas.perform(selector, with: pan)
+                    let overlay = try XCTUnwrap(host.canvas.layer.sublayers?.first { $0.name == "measureResize.preview" })
+                    let gripLayers = Array(try XCTUnwrap(overlay.sublayers).suffix(2))
+                    XCTAssertEqual(gripLayers.count, 2)
+                    let grip = gripLayers[edge == .left ? 0 : 1]
+                    pan.point.x += CGFloat(movement)
+                    pan.movement.x = CGFloat(movement)
+                    pan.simulatedState = .changed
+                    host.canvas.perform(selector, with: pan)
+                    let proposedGripX = grip.frame.midX
+                    pan.simulatedState = .ended
+                    host.canvas.perform(selector, with: pan)
+                    let committed = try XCTUnwrap(layout(host.canvas).systems.first?.measures.first {
+                        $0.sourceMeasureID == selectedID
+                    })
+                    let committedHandles = LeadSheetMeasureResizeGeometry.handleFrames(for: committed)
+                    let committedGripX = edge == .left ? committedHandles.left.midX : committedHandles.right.midX
+                    XCTAssertEqual(proposedGripX, committedGripX, accuracy: 0.1,
+                        "The model must commit the same shared-boundary proposal shown beneath the Pencil")
+                    XCTAssertEqual(Set(host.canvas.chart.measures.map(\.id)), Set(ids))
+                    XCTAssertEqual(host.canvas.chart.measures.count, ids.count)
+                    XCTAssertNil(overlay.superlayer)
+                }
+            }
+        }
+    }
+
 
     private func fixture(_ style: ChartLayoutStyle) throws -> Chart {
         var chart = Chart.blank(title: "Paper measure gesture", measureCount: 1, layoutStyle: style)

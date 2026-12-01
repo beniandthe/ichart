@@ -35,9 +35,9 @@ struct AddPDFToSetlistSheet: View {
                             .foregroundStyle(IChartTourStyle.orange)
                             .accessibilityHidden(true)
                         Text("Choose a setlist").font(.headline)
-                        Text("Tap a setlist to add \(pdfItemIDs.count == 1 ? "this PDF" : "these PDFs") at the end, or create a new one.")
+                        Text("Tap a setlist to add \(pdfItemIDs.count == 1 ? "this PDF" : "these PDFs") at the end, or open New Setlist, name it, then tap Create & Add PDFs.")
                             .foregroundStyle(.secondary)
-                        Text("The PDFs stay in your library for offline reading.")
+                        Text("The PDFs stay in your library. Open Setlists to read or reorder the songs.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     .multilineTextAlignment(.center)
@@ -57,7 +57,7 @@ struct AddPDFToSetlistSheet: View {
                 } else if !canAdd {
                     Section {
                         Label("A PDF is no longer available", systemImage: "exclamationmark.triangle")
-                        Text("Close this sheet and choose an available PDF from your library.")
+                        Text("Tap Cancel, then choose an available PDF from PDFs.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -92,7 +92,9 @@ struct AddPDFToSetlistSheet: View {
                 }
                 Section("Existing Setlists") {
                     if targets.isEmpty {
-                        Text(setlistStore.setlists.isEmpty ? "No setlists yet. Create one above." : "No setlists match this search.")
+                        Text(setlistStore.setlists.isEmpty
+                            ? "Open New Setlist above, enter a name, then tap Create & Add PDFs."
+                            : "No matching setlists. Clear the search or open New Setlist.")
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
@@ -152,7 +154,7 @@ struct AddPDFToSetlistSheet: View {
 
     private enum AddToSetlistError: LocalizedError {
         case unavailablePDF
-        var errorDescription: String? { "A selected PDF is no longer available. Close this sheet and choose the PDFs again." }
+        var errorDescription: String? { "A selected PDF is no longer available. Tap Cancel, then choose available PDFs again." }
     }
 }
 #endif

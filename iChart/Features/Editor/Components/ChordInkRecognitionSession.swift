@@ -10,6 +10,26 @@ enum ChordInkRecognitionTargetLifecycleStage: Int, Hashable {
     case committed
 }
 
+/// A target's page-wide clock origin changes when earlier ink is consumed.
+/// Recognition identity needs only that target's own chronology. Keep the
+/// original source everywhere else: this copy changes no points, point times,
+/// bounds, stroke order or within-target creation-time differences.
+enum ChordInkRecognitionTargetClock {
+    static func relativeStrokes(_ strokes: [InkStroke]) -> [InkStroke] {
+        let offsets = strokes.compactMap(\.creationTimeOffset)
+        guard offsets.count == strokes.count,
+              offsets.allSatisfy(\.isFinite),
+              let origin = offsets.min() else { return strokes }
+        let relative = offsets.map { $0 - origin }
+        guard relative.allSatisfy(\.isFinite) else { return strokes }
+        return zip(strokes, relative).map { source, offset in
+            var stroke = source
+            stroke.creationTimeOffset = offset
+            return stroke
+        }
+    }
+}
+
 struct ChordInkRecognitionTargetOwnership: Hashable {
     var preparedStrokes: [InkStroke]
 }
@@ -95,6 +115,35 @@ struct ChordInkRecognitionIncrementalTargetKey: Hashable {
         requiresManualReviewOnly = request.requiresManualReviewOnly
         evaluationRunID = request.evaluationContext?.runID
         evaluationProfileRevision = request.evaluationContext?.profile.profile.revision
+    }
+
+    private var identityStrokes: [InkStroke] {
+        // Frozen evaluation requests keep their original experimental input
+        // identity. The production routing change must not rewrite that scope.
+        guard evaluationRunID == nil, evaluationProfileRevision == nil else {
+            return target.ownership.preparedStrokes
+        }
+        return ChordInkRecognitionTargetClock.relativeStrokes(target.ownership.preparedStrokes)
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.target.anchor == rhs.target.anchor
+            && lhs.identityStrokes == rhs.identityStrokes
+            && lhs.options == rhs.options
+            && lhs.requiresEditReview == rhs.requiresEditReview
+            && lhs.requiresManualReviewOnly == rhs.requiresManualReviewOnly
+            && lhs.evaluationRunID == rhs.evaluationRunID
+            && lhs.evaluationProfileRevision == rhs.evaluationProfileRevision
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(target.anchor)
+        hasher.combine(identityStrokes)
+        hasher.combine(options)
+        hasher.combine(requiresEditReview)
+        hasher.combine(requiresManualReviewOnly)
+        hasher.combine(evaluationRunID)
+        hasher.combine(evaluationProfileRevision)
     }
 }
 
@@ -772,6 +821,23 @@ final class ChordInkRecognitionSession {
     private struct CacheKey: Hashable {
         var strokes: [InkStroke]
         var options: ChordInkRecognitionOptions
+        var preservesAbsoluteClock = false
+
+        private var identityStrokes: [InkStroke] {
+            preservesAbsoluteClock ? strokes : ChordInkRecognitionTargetClock.relativeStrokes(strokes)
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.options == rhs.options
+                && lhs.preservesAbsoluteClock == rhs.preservesAbsoluteClock
+                && lhs.identityStrokes == rhs.identityStrokes
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(identityStrokes)
+            hasher.combine(options)
+            hasher.combine(preservesAbsoluteClock)
+        }
     }
 
     /// Request/archive generations are envelopes, not target identity. A
@@ -779,6 +845,21 @@ final class ChordInkRecognitionSession {
     private struct IncrementalKey: Hashable {
         var target: ChordInkRecognitionIncrementalTargetKey
         var liveProfileRevision: UUID?
+    }
+
+    /// The transport can complete on any queue or fail to call back. A target
+    /// may resolve only once, including the defensive deadline's local route.
+    private final class OnlineReadGate {
+        private let lock = NSLock()
+        private var resolved = false
+
+        func claim() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !resolved else { return false }
+            resolved = true
+            return true
+        }
     }
 
     private struct IncrementalRead {
@@ -828,6 +909,8 @@ final class ChordInkRecognitionSession {
 
     private let queue: DispatchQueue
     private let recognizer: ChordInkRecognizing
+    private let onlineRecognizer: (any OnlineChordInkRecognizing)?
+    private let onlineRecognitionTimeout: TimeInterval
     private let automaticFallbackRecognizers: [any ChordInkAutomaticFallbackRecognizing]
     private let automaticFallbackQueue: DispatchQueue
     private let automaticFallbackVersion: String
@@ -835,6 +918,19 @@ final class ChordInkRecognitionSession {
     private let allowsPersonalInk: Bool
     private let operationLock = NSLock()
     private var activeOperationID: UUID?
+    // Manual envelopes are replaced as a whole while a neighboring chord grows.
+    // Exact unchanged source may retain its HTTP lease across that replacement;
+    // only the new operation ID can publish its result.
+    private var activeManualSources: Set<CacheKey> = []
+    // Decode bounded current-target archives once when prepared work starts,
+    // never during Pencil drawing callbacks or under the operation lock.
+    private var manualSourceDrawings: [CacheKey: [PKDrawing]] = [:]
+    private var manualSourceRevision: UInt64 = 0
+    // A scope/publication envelope may change for several surviving targets at
+    // once. Install the entire validated census before transport prunes any old
+    // consumers; an unchanged crop may keep its resource lease, never its old
+    // placement/work-ID permission to publish.
+    private var activeIncrementalSources: Set<CacheKey> = []
     private var incrementalEntries: [IncrementalKey: IncrementalEntry] = [:]
     private var incrementalTargetHandler: ((ChordInkRecognitionProposalPayload) -> Void)?
     private var cachedResults: [CacheKey: ChordInkRecognitionResult] = [:]
@@ -852,6 +948,8 @@ final class ChordInkRecognitionSession {
     init(
         queue: DispatchQueue,
         recognizer: ChordInkRecognizing,
+        onlineRecognizer: (any OnlineChordInkRecognizing)? = nil,
+        onlineRecognitionTimeout: TimeInterval = 6,
         personalProfile: PersonalInkProfileStore? = nil,
         allowsPersonalInk: Bool = HandwritingPersonalizationProductPolicy.isAvailable,
         automaticFallbackRecognizers: [any ChordInkAutomaticFallbackRecognizing] = [],
@@ -859,6 +957,9 @@ final class ChordInkRecognitionSession {
     ) {
         self.queue = queue
         self.recognizer = recognizer
+        self.onlineRecognizer = onlineRecognizer
+        self.onlineRecognitionTimeout = onlineRecognitionTimeout.isFinite
+            ? max(0.01, min(8, onlineRecognitionTimeout)) : 6
         self.personalProfile = personalProfile
         self.allowsPersonalInk = allowsPersonalInk
         self.automaticFallbackRecognizers = automaticFallbackRecognizers
@@ -872,7 +973,20 @@ final class ChordInkRecognitionSession {
         request: ChordInkRecognitionSessionRequest,
         completion: @escaping (ChordInkRecognitionProposalPayload) -> Void
     ) {
-        let operationID = beginOperation()
+        let operationID = beginOperation(requests: [request])
+        if onlineRecognizer != nil {
+            resolveOnlineRecognition(request: request,
+                isCurrent: { [weak self] in self?.isActive(operationID) == true },
+                isSourceCurrent: { [weak self] in self?.isManualSourceCurrent(request) == true }) { [weak self] read, _ in
+                guard let self, self.isActive(operationID) else { return }
+                let payload = self.onlineProposal(for: request, read: read)
+                DispatchQueue.main.async { [weak self] in
+                    guard self?.finishOperation(operationID) == true else { return }
+                    completion(payload)
+                }
+            }
+            return
+        }
         let recognizer = recognizer
         queue.async { [weak self] in
             guard let self,
@@ -921,13 +1035,34 @@ final class ChordInkRecognitionSession {
         completion: @escaping ([ChordInkRecognitionProposalPayload]) -> Void
     ) {
         guard !requests.isEmpty else {
+            cancelBatchWork()
             DispatchQueue.main.async {
                 completion([])
             }
             return
         }
 
-        let operationID = beginOperation()
+        let operationID = beginOperation(requests: requests)
+        if onlineRecognizer != nil {
+            var payloads = Array<ChordInkRecognitionProposalPayload?>(repeating: nil, count: requests.count)
+            var completedCount = 0
+            for (index, request) in requests.enumerated() {
+                resolveOnlineRecognition(request: request,
+                    isCurrent: { [weak self] in self?.isActive(operationID) == true },
+                    isSourceCurrent: { [weak self] in self?.isManualSourceCurrent(request) == true }) { [weak self] read, _ in
+                    guard let self, self.isActive(operationID), payloads[index] == nil else { return }
+                    payloads[index] = self.onlineProposal(for: request, read: read)
+                    completedCount += 1
+                    guard completedCount == requests.count else { return }
+                    let completedPayloads = payloads.compactMap { $0 }
+                    DispatchQueue.main.async { [weak self] in
+                        guard self?.finishOperation(operationID) == true else { return }
+                        completion(completedPayloads)
+                    }
+                }
+            }
+            return
+        }
         let recognizer = recognizer
         queue.async { [weak self] in
             guard let self,
@@ -1005,6 +1140,10 @@ final class ChordInkRecognitionSession {
         var completedWork: [(IncrementalKey, UUID)] = []
         operationLock.lock()
         activeOperationID = nil
+        activeManualSources.removeAll()
+        manualSourceDrawings.removeAll()
+        manualSourceRevision &+= 1
+        activeIncrementalSources = Set(requests.map { CacheKey(strokes: $0.strokes, options: $0.options) })
         incrementalTargetHandler = onTarget
         incrementalEntries = incrementalEntries.filter { currentRequests[$0.key] != nil }
         for key in orderedKeys {
@@ -1029,6 +1168,25 @@ final class ChordInkRecognitionSession {
             }
         }
         for (key, workID) in newWork {
+            if onlineRecognizer != nil {
+                guard let request = incrementalRequest(key: key, workID: workID) else { continue }
+                resolveOnlineRecognition(request: request,
+                    isCurrent: { [weak self] in self?.incrementalRequest(key: key, workID: workID) != nil },
+                    isSourceCurrent: { [weak self] in self?.isIncrementalSourceCurrent(request) == true }) {
+                        [weak self] read, usedOnline in
+                    guard let self, self.incrementalRequest(key: key, workID: workID) != nil else { return }
+                    if !usedOnline,
+                       !self.automaticFallbackRecognizers.isEmpty,
+                       !read.result.requiresTriangleQualityReview,
+                       !ChordInkAutomaticFallbackCandidatePolicy.hasCandidate(read.result),
+                       ChordInkAutomaticFallbackCandidatePolicy.sourceIsUsable(request.strokes, maximumStrokeCount: 128) {
+                        self.scheduleAutomaticFallback(read, request: request, key: key, workID: workID)
+                    } else {
+                        self.finishIncrementalRead(read, key: key, workID: workID)
+                    }
+                }
+                continue
+            }
             queue.async { [weak self] in
                 guard let self,
                       let request = self.incrementalRequest(key: key, workID: workID) else { return }
@@ -1052,6 +1210,96 @@ final class ChordInkRecognitionSession {
                 }
             }
         }
+    }
+
+    /// Online success is the first answer, rather than an asynchronous rewrite
+    /// of a chord already rendered locally. Nil/offline/failure/deadline uses the
+    /// original local cache and personalization path. Neither transport latency
+    /// nor another target's response blocks the serial local-recognition queue.
+    /// Completion is confined to that queue to keep local caches and manual
+    /// batch aggregation single-threaded.
+    private func resolveOnlineRecognition(
+        request: ChordInkRecognitionSessionRequest,
+        isCurrent: @escaping () -> Bool,
+        isSourceCurrent: (() -> Bool)? = nil,
+        completion: @escaping (IncrementalRead, Bool) -> Void
+    ) {
+        guard let onlineRecognizer, isCurrent() else { return }
+        let startedAt = Date()
+        let sourceIsCurrent = isSourceCurrent ?? isCurrent
+        // Frozen evaluation inputs belong to their local research baseline.
+        // Production's online default is not consent to upload that scope.
+        if request.evaluationContext != nil {
+            queue.async { [weak self] in
+                guard let self, isCurrent() else { return }
+                let local = self.recognitionResult(for: request, recognizer: self.recognizer)
+                guard isCurrent() else { return }
+                completion(IncrementalRead(result: local.result,
+                    timing: ChordInkRecognitionTiming(scheduledAt: request.scheduledAt,
+                        requestedDelay: request.requestedDelay, recognitionStartedAt: startedAt,
+                        recognitionFinishedAt: Date(), strokeCount: request.strokes.count,
+                        cacheHit: local.cacheHit), evaluation: local.evaluation), false)
+            }
+            return
+        }
+        let gate = OnlineReadGate()
+        let resolve: (ChordInkRecognitionResult?) -> Void = { [weak self] onlineResult in
+            guard gate.claim(), let self, isCurrent() else { return }
+            self.queue.async { [weak self] in
+                guard let self, isCurrent() else { return }
+                let result: ChordInkRecognitionResult
+                let cacheHit: Bool
+                let evaluation: PersonalInkEvaluationPrediction?
+                let usedOnline: Bool
+                if let onlineResult, onlineResult.match != nil {
+                    // The provider owns validation and provenance. Do not run
+                    // native personalization or native glyph-scoring on it.
+                    result = self.scoped(onlineResult, to: request)
+                    cacheHit = false
+                    evaluation = nil
+                    usedOnline = true
+                } else {
+                    let local = self.recognitionResult(for: request, recognizer: self.recognizer)
+                    result = local.result
+                    cacheHit = local.cacheHit
+                    evaluation = local.evaluation
+                    usedOnline = false
+                }
+                guard isCurrent() else { return }
+                completion(IncrementalRead(result: result,
+                    timing: ChordInkRecognitionTiming(scheduledAt: request.scheduledAt,
+                        requestedDelay: request.requestedDelay, recognitionStartedAt: startedAt,
+                        recognitionFinishedAt: Date(), strokeCount: request.strokes.count,
+                        cacheHit: cacheHit), evaluation: evaluation), usedOnline)
+            }
+        }
+        // A defensive deadline belongs to this exact source operation. A late
+        // server callback cannot replace the local fallback result or re-clear
+        // source. The provider's own shorter deadline normally wins.
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + onlineRecognitionTimeout) {
+            resolve(nil)
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard isCurrent() else { return }
+            // The provider hashes its prepared input before rasterizing. Give
+            // that key the same target-relative clock as the session identity;
+            // the image uses unchanged geometry, while publication still owns
+            // the unmodified request source and archive.
+            onlineRecognizer.recognize(strokes: ChordInkRecognitionTargetClock.relativeStrokes(request.strokes),
+                isCurrent: sourceIsCurrent, completion: resolve)
+        }
+    }
+
+    private func onlineProposal(
+        for request: ChordInkRecognitionSessionRequest, read: IncrementalRead
+    ) -> ChordInkRecognitionProposalPayload {
+        ChordInkRecognitionProposalPayload(requestID: request.requestID,
+            result: read.result, strokes: request.strokes, drawingData: request.drawingData,
+            target: request.target, visualOrder: request.visualOrder,
+            laneLocation: request.laneLocation, layoutPageSize: request.layoutPageSize,
+            targetLifecycle: request.collectingTargetLifecycle.advanced(to: .stable),
+            timing: read.timing, evaluationPrediction: read.evaluation,
+            requiresManualReviewOnly: request.requiresManualReviewOnly)
     }
 
     private func scheduleAutomaticFallback(
@@ -1254,8 +1502,15 @@ final class ChordInkRecognitionSession {
 
     /// Input changes reconcile the census instead. Use this for a chart/scope,
     /// mode or workflow change which invalidates every pending target.
-    func cancelIncrementalWork() {
+    func cancelIncrementalWork(
+        replacingOnlineSources requests: [ChordInkRecognitionSessionRequest]? = nil
+    ) {
+        // Only a caller that already validated a successor census may replace
+        // its resource leases while invalidating the old publication work.
+        // Ordinary cancellation, chart exit and privacy changes still clear all.
+        let successorSources = Set((requests ?? []).map { CacheKey(strokes: $0.strokes, options: $0.options) })
         operationLock.lock()
+        activeIncrementalSources = successorSources
         incrementalEntries.removeAll()
         incrementalTargetHandler = nil
         operationLock.unlock()
@@ -1296,11 +1551,40 @@ final class ChordInkRecognitionSession {
             requiresManualReviewOnly: request.requiresManualReviewOnly))
     }
 
-    func cancelPendingWork() {
+    func cancelPendingWork(preservingManualSourcesIn drawing: PKDrawing? = nil) {
         operationLock.lock()
         activeOperationID = nil
         incrementalEntries.removeAll()
         incrementalTargetHandler = nil
+        activeIncrementalSources.removeAll()
+        let previousSources = manualSourceDrawings
+        manualSourceRevision &+= 1
+        let proofRevision = manualSourceRevision
+        if drawing == nil {
+            activeManualSources.removeAll()
+            manualSourceDrawings.removeAll()
+        }
+        operationLock.unlock()
+        guard let drawing else { return }
+
+        // Only resource leases may survive a normal drawing change. The old
+        // operation is already invalid, so none of its payloads can publish.
+        // Compare exact surviving visible paths outside the lock, retaining
+        // only bounded archives from the immediately preceding current work.
+        let records = previousSources.flatMap { key, drawings in drawings.map { (key, $0) } }
+        let contained = ChordInkDraftSourceCoveragePolicy.containsVisibleSourceDrawings(
+            records.map { $0.1 }, in: drawing)
+        var retained: [CacheKey: [PKDrawing]] = [:]
+        for (index, record) in records.enumerated() where contained[index] {
+            retained[record.0, default: []].append(record.1)
+        }
+        operationLock.lock()
+        // Normal editor input is serialized on main. If another operation was
+        // explicitly started while the proof ran, its fresh ownership wins.
+        if activeOperationID == nil, manualSourceRevision == proofRevision {
+            manualSourceDrawings = retained
+            activeManualSources = Set(retained.keys)
+        }
         operationLock.unlock()
     }
 
@@ -1309,17 +1593,47 @@ final class ChordInkRecognitionSession {
     func cancelBatchWork() {
         operationLock.lock()
         activeOperationID = nil
+        activeManualSources.removeAll()
+        manualSourceDrawings.removeAll()
+        manualSourceRevision &+= 1
         operationLock.unlock()
     }
 
-    private func beginOperation() -> UUID {
+    private func beginOperation(requests: [ChordInkRecognitionSessionRequest]) -> UUID {
         let operationID = UUID()
+        let sources = Set(requests.map { CacheKey(strokes: $0.strokes, options: $0.options) })
+        var archives: [CacheKey: [PKDrawing]] = [:]
+        if onlineRecognizer != nil {
+            for request in requests.prefix(ChordInkBatchClusterer.maximumClusterCount)
+            where request.evaluationContext == nil && !request.requiresManualReviewOnly {
+                guard let drawing = try? PKDrawing(data: request.drawingData),
+                      !drawing.strokes.isEmpty, drawing.strokes.count <= 128,
+                      drawing.strokes.reduce(0, { $0 + $1.path.count }) <= 20_000 else { continue }
+                archives[CacheKey(strokes: request.strokes, options: request.options), default: []].append(drawing)
+            }
+        }
         operationLock.lock()
         activeOperationID = operationID
+        activeManualSources = sources
+        manualSourceDrawings = archives
+        manualSourceRevision &+= 1
+        activeIncrementalSources.removeAll()
         incrementalEntries.removeAll()
         incrementalTargetHandler = nil
         operationLock.unlock()
         return operationID
+    }
+
+    private func isManualSourceCurrent(_ request: ChordInkRecognitionSessionRequest) -> Bool {
+        operationLock.lock()
+        defer { operationLock.unlock() }
+        return activeManualSources.contains(CacheKey(strokes: request.strokes, options: request.options))
+    }
+
+    private func isIncrementalSourceCurrent(_ request: ChordInkRecognitionSessionRequest) -> Bool {
+        operationLock.lock()
+        defer { operationLock.unlock() }
+        return activeIncrementalSources.contains(CacheKey(strokes: request.strokes, options: request.options))
     }
 
     private func isActive(_ operationID: UUID) -> Bool {
@@ -1335,6 +1649,9 @@ final class ChordInkRecognitionSession {
             return false
         }
         activeOperationID = nil
+        activeManualSources.removeAll()
+        manualSourceDrawings.removeAll()
+        manualSourceRevision &+= 1
         return true
     }
 
@@ -1354,9 +1671,10 @@ final class ChordInkRecognitionSession {
         // may reserialize an unchanged drawing with different archive metadata,
         // so raw drawing bytes make a valid cache miss every time an earlier
         // chord is revisited in a growing row. Key the cache by the exact
-        // recognition input instead; request.drawingData still flows through
+        // target-relative recognition input instead; request.drawingData still flows through
         // the payload for persistence and correction evidence.
-        let key = CacheKey(strokes: request.strokes, options: request.options)
+        let key = CacheKey(strokes: request.strokes, options: request.options,
+            preservesAbsoluteClock: request.evaluationContext != nil)
         let profile = allowsPersonalInk
             ? (request.evaluationContext?.profile ?? personalProfile?.snapshot())
             : nil

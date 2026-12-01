@@ -58,17 +58,19 @@ final class FreeInkDocumentLayoutPolicyTests: XCTestCase {
         }
     }
 
-    func testChartsWithoutFreeInkUseCanonicalPaperRegardlessOfViewportWidth() {
+    func testSavedPaperGeometrySurvivesWithoutVisibleFreeInk() throws {
         var chart = Chart.blank(title: "No Free Ink")
         chart.pageHandwrittenNotationCoordinateSpace = PersistentInkCoordinateSpace(width: 1_112, height: 1_020)
+        let savedWidth = try XCTUnwrap(LeadSheetPageLayoutEngine.canvasWidth(
+            forPageWritingWidth: 1_112, layoutStyle: chart.layoutStyle))
         for data in [nil, Data()] {
             chart.pageHandwrittenNotationData = data
-            XCTAssertNil(LeadSheetFreeInkDocumentLayoutPolicy.savedCanvasWidth(for: chart))
+            XCTAssertEqual(LeadSheetFreeInkDocumentLayoutPolicy.savedCanvasWidth(for: chart), savedWidth)
             for width in [CGFloat(500), CGFloat(780), CGFloat(1_180), CGFloat(1_400)] {
                 XCTAssertEqual(LeadSheetFreeInkDocumentLayoutPolicy.resolvedCanvasWidth(
-                    retainedWidth: nil, chart: chart, viewportWidth: width), 932)
+                    retainedWidth: nil, chart: chart, viewportWidth: width), savedWidth)
                 XCTAssertEqual(LeadSheetFreeInkDocumentLayoutPolicy.canvasWidthToRetain(
-                    for: chart, viewportWidth: width), 932)
+                    for: chart, viewportWidth: width), savedWidth)
             }
         }
     }
@@ -115,8 +117,8 @@ final class FreeInkDocumentLayoutPolicyTests: XCTestCase {
             chart.pageHandwrittenNotationData = nil
             let withoutInk = LeadSheetPageLayoutEngine.pageLayout(for: chart,
                 pageSize: CGSize(width: width, height: 1_200))
-            XCTAssertNotEqual(LeadSheetActiveInkScope.pageWritingFrame(for: withoutInk).width,
-                writingWidth, "Coordinate metadata alone must not override ordinary paper sizing.")
+            XCTAssertEqual(LeadSheetActiveInkScope.pageWritingFrame(for: withoutInk).width,
+                writingWidth, "Consuming the final stroke must preserve the saved paper geometry.")
         }
     }
 #endif

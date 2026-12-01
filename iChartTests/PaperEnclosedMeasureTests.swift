@@ -107,7 +107,7 @@ final class PaperEnclosedMeasureTests: XCTestCase {
         }
     }
 
-    func testShrinkingMiddleMeasureMakesBothEnclosedGapsSelectableAndPreservesRanges() throws {
+    func testShrinkingMiddleMeasureAdjustsSharedBoundariesAndPreservesRanges() throws {
         for style in ChartLayoutStyle.v1NewChartOptions {
             var chart = Chart.blank(title: "Shrink middle", measureCount: 3, layoutStyle: style)
             let ids = chart.measures.map(\.id)
@@ -121,16 +121,16 @@ final class PaperEnclosedMeasureTests: XCTestCase {
 
             XCTAssertTrue(chart.resizePaperMeasure(ids[1], startFraction: 0.42, endFraction: 0.58))
 
-            XCTAssertEqual(chart.systems[0].measures.count, 5)
+            XCTAssertEqual(chart.systems[0].measures.count, 3)
             XCTAssertEqual(chart.measures.filter { ids.contains($0.id) }.map(\.id), ids)
-            let leftGapID = try XCTUnwrap(chart.paperMeasureTarget(inRow: 0, at: 0.38)?.measureID)
-            let rightGapID = try XCTUnwrap(chart.paperMeasureTarget(inRow: 0, at: 0.62)?.measureID)
-            XCTAssertFalse(ids.contains(leftGapID))
-            XCTAssertFalse(ids.contains(rightGapID))
-            XCTAssertNotEqual(leftGapID, rightGapID)
+            XCTAssertEqual(chart.paperMeasureTarget(inRow: 0, at: 0.38)?.measureID, ids[0])
+            XCTAssertEqual(chart.paperMeasureTarget(inRow: 0, at: 0.62)?.measureID, ids[2])
+            XCTAssertEqual(chart.measure(id: ids[0])?.paperLayout?.endFraction, 0.42)
+            XCTAssertEqual(chart.measure(id: ids[2])?.paperLayout?.startFraction, 0.58)
             XCTAssertEqual(chart.measure(id: ids[1])?.paperLayout?.startFraction, 0.42)
             XCTAssertEqual(chart.measure(id: ids[1])?.paperLayout?.endFraction, 0.58)
             XCTAssertEqual(chart.roadmapObjects, references)
+            XCTAssertFalse(chart.repairEnclosedPaperMeasures())
             XCTAssertEqual(try JSONDecoder().decode(Chart.self, from: JSONEncoder().encode(chart)), chart)
         }
     }

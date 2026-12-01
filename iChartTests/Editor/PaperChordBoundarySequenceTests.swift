@@ -69,7 +69,7 @@ final class PaperChordBoundarySequenceTests: XCTestCase {
         }
     }
 
-    func testChordBeforeFirstSingleBarlineCreatesTheFirstMeasureWithoutAnOpeningAnchor() throws {
+    func testChordBeforeFirstSingleBarlineCreatesTheFirstMeasureWithAnAutomaticOpening() throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             for automatic in [false, true] {
                 var chart = makeChart(style)
@@ -87,7 +87,7 @@ final class PaperChordBoundarySequenceTests: XCTestCase {
                 let firstMeasure = try XCTUnwrap(closed.first)
                 XCTAssertEqual(firstMeasure.paperLayout?.startFraction ?? -1, 0, accuracy: 0.002)
                 XCTAssertEqual(firstMeasure.paperLayout?.endFraction ?? 0, 0.30, accuracy: 0.002)
-                XCTAssertNil(firstMeasure.paperLayout?.leadingBarline)
+                XCTAssertEqual(firstMeasure.paperLayout?.leadingBarline, .single)
                 XCTAssertEqual(firstMeasure.barlineAfter, .single)
                 let chord = try XCTUnwrap(firstMeasure.chordEvents.first)
                 XCTAssertEqual(chord.symbol, try ChordSymbolParser.parse("C"))

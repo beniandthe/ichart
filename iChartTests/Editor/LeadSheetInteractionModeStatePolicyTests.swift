@@ -5220,12 +5220,15 @@ final class LeadSheetInteractionModeStatePolicyTests: XCTestCase {
 
         view.interactionMode = .freeHand
 
+        XCTAssertTrue(waitForMainRunLoop { !authoringCanvas.isHidden },
+            "Responder-affecting availability settles after the editor update returns.")
         XCTAssertTrue(savedPageCanvas.isHidden)
         XCTAssertFalse(authoringCanvas.isHidden)
         XCTAssertEqual(authoringCanvas.drawing.strokes.count, 1)
 
         view.interactionMode = .browse
 
+        XCTAssertTrue(waitForMainRunLoop { authoringCanvas.isHidden })
         XCTAssertFalse(savedPageCanvas.isHidden)
         XCTAssertEqual(savedPageCanvas.drawing.strokes.count, 1)
         XCTAssertTrue(authoringCanvas.isHidden)
@@ -5271,12 +5274,15 @@ final class LeadSheetInteractionModeStatePolicyTests: XCTestCase {
 
         view.interactionMode = .headerEntry
 
+        XCTAssertTrue(waitForMainRunLoop { !authoringCanvas.isHidden },
+            "Responder-affecting availability settles after the editor update returns.")
         XCTAssertTrue(savedHeaderCanvas.isHidden)
         XCTAssertFalse(authoringCanvas.isHidden)
         XCTAssertEqual(authoringCanvas.drawing.strokes.count, 1)
 
         view.interactionMode = .browse
 
+        XCTAssertTrue(waitForMainRunLoop { authoringCanvas.isHidden })
         XCTAssertFalse(savedHeaderCanvas.isHidden)
         XCTAssertEqual(savedHeaderCanvas.drawing.strokes.count, 1)
         XCTAssertTrue(authoringCanvas.isHidden)

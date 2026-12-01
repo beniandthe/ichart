@@ -4,6 +4,13 @@ import Foundation
 
 /// A bounded search for editor controls, without changing notation layout.
 enum LeadSheetEndingOverlayPlacement {
+    /// Essential controls stay with the artifact even when the nearby notation
+    /// is crowded. Remote blank paper is not a usable substitute for locality.
+    // A clear slot below the owner can be farther from an above-owner
+    // preferred origin. Its actual leader remains independently capped.
+    static let essentialMaximumScreenOriginTravel: CGFloat = 160
+    static let essentialMaximumScreenAttachmentDistance: CGFloat = 80
+
     static func notationObstacles(in layout: LeadSheetPageLayout, scale: CGFloat) -> [CGRect] {
         var frames = [layout.header.frame, layout.header.handwrittenFrame]
         for system in layout.systems {
@@ -34,7 +41,9 @@ enum LeadSheetEndingOverlayPlacement {
         obstacles: [CGRect], reserved: [CGRect], scale: CGFloat,
         requiresClearSpace: Bool = false,
         maximumScreenOriginTravel: CGFloat? = nil,
-        clearanceScreenPoints: CGFloat = 6
+        clearanceScreenPoints: CGFloat = 6,
+        attachmentPoint: CGPoint? = nil,
+        maximumScreenAttachmentDistance: CGFloat? = nil
     ) -> CGRect? {
         let usable = paper.insetBy(dx: 6 / scale, dy: 6 / scale)
         guard valid(usable), size.width > 0, size.height > 0,
@@ -42,12 +51,37 @@ enum LeadSheetEndingOverlayPlacement {
         let gap = clearanceScreenPoints / scale
         let blocked = obstacles.filter { $0.intersects(usable) }
         let hard = reserved.filter { $0.intersects(usable) }.map { $0.insetBy(dx: -gap, dy: -gap) }
-        let preferred = CGRect(origin: preferredOrigin, size: size)
+        let hasLocalEssentialLimit = !requiresClearSpace && maximumScreenOriginTravel != nil
+        // A preferred slot beside a right-edge annotation can begin outside
+        // paper. Start its local search at the closest usable slot rather than
+        // spending the movement allowance merely fitting the control on paper.
+        let searchOrigin = hasLocalEssentialLimit
+            ? CGPoint(x: min(max(preferredOrigin.x, usable.minX), usable.maxX - size.width),
+                y: min(max(preferredOrigin.y, usable.minY), usable.maxY - size.height))
+            : preferredOrigin
+        let preferred = CGRect(origin: searchOrigin, size: size)
         let nearest = (blocked + hard).sorted {
-            distance($0.origin, preferredOrigin) < distance($1.origin, preferredOrigin)
+            distance($0.origin, searchOrigin) < distance($1.origin, searchOrigin)
         }.prefix(12)
         var xs = [preferred.minX, usable.minX, usable.maxX - size.width, usable.midX - size.width / 2]
         var ys = [preferred.minY, usable.minY, usable.maxY - size.height, usable.midY - size.height / 2]
+        // A nearby band can be fully occupied by music. In that case obstacle
+        // edges alone offer no local fallback for independent essential handles.
+        // Include compact rows/columns around the owner before scoring overlap.
+        if hasLocalEssentialLimit {
+            // Reserved controls are hard constraints. Always consider their
+            // usable edges even when nearby music fills the nearest twelve.
+            for frame in hard {
+                xs += [frame.minX - size.width, frame.maxX]
+                ys += [frame.minY - size.height, frame.maxY]
+            }
+            // Full control-width offsets exceed the local allowance. Compact
+            // screen-space alternatives can fit the third grip beside peers.
+            for offset: CGFloat in [-20, 20, -40, 40, -60, 60, -80, 80] {
+                xs.append(preferred.minX + offset / scale)
+                ys.append(preferred.minY + offset / scale)
+            }
+        }
         for frame in nearest {
             xs += [frame.minX - gap - size.width, frame.maxX + gap]
             ys += [frame.minY - gap - size.height, frame.maxY + gap]
@@ -55,7 +89,9 @@ enum LeadSheetEndingOverlayPlacement {
         // The clear-space card must consider both edges of all twelve nearby
         // obstacles. Truncating their first sixteen coordinates can discard a
         // later clear inter-row gap, even within the allowed travel distance.
-        let coordinateLimit = requiresClearSpace ? 32 : 16
+        // Retain every hard edge plus the compact local and nearby notation
+        // options; dropping a reserved edge can make a usable grip disappear.
+        let coordinateLimit = requiresClearSpace ? 32 : (hasLocalEssentialLimit ? 40 + hard.count * 2 : 16)
         xs = coordinates(xs, lower: usable.minX, upper: usable.maxX - size.width, scale: scale, limit: coordinateLimit)
         ys = coordinates(ys, lower: usable.minY, upper: usable.maxY - size.height, scale: scale, limit: coordinateLimit)
         var best: CGRect?
@@ -64,9 +100,15 @@ enum LeadSheetEndingOverlayPlacement {
         for x in xs {
             for y in ys {
                 let candidate = CGRect(x: x, y: y, width: size.width, height: size.height)
-                let travel = distance(candidate.origin, preferredOrigin)
+                let travel = distance(candidate.origin, searchOrigin)
                 if let maximumScreenOriginTravel,
                    travel * scale * scale > maximumScreenOriginTravel * maximumScreenOriginTravel { continue }
+                if let attachmentPoint, let maximumScreenAttachmentDistance {
+                    let nearestPoint = CGPoint(x: min(max(attachmentPoint.x, candidate.minX), candidate.maxX),
+                        y: min(max(attachmentPoint.y, candidate.minY), candidate.maxY))
+                    if distance(nearestPoint, attachmentPoint) * scale * scale
+                        > maximumScreenAttachmentDistance * maximumScreenAttachmentDistance { continue }
+                }
                 guard !hard.contains(where: { candidate.intersects($0) }) else { continue }
                 var overlap: CGFloat = 0
                 for obstacle in blocked {

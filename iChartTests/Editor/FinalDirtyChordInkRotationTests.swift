@@ -8,12 +8,12 @@ import XCTest
 /// resized canvas and the coordinates saved for its drawing still agree.
 @MainActor
 final class FinalDirtyChordInkRotationTests: XCTestCase {
-    func testDirtyChordInkThenRotationThenNewStrokeReopensAtTheVisibleGeometryInBothStyles() throws {
+    func testDirtyChordInkThenRotationThenNewStrokeReopensAtTheVisibleGeometryInBothStyles() async throws {
         let portraitSize = CGSize(width: 800, height: 1_400)
         let landscapeSize = CGSize(width: 1_200, height: 1_200)
 
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
-            let host = try makeHost(chart: makeChart(style), pageSize: portraitSize)
+            let host = try await makeHost(chart: makeChart(style), pageSize: portraitSize)
             defer { host.window.isHidden = true }
             let originalCanvasSize = host.canvas.bounds.size
             XCTAssertGreaterThan(originalCanvasSize.width, 0, style.rawValue)
@@ -47,17 +47,17 @@ final class FinalDirtyChordInkRotationTests: XCTestCase {
             let visibleDrawing = host.canvas.drawing
             XCTAssertEqual(visibleDrawing.strokes.count, 2, style.rawValue)
 
-            try assertSaveAndReopen(host, pageSize: landscapeSize, visibleDrawing: visibleDrawing, style: style)
+            try await assertSaveAndReopen(host, pageSize: landscapeSize, visibleDrawing: visibleDrawing, style: style)
         }
     }
 
-    func testRotationDuringActiveToolKeepsSourceFrameUntilEndAndProjectsOnceToLatestFrameInBothStyles() throws {
+    func testRotationDuringActiveToolKeepsSourceFrameUntilEndAndProjectsOnceToLatestFrameInBothStyles() async throws {
         let portraitSize = CGSize(width: 800, height: 1_400)
         let intermediateSize = CGSize(width: 1_200, height: 1_200)
         let finalSize = CGSize(width: 1_100, height: 1_300)
 
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
-            let host = try makeHost(chart: makeChart(style), pageSize: portraitSize)
+            let host = try await makeHost(chart: makeChart(style), pageSize: portraitSize)
             defer { host.window.isHidden = true }
             host.canvas.drawing = PKDrawing(strokes: [stroke(x: 40, y: 24, seed: 1)])
             host.view.canvasViewDrawingDidChange(host.canvas)
@@ -102,18 +102,18 @@ final class FinalDirtyChordInkRotationTests: XCTestCase {
             host.canvas.drawing = PKDrawing(strokes: afterToolEnd.strokes
                 + [stroke(x: host.canvas.bounds.width * 0.7, y: 60, seed: 3)])
             host.view.canvasViewDrawingDidChange(host.canvas)
-            try assertSaveAndReopen(host, pageSize: finalSize,
+            try await assertSaveAndReopen(host, pageSize: finalSize,
                 visibleDrawing: host.canvas.drawing, style: style)
         }
     }
 
-    func testRepeatedDirtyRotationAndStaleSameGeometryModelUpdatesKeepResidentInkInBothStyles() throws {
+    func testRepeatedDirtyRotationAndStaleSameGeometryModelUpdatesKeepResidentInkInBothStyles() async throws {
         let portraitSize = CGSize(width: 800, height: 1_400)
         let landscapeSize = CGSize(width: 1_200, height: 1_200)
 
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             let originalChart = makeChart(style)
-            let host = try makeHost(chart: originalChart, pageSize: portraitSize)
+            let host = try await makeHost(chart: originalChart, pageSize: portraitSize)
             defer { host.window.isHidden = true }
             host.canvas.drawing = PKDrawing(strokes: [stroke(x: 40, y: 24, seed: 1)])
             host.view.canvasViewDrawingDidChange(host.canvas)
@@ -143,7 +143,7 @@ final class FinalDirtyChordInkRotationTests: XCTestCase {
                     LeadSheetInkDrawingSnapshot(drawing: residentDrawing),
                     "Same-geometry model refresh must preserve dirty live ink: \(style.rawValue)")
             }
-            try assertSaveAndReopen(host, pageSize: landscapeSize,
+            try await assertSaveAndReopen(host, pageSize: landscapeSize,
                 visibleDrawing: host.canvas.drawing, style: style)
         }
     }
@@ -183,7 +183,7 @@ final class FinalDirtyChordInkRotationTests: XCTestCase {
 
     private func assertSaveAndReopen(_ host: Host, pageSize: CGSize,
         visibleDrawing: PKDrawing, style: ChartLayoutStyle,
-        file: StaticString = #filePath, line: UInt = #line) throws {
+        file: StaticString = #filePath, line: UInt = #line) async throws {
         let canvasSize = host.canvas.bounds.size
         // A real mode transition synchronously persists the outgoing dirty
         // canvas through the production canvas owner.
@@ -201,7 +201,7 @@ final class FinalDirtyChordInkRotationTests: XCTestCase {
 
         let reopenedChart = try ChartPersistenceCoders.decoder.decode(Chart.self,
             from: ChartPersistenceCoders.encoder.encode(savedChart))
-        let reopenedHost = try makeHost(chart: reopenedChart, pageSize: pageSize)
+        let reopenedHost = try await makeHost(chart: reopenedChart, pageSize: pageSize)
         defer { reopenedHost.window.isHidden = true }
         XCTAssertEqual(reopenedHost.canvas.bounds.size, canvasSize, style.rawValue, file: file, line: line)
         XCTAssertEqual(reopenedHost.canvas.drawing.strokes.count, visibleDrawing.strokes.count,
@@ -227,7 +227,13 @@ final class FinalDirtyChordInkRotationTests: XCTestCase {
         let window: UIWindow
     }
 
-    private func makeHost(chart: Chart, pageSize: CGSize) throws -> Host {
+    private func nextMainTurn() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+
+    private func makeHost(chart: Chart, pageSize: CGSize) async throws -> Host {
         let view = LeadSheetCanvasUIKitView(frame: CGRect(origin: .zero, size: pageSize))
         view.recognizesChordInk = false
         view.chart = chart
@@ -240,6 +246,8 @@ final class FinalDirtyChordInkRotationTests: XCTestCase {
         view.setNeedsLayout()
         view.layoutIfNeeded()
         let canvas = try XCTUnwrap(view.subviews.compactMap { $0 as? PKCanvasView }.last)
+        // Canvas visibility and responder admission finish after the representable turn.
+        await nextMainTurn()
         XCTAssertFalse(canvas.isHidden)
         XCTAssertTrue(canvas.isUserInteractionEnabled)
         XCTAssertGreaterThan(canvas.bounds.width, 0)

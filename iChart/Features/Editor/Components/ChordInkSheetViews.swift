@@ -54,6 +54,7 @@ private struct ChordInkReviewButton: View {
     var role: PencilOnlyActionButton.Role = .standard
     var isEnabled = true
     var accessibilityLabel: String?
+    var preservesValue = false
     let action: () -> Void
     @ScaledMetric(relativeTo: .body) private var buttonHeight: CGFloat = 44
 
@@ -65,6 +66,7 @@ private struct ChordInkReviewButton: View {
             role: role,
             isEnabled: isEnabled,
             accessibilityLabel: accessibilityLabel,
+            usesPictographs: !preservesValue,
             acceptsDirectTouches: true,
             action: action
         )
@@ -729,7 +731,10 @@ struct ChordInkBatchConfirmationSheetView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { focusedConfirmationID = nil }
+                    Button { focusedConfirmationID = nil } label: {
+                        EditorPictographLabel(title: "Done")
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
                         .opacity(focusedConfirmationID == nil ? 0 : 1)
                         .disabled(focusedConfirmationID == nil)
                         .accessibilityHidden(focusedConfirmationID == nil)
@@ -841,6 +846,7 @@ struct ChordInkBatchConfirmationSheetView: View {
                     }
                 ),
                 font: .systemFont(ofSize: 20, weight: .semibold),
+                usesEditorPictographs: true,
                 onKeyboardRequested: { requestKeyboard(for: confirmation.id) },
                 onNext: nextConfirmationID(after: confirmation.id).map { nextID in
                     { requestKeyboard(for: nextID) }
@@ -868,7 +874,7 @@ struct ChordInkBatchConfirmationSheetView: View {
             if !confirmation.visibleCandidateTexts.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(confirmation.visibleCandidateTexts, id: \.self) { candidate in
-                        ChordInkReviewButton(title: candidate) {
+                        ChordInkReviewButton(title: candidate, preservesValue: true) {
                             editedTextByID[confirmation.id] = candidate
                             focusedConfirmationID = nil
                         }
@@ -885,7 +891,8 @@ struct ChordInkBatchConfirmationSheetView: View {
                 ChordInkReviewButton(
                     title: "Chord Repeat \(ChordInkManualEntryShortcut.chordRepeatText)",
                     style: .plain,
-                    accessibilityLabel: "Use chord repeat symbol"
+                    accessibilityLabel: "Use chord repeat symbol",
+                    preservesValue: true
                 ) {
                     editedTextByID[confirmation.id] = ChordInkManualEntryShortcut.chordRepeatText
                     focusedConfirmationID = nil
@@ -1030,7 +1037,8 @@ struct ChordInkConfirmationSheetView: View {
                     isFocused: $isManualEntryFocused,
                     font: .preferredFont(forTextStyle: .title2),
                     textAlignment: .center,
-                    borderStyle: .none
+                    borderStyle: .none,
+                    usesEditorPictographs: true
                 )
                     .animation(nil, value: manualCandidateText)
                     #if DEBUG && targetEnvironment(simulator)
@@ -1159,7 +1167,7 @@ struct ChordInkConfirmationSheetView: View {
     }
 
     private func compactButton(title: String, action: @escaping () -> Void) -> some View {
-        ChordInkReviewButton(title: title, action: action)
+        ChordInkReviewButton(title: title, preservesValue: true, action: action)
             .frame(maxWidth: .infinity, minHeight: 42)
     }
 
@@ -1173,7 +1181,8 @@ struct ChordInkConfirmationSheetView: View {
             Button {
                 fixtureCopyStatus = onCopyFixtureJSON(trimmedCandidateText)
             } label: {
-                Text("Copy Ink Sample")
+                EditorPictographLabel(title: "Copy Ink Sample", systemImage: "doc.on.doc")
+                    .frame(minWidth: 44, minHeight: 44)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -1189,7 +1198,8 @@ struct ChordInkConfirmationSheetView: View {
             Button(role: .destructive) {
                 onClearAndRewrite()
             } label: {
-                Text("Clear Ink")
+                EditorPictographLabel(title: "Clear Ink", systemImage: "eraser")
+                    .frame(minWidth: 44, minHeight: 44)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
@@ -1280,7 +1290,8 @@ struct ChordCorrectionSheetView: View {
                     isFocused: $isManualEntryFocused,
                     font: .preferredFont(forTextStyle: .title2),
                     textAlignment: .center,
-                    borderStyle: .none
+                    borderStyle: .none,
+                    usesEditorPictographs: true
                 )
                     .animation(nil, value: candidateText)
                     .padding(.horizontal, 18)
@@ -1392,7 +1403,7 @@ struct ChordCorrectionSheetView: View {
     }
 
     private func compactButton(title: String, action: @escaping () -> Void) -> some View {
-        ChordInkReviewButton(title: title, action: action)
+        ChordInkReviewButton(title: title, preservesValue: true, action: action)
             .frame(maxWidth: .infinity, minHeight: 42)
     }
 

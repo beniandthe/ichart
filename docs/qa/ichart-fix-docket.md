@@ -1,4 +1,623 @@
+# Current focus — November 30, 2026
+
+FIX-047/API recognition is parked at the user's direction. The dedicated chat is `iChart API Recognition — Parked` (`01a22cb6-3d62-7643-b8cd-00518f7586b8`), branch `codex/park/api-recognition-20261130`, frozen parking head `91daa34e27557ebc3ec82d9993e2e8fcad8f4851`. Preserve its source bundles, deployed218server snapshot, model results and source-recovery notes. Do not run further API experiments from this docket.
+
+The user accepted Build226's Guides and How To and requested all verified app fixes join the December 1 official 2.0 release through `iChart — Apple Releases & Deployment`. The delivery branch is `codex/release-2.0-docket-handoff-20261130` in `.build/offline-readiness-20261130/source`; its application implementation is the exact tested Build226 head `1680c7253fb2d9057d5a5369ed9e58cb89a7110c`. The acceptance/handoff commit changes documentation only. See `docs/qa/release-2.0-verified-docket-handoff-20261130.md`. The app factory supplies no cloud reader in Debug or Release. API work remains parked; no backend rollout, paid activation or Apple delivery is performed by this source handoff.
+
+The full temporary216–218app-source checkout is unavailable; surviving deltas and evidence are preserved, so do not call that source fully recovered. This does not block native app fixes on the recovered complete checkpoint. No app-store/release readiness claim is made from the source change alone.
+
+**FIX-048: reported opening, deletion and resize behavior accepted in both styles on Build219.** The user saved and reopened. Two current read-only saved-library copies match: selected new Simple chart *Bad On The Weekend* has52 committed measures/52 rendered chords, all52 original chord-source archives, saved Free Ink, valid geometry/anchors and no saved Write & Render draft. All33 previous charts and749 original archives remain intact; five older charts differ only in cloud backup acknowledgements. This verifies stored content and current geometry, not the user's intended prior placement or live ghost clearing.
+
+Current accepted app checkpoint: **Build 226 installed** from `1680c7253fb2d9057d5a5369ed9e58cb89a7110c`. The user accepted the Guides and How To. Its final native gate passed 479 tests with zero failures/skips, and three additional actual-system-largest-text checks passed. Fresh independent stopped backups and five direct preservation comparisons retain all 35 charts, 856 ink archives, 41 PDFs, one project and three setlists. Older installed checkpoints below remain historical.
+
+- **FIX-057 · Closed on accepted Build226.** The comprehensive reachable-app help audit follows actual controls, callbacks and access states. Short helpers, Guides, optional Quick Start, How To, error/empty states and action names were updated together. Both chart styles and Automatic/Manual are covered, including recent blank-paper measure flow, fixed artifacts, text input, conversion, PDF snapshots, Projects, setlists, accounts, backup, Forums and plans. The searchable 30-article reference exposes instructions directly. The user accepted the installed Guides/How To and authorized the 2.0 source handoff. This acceptance does not close unrelated older qualification items or certify a new 2.0 release artifact. See `docs/qa/fix-057-comprehensive-guidance.md`.
+
+- **FIX-056 · Closed on accepted Build 225.** The whole-editor pictograph pass and hybrid refinement retain names where useful. Quick Actions shows Start Repeat / End Repeat beside its picture with the existing routing and stable box. The user accepted this checkpoint before requesting FIX-057.
+
+Earlier follow-up after installed Build221 (both styles; no new writing stops):
+
+- **FIX-055 · P1 · Fixed staff systems for endings and all chart artifacts; nearby ending controls.** IMG_0360 shows Move/Lengthen/height controls displaced to the page bottom. Bound essential controls near their bracket while preserving direct touch/drag/adjustment routing. Remove all rendered-content feedback from automatic row height/pagination, including the previous ending-reserve exception, labels and glyph extents. Preserve explicit structural/layout commands and local repeat chord safety. Keep canonical paper width when a final converted mark/ink source is removed. Implementation/verification in progress; fresh stopped backups and physical222retest follow the final gates.
+
+Build221 installed checkpoint:712native methods/0fail/0skip,693Swift inputs frozen; signed221 bound to1453unchanged full inputs. Two stopped backups and five direct preservation comparisons retained35charts/856inkarchives/40PDFs/oneproject/threesetlists. Current FIX055 extends that source; it does not certify physical acceptance of the follow-up.
+
+
+- **FIX-053 · P1 · Decorative text/form staff invariance.** The user reports that moving forms or text still changes staff positions. Structural plans now exclude decorative cues and point Form Markers; additions, edits, size and movement resolve visually against the same staff/page geometry. Explicit System Spacing remains available; FIX-055 removes the former ending-reserve exception. Build 221 passed native/install preservation checks; physical acceptance remains separate.
+- **FIX-054 · P2 · Practical text editing.** User approved whole-cue size, Bold/Italic and left/center/right alignment with a live preview. Keep multiline input and its Keyboard/Scribble state stable, Apply atomic and Cancel non-destructive. Old unformatted cues retain their appearance. Build 221 passed native/install preservation checks; physical acceptance remains separate.
+- **FIX-050 · P1 · Rendered ink returns after consumption — remains open.** Build220 repaired input-boundary cancellation but current screenshots still show raw ink beneath rendered notation. A native test that truly restores consumed PKDrawing reproduces the remaining late-source path. Add exact source-owned reconciliation, revision-bound render acknowledgement and resident-count persistence checks, preserving new/changed/masked ink. No fuzzy erasure or new write/render gates. A synthetic callback repair is not proof every historical compositor ghost is resolved; physical221 retest remains required.
+
+Earlier Build220 scope remains retained: **FIX-049** authored middle/right measure placement, **FIX-051** deferred Free Ink responder availability to avoid the reported watchdog, and **FIX-052** full-row chart-title settings feedback. Their source/automated/install receipts are in `docs/qa/fix-049-writing-integrity.md` and the private Build220 packet. Do not confuse these with physical acceptance of the new follow-up.
+
+Existing parked items and separate paid-plan release work keep their prior scope. The dated docket below is historical where this current focus overrides it.
+
+---
+
 # iChart Fix Docket
+
+## New active request — November 29, 2026
+
+**FIX-047 · P1 · Online-first chord recognition with automatic offline fallback.**
+
+**Current checkpoint: Build 216 installed; request-admission fixes passed and the approved model comparison is complete.**
+Frozen source `b9c2bb6f7876290d839ece93411ab6bd7d763bc0` passed **264 native
+checks**, zero failures/skips/expected failures, with all21 selected classes
+executed and all683 app/test Swift inputs unchanged. The signed device build
+kept all1,400 build inputs unchanged. Both styles and Automatic/Manual pass
+actual EditorView action/source/archive/draft/save/reopen tests with fake HTTP.
+The fix holds optional uploads for the source being continued while independent
+ready targets, cached reads and existing responses progress. Delayed native ink
+must arrive before source publication/consumption; Manual intent continues after
+that delivery without a second Render tap. No new writing action, stop or prompt
+was added; guidance was audited and all17 related checks pass.
+
+Exact-timestamp local transport replay over11 saved sources reduced **50 to26
+mock POSTs (48%)**, with one complete-source upload and final callback for every
+source. Synthetic row geometry, zero preparation latency and fake raster/parser/
+provider limit this to request-efficiency evidence. It does not establish real
+user dollar savings or a physical Pencil speed improvement.
+
+The explicitly approved separate private QA endpoint/migration were deployed
+without changing production recognition v5/Terra or the other12 workers. One
+normal-SDK owner grant allowed30 TOTAL attempts for two hours. The iPad sent15
+identical-image pairs, alternating model order, exactly once per model, without
+retries. All30 attempt headers joined uniquely to server technical events.
+On13 selected one-writer positive sources, **Luna gave1 correct trusted answer,
+2 wrong trusted answers and10 uncertain answers; Terra gave12 correct trusted
+answers, zero wrong trusted answers and1 timeout**. Both models returned explicit
+no_match for both real barline controls. Keep Terra; Luna is rejected as the
+default or a cheap-first automatic stage on this evidence. This is a small static
+crop comparison, not population accuracy or physical writing/rendering acceptance.
+
+The15 Luna requests recorded4908 input/378 output tokens, estimated **$0.0006798**.
+Terra's14 known-usage requests recorded4534 input/355 output, **$0.006309**;
+the remaining timed-out provider request has unknown usage, not zero cost.
+Standard list-price estimates exclude hosting/invoice adjustments. All15 callback
+medians were1.307s Luna and1.821s Terra; these include abstentions/errors and are
+not pen-to-render latency. The grant was revoked after exactly30 tickets,15 per
+model. No repeated test or ongoing model-comparison job remains authorized.
+
+Fresh independent stopped backups, installed readbacks and normal relaunches
+preserved **33 charts,734 ink archives,40 PDFs,1 project and3 setlists**. A failed
+CoreDevice transfer was retained and recovered read-only. Later cloud sync clocks
+advanced beyond existing per-chart backup acknowledgements; the original direct
+comparison failure is retained. Both recovery/final readbacks prove exact musical
+content through the previously passed normal-launch snapshot using the unchanged
+comparator, with a changed-chord negative fixture rejected. iChart is returned to
+normal with empty launch arguments; diagnostic execution is disabled.
+
+The user then confirmed **fresh normal-pace Automatic Pencil writing works in
+both styles on Build216**: Cmaj7, a short barline and B♭maj7 render/clear while
+writing continues, without a new prompt or stall. This user acceptance does not
+independently establish save/reopen of those new test strokes. Existing library
+preservation above was verified before this intentional new writing.
+
+**FIX-047 remains active** for broader accuracy and actual per-render cost
+qualification. The user requested discussion before choosing cloud Free/Pro access or
+allowances; none were activated. **Free beta remains ON and paid activation OFF.**
+No public push, Apple release, training resume or research inclusion is implied.
+
+Evidence: [Build216 final verification](../../../cloud-recognition-20261129/optimization216/BUILD216-VERIFICATION.json),
+[paired analysis with server usage](../../../cloud-recognition-20261129/repair216/paired-analysis-with-server.json),
+[normal-return preservation](../../../device-backups/2026-11-29-cloud-recognition-build216/paired-final-normal-complete.json).
+
+**Previous checkpoint: Build 215 installed; live online and offline checks passed in both chart styles.**
+Frozen source `4c1228392a1fb29be5232150c4efe1e036c73626` passed **210 native
+checks**, zero failed/skipped, all 18 selected classes executed, all 678 Swift
+sources unchanged. The tested signed app is installed and running normally with
+no diagnostic arguments. Two fresh stopped backups preserved the user's original
+31 charts, 730 saved ink archives, 40 PDFs, one project and three setlists. Full
+post-install/pilot/normal-launch comparisons preserve all musical content.
+
+The unchanged-target request restart and Manual debounce resource-lease gap are
+fixed. A bounded optional source proof protects reuse work, and a mature verified
+closing barline can separate nearby later writing without the generic word gap.
+Automatic continuous-writing, Manual rendering, stale-source/suffix protection,
+source archives, clear/save/reopen simulation and guidance pass in both styles.
+No new editor action or blocking dialog was introduced.
+
+The explicit live saved-handwriting pilot attempted all cases once: **9/9 correct
+trusted online chords** (four Cmaj7, three B♭maj7, D♭9 and E), plus **2/2 explicit
+no_match barline controls**. All eleven client HTTP attempts join one-to-one with
+eleven server attempt UUIDs, no retries/cache hits/dropped events/missing usage.
+Recorded usage is 3,741 input +281 output tokens: **$0.005146** Standard model
+estimate, excluding hosting and invoice adjustments. Reader median is **2.169s**,
+range1.556–3.129s; this is prepared-crop callback timing, not pen-to-render time or
+population accuracy. Samples are one writer/four known regression labels.
+
+The user then wrote fresh Cmaj7 plus a short barline in new Untitled charts in
+Simple and Rhythm, confirmed correct rendering, and completed saved readbacks.
+Both persisted at beat one with online Terra provenance, valid six-stroke original
+archives, a saved contiguous single-barline boundary and no draft. They then
+wrote plain C offline in each same chart with Airplane Mode/Wi-Fi off and restored
+connectivity. Both rendered/cleared; saved results use native provenance with
+valid one-stroke archives. The preceding Cmaj7 events/archives stayed exact after
+reconnecting, and the global request counter stayed504 during the offline check.
+Two latest full containers are byte-identical:33 charts/734 ink archives including
+the user's two new test charts/four new source archives. All original31 charts,
+projects, PDFs and setlists are unchanged.
+
+The endpoint remains v5/JWTverified, with113 passing server checks and exact
+deployed source. All other workers and quotas remain unchanged. **Public free
+beta is ON; paid activation is OFF.** No training/source publication/release is
+implied. Only the already-authorized recognition endpoint was maintained; no new
+migration was added.
+
+**FIX-047 stays active for efficiency qualification.** Controlled replay measured
+49→40 mock uploads with250ms source-local admission, not one call per chord or
+real-dollar savings. The project-wide physical writing window had six completed
+provider requests for the period containing the two fresh chords, consistent with
+partial-source work; ordinary per-source capture was off, so no exact three-calls
+per chord or cost-per-rendered-chord claim is made. Sustained writing capture,
+broader accuracy, hosted disconnect propagation and in-flight account-switch
+ownership remain separate qualifications. The original failed197-case candidate,
+its Manual/cadence diagnosis and the frozen v4 cost/latency audit are retained.
+
+Evidence: [updated API audit](../../../cloud-recognition-20261129/api-audit-20261129/API-HOOK-AUDIT.md),
+[verified combined checkpoint](../../../cloud-recognition-20261129/repair215/verified-combined-checkpoint.json).
+
+**Prior functional checkpoint, preserved with its limits:**
+Final source is `417b7c5c233e40564ff32af40da428ed2654a3a2`. OpenAI Terra
+now uses the same model contract through parsing, trust and review. Exact
+current-source ownership releases obsolete prefix requests; unchanged Manual
+sources keep their HTTP lease across batch replacement while only the new
+operation may publish. Deadlines are bounded at four seconds server, five
+client and six session, with no synchronous writing wait, retry loop or new
+render confirmation. The user confirmed a new Cmaj7 renders/clears in Simple;
+saved readback confirms online Terra provenance, original ink archived and no
+draft. The user also confirmed new Cmaj7 rendering/clearing in Rhythm and said
+it was saved/reopened, then reported possibly deleting the test charts. Two
+matching current library readbacks contain no Rhythm Cmaj7 example, so its
+reopened chord/source-ink persistence is not independently certified. The user
+accepted the working behavior without another retest. Offline fallback has
+passed automated checks; no physical network-off result is claimed.
+
+The final gate passed **152 native / 31 portable / 82 broker** checks with zero
+failures; 673 Swift sources remained unchanged. Prior unchanged private-budget
+SQL checks passed 23 cases. Two independent stopped-app backups and all six
+initial comparisons preserve 29 charts, 656 ink archives, 39 PDFs, one Project
+and three setlists. Subsequent intentional user writing is recorded separately.
+The dedicated function is active at v4 with JWT verification; all eleven other
+workers are unchanged. Free beta remains ON and paid activation OFF. No public
+source push, Apple upload, website publish or training resume occurred. The
+restricted server credential expires December 29.
+
+Evidence: [Build 214 verification](../../../cloud-recognition-20261129/BUILD214-VERIFICATION.md).
+The user's Cmaj7 render/clear spot-check acceptance is recorded for Build 214;
+API qualification and the defects found above remain open. Record the deleted
+Rhythm persistence check as unavailable, not passed and not a demonstrated saving
+failure. Earlier implementation/probe history below is retained for context.
+
+The user reversed the prior cloud deferral and explicitly requested an OpenAI
+or Gemini API integration now. OpenAI GPT-6 Luna was selected after current
+provider documentation and price comparison; the user confirmed billing and
+approved the restricted project key/server secret and the isolated backend
+rollout. Implementation checkout:
+`/private/tmp/ichart-cloud-recognition-20261129/source`, branch
+`codex/cloud-chord-recognition`, base
+`ac1ddd78964dffb97da841e9d1e2d6747e20be5f`; initial implementation commit
+`84cb7ec96e38f7d44b6e7ec7734a495153d30ec9`.
+
+Both styles and Automatic/Manual use a bounded authenticated online reader by
+default when signed in and online, preserving local barline/ending segmentation,
+source identities, original ink, and existing review. Offline, disabled,
+signed-out, service/error/timeout/quota/uncertain answers use the original local
+pipeline without a modal or another rendering stop. Settings, tool helper,
+How To and privacy source copy were updated together. Offline ML training and
+all other parked investigations remain paused.
+
+The user-approved new JWT function and private request-budget migration are
+deployed. Postflight confirms unauthorized requests are rejected, service-only
+counter access, no blanket private-schema rights, all11existingworker
+fingerprints unchanged, freebetaON and paidactivationOFF. Build 211 source
+`0b9593c3afae61c0eb23fd8aa0dd4a510d5c2ac4` passed 133 native tests with no
+failures/skips and an unchanged 673-file Swift manifest, plus 25 portable,
+63 broker and 23 PostgreSQL checks. It was installed after two independent
+stopped-app backups; seven comparisons preserved all 28 existing charts,
+647 ink archives, 39 PDFs, one Project and three setlists.
+
+**Live acceptance remains open.** Luna timed out or returned uncertainty;
+the user's new Cmaj7 test saved as native C-6/9. The original six-stroke source
+remains saved and its complete crop visibly reads Cmaj7. Scoped technical
+server events show three uncertain answers and one timeout, zero recognized
+answers. Backend v2 adds only content-free outcome/timing diagnostics. Build 212's reader-only exact-source replay returned Cmaj7 from Terra, but a
+fresh Automatic Pencil attempt still retained the draft. Four recognized
+server responses reached the broker. Source review found remaining Luna-only
+trust/review checks: Terra DTOs were accepted but then treated as native
+zero-confidence reads. A genuine red test reproduced the wrong confirm action.
+Final candidate `e6e77be62b5ebb7d498e8c3644f5cd7612530f00` makes parser, trust and
+review share one provider/model contract. Its live probe also requires actual
+render-policy acceptance. New editor checks use two-second Terra responses in
+both styles and Automatic/Manual; exact archive, draft clearing, provenance and
+reopen are asserted. Portable checks pass 31/31 and the exact 673-source native gate passes
+143/143 with zero failures/skips. Build 213 is signed; fresh backup, install and
+physical acceptance remain pending the saved-work confirmation. Both the old rendered source and the new
+six-stroke pending Cmaj7 remain saved. Do not close this ticket or call the cloud path accurate based on HTTP 200,
+fixture tests or preservation alone. The initial credential expires December 29
+and needs rotation before then; its value is never stored here.
+
+The private checkpoint/evidence is retained under
+`.build/cloud-recognition-20261129`; the implementation also has a verified
+recoverable Git bundle there. FIX-036 continues in the release chat; the old
+cloud-is-parked text below is historical and superseded only for this authorized
+integration. Do not treat this as permission to restart training, collect a new
+research dataset, publish the website, or change paid-plan activation.
+
+## Current priority — November 27, 2026
+
+**FIX-046 reported mixed-writing and short-barline cases are verified and
+closed on Build 205**, after the user's both-style retest and fresh saved-state
+readback on November 27. The broader reader-accuracy limits remain parked;
+this closure does not claim perfect general handwriting recognition.
+**FIX-036 paid-plan rollout and execution** remains active, targeting a return
+to paid plans on December 1, 2026. All other remaining engineering
+investigations, enhancements, and historical verification checks stay parked.
+This overrides older "next", "resume", and "remaining checks" directions
+below. Preserve those records and their evidence; do not resume them without
+the user's instruction. FIX-043 and FIX-044 retain their accepted scope.
+
+Release execution belongs in **iChart — Apple Releases & Deployment**. On
+November 27 the user authorized transferring the verified Build 205 fixes and
+preparing the December 1 paid rollout while keeping public free beta ON until
+then. The release owner received the follow-up, independently verified the
+clean candidate and all eight commits, checked the three retained receipt
+hashes, and wrote an exact-head
+[acknowledgement](../../../release-handoffs/2026-11-27-build205-december1/RELEASE-ACKNOWLEDGEMENT.md).
+Release preparation is active there. The acknowledged candidate is
+`04ccbbeb8fe3749725c3910d9a6c8c7b98514db9`, including all eight Build 200–205
+commits after the release chat's recorded Build 199 baseline. The
+[release handoff](../../../release-handoffs/2026-11-27-build205-december1/RELEASE-HANDOFF.md)
+retains verification receipts and defines integration, CI, Apple/package and
+paid-activation gates. Build 205 is a development override, not an Apple build
+reservation. The source audit found the production price defaults still need
+alignment and the paid package cannot be distributed early without addressing
+immediate client gating. Preserve the agreed saved-content/downgrade protections
+and $6.99 monthly / $60 annual prices. The precise December 1 activation time
+and timezone remain unspecified. No public beta policy, production price,
+backend deployment, device installation or Apple delivery was changed by this
+handoff. All subsequent release execution and cutover decisions belong there.
+
+### Recognition direction — November 27, 2026
+
+The user chose to continue toward an in-house offline neural reader and
+recognizer after reviewing OpenAI/Gemini API tradeoffs. The interim cloud API
+approach is parked; it is not a requirement for the December 1 paid-plan
+rollout. Prioritize control of offline operation, latency, recognition behavior,
+and the handwriting-to-correction loop. Reliability must still be established
+with independently labeled, writer-separated whole-chord evaluation, including
+stroke grouping and non-chord false positives; ownership alone is not accuracy
+evidence. Preserve original ink and distinguish recognition corrections from
+musical edits. This decision records product direction only: it does not resume
+the explicitly paused training/evaluation checkpoint, authorize new handwriting
+collection, or change the production recognizer.
+
+## Immediate work — November 26, 2026
+
+**FIX-046 · P1 · Keep mixed chord/barline recognition and ink consumption
+progressing at normal writing pace.** The user reports increased barline-to-B
+false reads, missing chord reads, and unexplained retained ink as writing gets
+faster. Screenshot `IMG_0347 2.PNG` shows a passage still in draft with the
+Automatic status "Finishing...". The original ink has since been edited and
+cleared, so the screenshot is symptom evidence, not a replayable failing trace.
+Investigate the actual source/grouping, asynchronous census/recognition,
+incremental render scheduling, and exact-source consumption boundaries before
+changing thresholds. Verify both chart styles and both rendering settings,
+continuous mixed input, unfinished suffixes, barlines/double barlines, chord
+repeats, source preservation and save/reopen. Add no writing pauses, modal
+recovery gates, or new confirmation steps.
+
+State: complete for the reported FIX-046 cases. Owner: this fix-docket chat. Checkout:
+`/Users/benirossman/Documents/Smart Chart/.build/fix-046-natural-writing-20261127/source`
+on `codex/fix-046-natural-writing`, based on
+`46d818d56c4716bdb73713fd5bb87b89020d8d50` (accepted Build 203).
+Owned paths: editor ink serialization/preparation and recognition scheduling,
+structural/chord source targeting, automatic draft rendering, associated
+guidance and focused regression tests. The in-house model training checkpoint
+and cloud API approach remain untouched. No release/backend rollout is included.
+
+November 27 source checkpoint: local commit
+`a967413760393eee0e28c4959a1d7edc4601f6cf`; signed **1.9.4 (204)** is ready.
+Final native gate: **317 total, 316 passed, 0 failed, 1 optional private-source
+skip**. Portable reader/parser gate: **315 total, 311 passed, 0 failed, 4
+optional archive skips**. Configured retained-source replay: **1 test, 4
+contexts, 0 failures**, proving exact source partition/context invariance;
+accuracy is reported separately. Original unscaled row reads 7/8 (B-minor no
+match); relocating to Rhythm gives 6/8 because A-minor becomes E in isolation
+as well. These are existing reader limits, not claimed fixed by scheduling.
+
+The repair retains one immutable preparation pass, drains latest writing,
+permits only exact independent unchanged prefix consumption, renders mature
+leading/closing boundaries jointly, and rebases retained source only through
+unique fresh partitions on the same physical row. Compound barline timing is
+relative to its owned sources. The widened divider allowance requires complete
+unmasked originals; strict masked input/source safety remains. Terminal
+feedback and Automatic/Manual guidance agree without a new modal or pause.
+
+Device state: **Build 204 is installed and running.** Fresh saved-work consent
+was received before stopping the app. Two independent full stopped-app backups
+match byte for byte. The post-install/prelaunch library and saved content are
+byte-exact; eight system cache/temporary files changed during installation.
+Two postlaunch comparisons preserve all **29 charts, 644 saved ink archives
+(621 chord sources, 21 Free Ink, 2 header), 38 PDFs, 1 project and 3 setlists**.
+Only classified startup/cache/sync metadata differs; no unclassified library
+or preference fields changed. Device receipt:
+`/Users/benirossman/Documents/Smart Chart/.build/device-backups/2026-11-27-fix046-natural-writing-build204/final-summary.json`.
+November 27 height follow-up: the user reports improved mixed writing in
+Build 204, with one or two remaining chord/barline misreads. Saved-source
+inspection reproduced the remaining `| Db9 | E` failure with exact registration:
+both separators were below the old lane-height requirement and entered the
+chord targets. No source resizing, expected inference answers or model retuning
+was used.
+
+**Build 205 is installed and running**, source commit
+`04ccbbeb8fe3749725c3910d9a6c8c7b98514db9`. Contextual short bars can qualify
+at 45% lane coverage with the existing 22-point floor, near-vertical geometry,
+clear paper and complete unmasked source. The short-only shape guard preserves
+large seven suffixes; old masked/wide routes and cadence remain unchanged.
+Single/double, upper/middle/lower and up/down half-lane cases pass in both styles.
+Normal Automatic and Manual editor flows, guidance and source preservation agree
+without new pauses or confirmation steps.
+
+Final native: **327 total, 326 passed, zero failed, one optional private-source
+skip**. Actual saved-source replay: **two tests passed**, including Automatic
+and Manual rendering, source clearing, preservation of the original eight
+chords and save/reopen. The two bar sources are separated from the Db9/E bodies;
+all nine source strokes are accounted for. The new C7 suffix negative and
+gently wavy short-bar positive passed before installation.
+
+At installation, fresh stopped-app backups matched byte for byte and had
+independent file inodes. Two postlaunch comparisons preserved **30 charts,
+653 saved ink archives, 38 PDFs, 1 project and 3 setlists**. At that point the
+same nine-stroke pending Db9/E drawing was still saved on the iPad, byte-identical
+to the private reviewed source; the later successful render/readback is below. Only classified
+startup/cache/sync metadata differs. Device receipt:
+`/Users/benirossman/Documents/Smart Chart/.build/device-backups/2026-11-27-fix046-barline-height-build205/final-summary.json`.
+Source QA:
+`/Users/benirossman/Documents/Smart Chart/.build/fix-046-natural-writing-20261127/source/docs/qa/fix-046-barline-height.md`.
+November 27 final acceptance: the user reports shorter barlines work in both
+styles, Db9 and E rendered, and the chart was saved and reopened. Two new
+read-only saved-library copies from Build 205 are byte-identical. The chart now
+contains **15 committed/authored measures and 14 chords**, with five additional
+empty writing placeholders. Db9 is in **measure 10**, E in **measure 11**, both
+on beat 1 of their correct adjoining second-system measures. Their original
+four and three strokes (135 and 58 stored points) match the pre-render source
+exactly, including order, timing, pressure, transforms, masks, seeds and ink.
+All eight previous chord records/source archives and all other 29 charts are
+unchanged. Four later retest chords also have valid saved source archives.
+The pending chord drawing and coordinate space are clear. Existing header,
+Free Ink and other chart fields remain unchanged.
+
+Saved-format distinction: the chart archives the seven original chord strokes.
+Ordinary separator strokes are stored as measure boundary position/kind, not
+separate raw PencilKit archives. The full nine-stroke original remains in the
+protected pre-install backup. No claim that all nine raw strokes are archived
+inside the rendered chart is made. Verification receipt:
+`/private/tmp/ichart-fix046-barline-height-20261127/retest-readback/final-saved-state-summary.json`.
+FIX-046's reported cases are verified/closed; no additional device update,
+source-code change or release action was performed for this check. Source QA:
+`/Users/benirossman/Documents/Smart Chart/.build/fix-046-natural-writing-20261127/source/docs/qa/fix-046-natural-writing.md`.
+
+**FIX-044 · P1 · Keep transposed chord spellings in their harmonic key context.**
+The user's Trust In God screenshot mixes D-flat with A-sharp minor, F-sharp,
+D-sharp minor and G-flat after a key change. Key transposition must use the
+destination key's diatonic spellings consistently, while preserving meaningful
+chromatic spelling, chord qualities/extensions and slash-bass function. Verify
+flat/sharp and enharmonic keys, major/minor, local key changes, instrument
+views, both chart styles, PDF output and save/reopen. Distinguish deliberate
+user-selected enharmonic overrides from recognition/input spelling intent.
+
+Owner is this chat at
+`/Users/benirossman/Documents/Smart Chart/.build/fix-044-key-spelling-20261126/source`
+on `codex/fix-044-key-spelling`, based on
+`97f87007af223fb3dbb563142d6874dc0e76babb`. Owned paths are pitch/chord theory
+helpers, chart key/transposition/display integration, affected guidance and
+focused model/workflow/render tests. Build 202 was the installed baseline
+for this fix. No release/backend rollout is included.
+
+Implemented as feature `5eda461f22860e1da0e52ba0febd11097b4afe86` and matching
+integration tree `46d818d56c4716bdb73713fd5bb87b89020d8d50` on
+`codex/fix-044-key-spelling-integration` at
+`/Users/benirossman/Documents/Smart Chart/.build/fix-035-review-20261126/release-source`.
+Display now uses the active key's scale-degree letters, including E-sharp,
+B-sharp, C-flat and F-flat, and keeps supported chromatic spelling through
+key intervals. Slash basses follow their chord-member degree when applicable.
+Fresh manual choices carry an optional concert-key scope; a new key clears
+stale scope. Unscoped older explicit events follow the active key, correcting
+the user's already-saved D-flat chart without rewriting its source ink.
+Displayed manual corrections in instrument views convert back to concert
+pitch before saving. Chord-only half-step controls retain their existing
+key-unchanged contract. The menu helper and How To describe the new spelling
+and override behavior together.
+
+All 387 portable tests and 298 native Simulator tests passed with no failures
+or skips. Checks include all 30 standard keys and their 210 scale degrees,
+31,500 source/target pitch and chord invariants, local modulations,
+enharmonic zero-pitch key changes, instrument views, manual corrections,
+one-time legacy offsets and source retention. The configured local replay
+of the actual Trust In God chart passed in both styles: all 26 measures,
+16 rooted chords and 10 repeats, correct D-flat spellings, save/reopen and
+transposition to D major, with original IDs, placement and ink retained.
+Native canvas screenshots for both styles and PDF text/output were checked.
+Some existing assertions had encoded incorrect inversion spellings such as
+G-sharp/C; only the expected bass spelling changed to B-sharp while their
+pitch/source/layout checks stayed intact.
+
+The model still supports natural, sharp and flat accidentals. If an otherwise
+correct spelling requires a double accidental, the fallback keeps the same
+sounding pitch in a supported spelling. That notation expansion is outside
+this patch. Theory references checked were LilyPond's interval-aware
+transposition documentation and the Puget Sound Music Theory text on
+secondary dominants/leading tones. Evidence is under
+`/private/tmp/ichart-fix044-key-spelling-20261126/`.
+Build 203 (1.9.4) was installed in place and launched on the physical iPad
+on November 26 after the user explicitly confirmed all work saved. Its signed
+artifact matches the tested source patch. Two independent stopped-app backups
+matched all 102 files byte for byte. The prelaunch copy and both completed
+postlaunch readbacks preserve all 29 raw chart records exactly, including
+layout, chord spelling metadata and ink. Trust In God retains all 26 measures,
+16 rooted chords, 10 chord repeats and all 26 source-ink archives. The full
+library retains 644 ink archives, one project, 38 PDFs and three setlists
+with 22 links. PDF file hashes, setlist bytes and project membership match.
+Only classified startup metadata, StoreKit bookkeeping and caches changed.
+The first final copy dropped its device connection; its partial files were
+retained, and both complete retry readbacks passed. An independent read-only
+audit confirmed these results. Evidence is under
+`.build/device-backups/2026-11-26-fix044-key-spelling-build203/installation-complete.json`
+and `/private/tmp/ichart-fix044-key-spelling-20261126/independent-install-audit-build203.json`.
+On November 27 the user confirmed correct spellings in Trust In God in both
+chart styles, then saved and reopened. Two fresh read-only iPad library copies
+were byte-identical. The selected chart is saved in D-flat major, Concert
+view with zero display offset, with all 26 measures, 16 rooted chords,
+10 chord repeats and all 26 original source-ink archives intact. All 29
+chart records, including geometry and page ink, match the postinstall data
+exactly. Native PencilKit decoded all 644 saved ink archives successfully,
+with finite bounds for all 4,072 strokes. A fresh replay of that readback
+through the frozen Build 203 model passed both styles, expected D-flat
+spellings, transposition and save/reopen with unchanged source ink. The app
+was left running throughout. Evidence is under
+`.build/device-backups/2026-11-26-fix044-key-spelling-build203/after-user-reopen-20261127/`.
+**FIX-044 is closed** with both-style user acceptance and saved/reopen
+verification completed.
+
+**FIX-045 · P2 · Verify newly entered chords in instrument views.** Parked
+source-audit finding, separate from enharmonic spelling. A new chord accepted
+in Bb Horn may be stored directly as concert pitch and then shifted again
+for display. Verify a concert-C chart shown as D major in Bb Horn: accepting
+written D should retain displayed D and store concert C. Audit the single,
+batch and draft-append Write & Render paths before changing their input
+contract. This has not been reproduced on the physical iPad and is not part
+of FIX-044. No new rendering stops should be introduced.
+
+**FIX-043 · P1 · Write and move measures like a paper chart.** Large authoring,
+layout, and selection change. New charts begin with empty writing rows and
+no generated measure boundaries. In Write & Render, handwritten single and
+double barlines establish measure boundaries at their written positions.
+Two initial double barlines enclose one measure. Chords and barlines continue
+to render in Automatic and Manual Render with Preview.
+
+On leaving Write & Render, finish the authored row to fit its measures.
+An isolated measure drawn at the right end retains that position and remains
+resizable. In Select, a user can grab and move a measure within its system,
+with its chords, attached objects, and ink. Verify both chart styles, including
+save/reopen and PDF rendering.
+
+The previous flow added synthetic terminal bars and stored handwritten
+barlines as single boundaries. The implementation now saves explicit measure
+positions and starting boundaries, recognizes double barlines, and provides
+a measure grab gesture. Existing chart content and the established
+ink-to-chord/measure attachments remain protected.
+
+Task owner is this chat. Initial implementation source checkout is
+`/Users/benirossman/Documents/Smart Chart/.build/fix-043-paper-writing-20261126/source`
+on `codex/fix-043-paper-writing`, based on
+`221d432d289e526b4962eb94cbc9fb55c091244f`. Owned paths cover the paper
+measure model/editing, row layout and renderer, handwriting barline admission
+and commit, measure gesture routing, setup, tool guidance, and focused checks.
+Build 201 used integrated candidate `4be0ede9310f7f6a98a3debbe725ba1928177f34` on
+`codex/fix-043-paper-writing-integration` at
+`/Users/benirossman/Documents/Smart Chart/.build/fix-035-review-20261126/release-source`.
+New charts in both styles begin with empty blue writing rows. Rhythm retains
+the staff, clef and time signature. Existing saved charts keep their layout
+until a deliberate measure move adopts saved paper positions. A drop in an
+empty gap retains the chosen position. Moving across occupied measures
+reorders and fits them within the system. Leaving Write & Render fits an
+authored row with multiple measures; an isolated measure retains its written
+position. Setup, the visible tool helpers, guided tour and How To were updated
+with the behavior.
+
+All 373 portable model/layout/guidance tests and 187 native iPad Simulator
+tests passed, with no failures or skips. Coverage includes both chart styles,
+Automatic and Manual Render with Preview, mixed chord/barline sequences,
+two double boundaries enclosing one measure, isolated right-end placement,
+resize and move gestures, attachment preservation, save/reopen, and PDF
+rendering. Simulator screenshots were also inspected for empty rows and
+double boundaries. Physical Pencil recognition and dragging remain a user
+retest, separate from the Simulator results.
+
+Build 201 (1.9.4) was installed in place and launched on the physical iPad
+on November 26 after the user confirmed all edits were saved. The signed
+app's source patch and executable matched the tested candidate. Two
+independent stopped-app backups were byte-identical. The prelaunch copy
+and two postlaunch readbacks preserved all 28 charts, 641 saved ink archives,
+one project, 38 PDFs, and three setlists with 22 links. Startup changed sync
+timestamps, tombstone ordering, StoreKit check bookkeeping, caches and the
+telemetry queue; no musical content changed. The first postlaunch transfer
+dropped its connection and was retained as partial evidence. Both subsequent
+complete readbacks passed. Evidence is under
+`.build/device-backups/2026-11-26-fix043-paper-writing-build201/installation-complete.json`
+and `/private/tmp/ichart-fix043-20261126/native-complete.xcresult`.
+FIX-043 is implemented and installed, awaiting physical acceptance in both
+styles.
+
+Build 201 retesting confirmed independent boundary placement and exposed two
+follow-ups. A saved Simple row has a gap between fractions 0.6510545522 and
+0.8438041192 bounded by visible lines but lacking a measure record. Restore
+only enclosed intervals as selectable empty measures, including charts already
+saved on Build 201. Preserve empty outer margins, original measure IDs,
+positions, chords, ink and repeat/ending anchors. The user also reported low
+frame rates when moving and resizing. The current gesture path recomputes the
+paper chart per move sample and redraws the page per resize sample. Replace
+those repeated operations with cached visual previews and commit the model
+on release, then compare mounted gesture timings in both styles.
+
+Follow-up owner is this chat at
+`/Users/benirossman/Documents/Smart Chart/.build/fix-043-gap-performance-20261126/source`
+on `codex/fix-043-gap-performance`, based on
+`4be0ede9310f7f6a98a3debbe725ba1928177f34`. Owned paths are the paper measure
+editing model and decode recovery, canvas drag/resize previews, affected tool
+guidance and focused model/gesture/performance tests.
+
+The follow-up is integrated as `97f87007af223fb3dbb563142d6874dc0e76babb` on
+`codex/fix-043-gap-performance-integration` in the same integration checkout
+listed above. The matching feature tree is retained at
+`11ee5690bd4d575ceccc26b1c320e45492a0e72a`. Enclosed gaps now receive stable
+empty measure IDs on decode and after boundary/move/resize edits. The repair
+preserves original positions, content and anchors, inherits the previous
+measure's meter and beat grid, and leaves outer blank margins untouched.
+Moving a measure follows the Pencil continuously, with a dashed outline
+showing its resolved drop position when a row reorders. Measure/chord resize,
+form marker movement and vertical annotation movement reuse cached layers.
+The chart is committed once on release. Preview cancellation, active grips,
+full marker label bounds and the existing raster memory budget are covered.
+The Select guide and How To explain the drop outline, and the writing guide
+explains selectable enclosed spaces.
+
+Verification passed 379 unique portable tests (a 378-test suite and the six
+focused enclosed-measure tests, five overlapping), plus 261 native Simulator
+tests with no failures or skips. The native cases cover both styles,
+Automatic/Manual, saved-gap recovery, real canvas selection, repeated tiny
+drag movements, resizing, cancellation, attachments, save/reopen and PDF
+output. The original populated 32-measure baseline requested 96 full backing
+draws for each measure/chord resize case, with 80–94 ms median update cost.
+The final 96-sample runs in both styles request zero backing draws, layout
+builds or chart writes during motion. These are mounted UIKit timings;
+physical Pencil/GPU frame delivery and startup/commit latency remain distinct.
+
+Build 202 (1.9.4) was signed from that source, installed in place and launched
+after the user's latest go-ahead. Two independent stopped-app backups matched
+all 102 files byte for byte. Prelaunch readback was strict. Two postlaunch
+readbacks preserved all original content in 29 charts, 643 ink archives,
+one project, 38 PDFs and three setlists with 22 links. The existing affected
+chart gained exactly one empty measure in its enclosed gap and eight display
+indices advanced. Original measure IDs, geometry, chord/source ink and
+attachments were preserved. Both readbacks confirm the intended repair was
+saved. Sync/backup acknowledgements, tombstone ordering, StoreKit check
+bookkeeping, telemetry and caches were classified separately. The private
+repair comparator passed 33 adversarial checks and retained the original
+strict comparator unchanged for backup/prelaunch checks. Evidence is under
+`.build/device-backups/2026-11-26-fix043-gap-performance-build202/installation-complete.json`
+and `/private/tmp/ichart-fix043-gap-performance-20261126/`.
+On November 26 the user confirmed the gap selects and dragging/resizing feel
+smoother in both chart styles, then saved and reopened the chart. Two fresh
+read-only iPad library copies were byte-identical. The reopened Untitled Chart
+retains four equal measures in the first system, its right-end measure in
+the second system, and all three chords, including the unchanged original
+chord and its source ink. Its 11 measure IDs remain present. All other 28
+chart records are unchanged. Every one of the 644 currently saved ink
+archives decoded through native PencilKit with finite stroke bounds. The
+user explicitly confirmed deleting the large Free Ink circle during the
+retest, matching its absence in both saved copies. Evidence is under
+`.build/device-backups/2026-11-26-fix043-gap-performance-build202/after-user-reopen/`.
+**FIX-043 is closed** with both-style physical acceptance and the saved/reopen
+readback completed. iChart remained running throughout this check.
 
 ## New intake in fix order — November 21, 2026
 
@@ -804,6 +1423,53 @@ with the controls and gestures verified in both styles.
    and the bass-only changes. The linked PDF matched the original bytes.
    [Build 171 QA](../../../fix-035-drawn-barlines-20261120/build-171-qa.txt) · [iPad chart readback](../../../fix-035-drawn-barlines-20261120/ipad-concert-sheet-verification.json)
 
+   **Reopened November 26 · Next active fix.** Build 199 can put malformed
+   PDF text such as `DDmm77` in a measure and block saving. The reported
+   one-page chord grid has drawn dividers, stacked slash bass notes, and
+   offset second-ending measures. Use the saved source PDF for local
+   replay and the two-page concert sheet as the placement regression.
+
+   1. Read supported grid and staff layouts page by page. Preserve measure
+      order, including ending measures and intentional empty measures.
+      Explain which page needs attention if its layout cannot be read.
+   2. Recover duplicated or misencoded glyphs when supported by the PDF's
+      visual evidence. Preserve valid chord spellings and flag uncertain
+      measures for correction. Keep the original PDF bytes and link.
+   3. Present chords as a chart grouped into systems and measures. Keep
+      the original page within reach, highlight measures that need review,
+      and open Keyboard and Scribble for the selected measure only. Verify
+      correction, save and reopen at regular and narrow widths.
+
+   **Build 200 verified in the iPad Simulator.** The PDF reader checks each page,
+   uses structured iReal Pro measure labels when available, and collapses
+   overprinted copies of a chord while retaining distinct chord changes.
+   The Mac replay of the reported grid recovered eight rows, 24 measures
+   and 30 chord entries. The two-page concert regression retained the
+   36/38 measures and 48/45 chord entries per page. The new review shows
+   editable measures next to the source at regular width and switches
+   between them at narrow width. One measure editor opens on selection.
+   The final Simulator run passed all 37 checks. It compared every chord
+   placement in both source PDFs, saved and reopened the editable charts,
+   and verified the originals byte for byte. It also verified duplicate
+   glyph recovery, later-page errors, and access changes during review.
+   **Installed November 26.** After fresh saved-state confirmation, two
+   independent stopped-app backups matched byte for byte. Build 200 from
+   source `221d432d289e` installed and reopened successfully. The installed
+   library and two postlaunch readbacks preserved all 27 charts, 641 ink
+   archives, one project, 38 PDFs, and three setlists. Startup selection
+   resolved to the first saved chart. Chart content, project membership,
+   PDF files and links, setlist references, and saved billing values matched.
+   The user converted the reported grid on Build 200, confirmed the review
+   improvement, saved it, and reopened it. Two fresh physical-iPad readbacks
+   matched all 24 measures and 30 chord events against the original PDF.
+   Eight saved systems retained 4, 4, 1, 4, 4, 1, 4, and 2 measures, including
+   the separate ending measures. Every root, accidental, quality, extension,
+   slash bass, source spelling, and imported beat position matched.
+   The chart values were identical across both readbacks and the linked PDF
+   matched the original bytes.
+   [Build 200 saved-chart verification](../../../device-backups/2026-11-26-fix035-pdf-review-build200/after-reopen/physical-retest-20261126/saved-chart-verification.json)
+   [Build 200 installation verification](../../../device-backups/2026-11-26-fix035-pdf-review-build200/after-reopen/installation-complete.json)
+
 8. **FIX-036 · Product decision · Update Basic and Pro.** Check the
    [current plan policy](../ichart-plan-policy-source-of-truth.md) against the
    app's gates before revising the entitlement matrix.
@@ -1289,7 +1955,13 @@ save and reopen. Preview, user edit, rendered result and saved data remain disti
 
 ## Remaining checks and parked work
 
-The next open device check is FIX-022 automatic Rhythm row fit. Use a measure
+FIX-044 is closed on Build 203 after both-style user acceptance and the
+November 27 saved/reopen verification of Trust In God.
+
+FIX-043 paper writing and measure movement is closed on Build 202 after
+both-style physical acceptance and saved/reopen readback. The
+Build 200 PDF conversion and review retest is recorded under FIX-035.
+Resume the FIX-022 automatic Rhythm row fit device check afterward. Use a measure
 that wrapped onto a row of its own during ordinary layout. Check that it
 joins the preceding row automatically when it fits after normal sizing or
 after shortening that row with its resize handle. Add One After and Join

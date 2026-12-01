@@ -17,8 +17,8 @@ struct ChartTypographySheetView: View {
             List {
                 Section {
                     EditorSheetInstruction(title: "Choose a font set", steps: [
-                        "Tap a matched set to update this chart and its PDF immediately.",
-                        "Open Customize to change individual parts.",
+                        "Tap a matched set to update this chart. Export PDF again to save a PDF with these fonts.",
+                        "Tap Customize to choose separate fonts for chords, the heading, cues or notation symbols.",
                         canUsePremiumFonts
                             ? "Your Pro access includes Petaluma, MuseJazz, and Finale Jazz."
                             : "Petaluma, MuseJazz, and Finale Jazz require Pro to apply. Fonts already saved in a chart stay in use."
@@ -59,7 +59,8 @@ struct ChartTypographySheetView: View {
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
                     } label: {
-                        Label("Customize", systemImage: "slider.horizontal.3")
+                        EditorPictographLabel(title: "Customize", systemImage: "slider.horizontal.3", showsCaption: true)
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                     .accessibilityIdentifier("fonts-customize")
                 }
@@ -110,8 +111,11 @@ struct ChartTypographySheetView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
+                    Button {
                         dismiss()
+                    } label: {
+                        EditorPictographLabel(title: "Done")
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                 }
             }

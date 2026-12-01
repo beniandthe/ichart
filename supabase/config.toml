@@ -93,3 +93,10 @@ entrypoint = "./functions/recognition-study-consent/index.mjs"
 enabled = true
 verify_jwt = false
 entrypoint = "./functions/owner-snapshot-retention/index.mjs"
+
+# Authenticated inference broker; provider secrets remain server-side. Missing
+# configuration/budget service fails closed and the editor uses its local reader.
+[functions.chord-ink-recognition]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/chord-ink-recognition/index.mjs"

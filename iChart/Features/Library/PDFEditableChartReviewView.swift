@@ -251,6 +251,7 @@ struct PDFEditableChartReviewView: View {
                             .font(.headline)
                         Text("Saves a Simple Chord Sheet in 4/4 with changes evenly spaced in each measure.")
                         Text("Add printed notes, repeats, or endings in the new chart when needed.")
+                        Text("Save as New Chart opens a new editable chart. Cancel discards review edits and keeps the saved PDF unchanged.")
                     }
                     .padding()
                     .frame(maxWidth: 320, alignment: .leading)
@@ -258,7 +259,9 @@ struct PDFEditableChartReviewView: View {
                 }
             }
             .font(.subheadline)
-            Text("Tap a measure to edit. Compare with Original PDF before saving.")
+            Text(isEditingTitle
+                ? "Enter a chart title, then tap Done to return to measure review."
+                : "Tap a measure to correct its chords. Compare with Original PDF, then choose Save as New Chart.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -405,6 +408,13 @@ struct PDFEditableChartReviewView: View {
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("pdf.editable-chart.done-editing")
             }
+            Text(current.usesDrawnBarlines(inRow: location.row)
+                ? "Separate up to four chords with spaces. Leave this measure blank only if the PDF shows no chord change."
+                : "Enter up to four chords separated by spaces, without barlines.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("pdf.editable-chart.measure-guidance")
             IChartTypedTextField(placeholder: "Chords separated by spaces",
                 text: measureText(location),
                 accessibilityIdentifier: "pdf.editable-chart.measure.\(location.number)",
@@ -428,6 +438,15 @@ struct PDFEditableChartReviewView: View {
         VStack(alignment: .leading, spacing: 0) {
             statusBanner(message, systemImage: "doc.text.magnifyingglass",
                          identifier: "pdf.editable-chart.read-error")
+            Text(canRetryReading
+                ? "Tap Try Again to reread this file, or Cancel to return to the PDF."
+                : "Tap Cancel to return to the PDF. To try another file, import a text PDF with selectable chords and clear barlines.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .accessibilityIdentifier("pdf.editable-chart.read-recovery")
             if canRetryReading {
                 Button("Try Again") { Task { await readDraft() } }
                     .buttonStyle(.bordered)
@@ -524,7 +543,7 @@ struct PDFEditableChartReviewView: View {
             if await onSave(chart) {
                 didSave = true
             } else {
-                errorMessage = "The chart could not be saved. Your review is still here. Try Save as New Chart again."
+                errorMessage = "The chart wasn’t saved. Your edits stay in this review while it is open. Try Save as New Chart again."
             }
         } catch {
             errorMessage = error.localizedDescription

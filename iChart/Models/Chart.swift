@@ -394,7 +394,23 @@ struct Chart: Identifiable, Codable, Hashable {
     var repeatWings: Bool
     var pageHandwrittenNotationData: Data?
     var pageHandwrittenNotationCoordinateSpace: PersistentInkCoordinateSpace?
-    var freeInkArticulations: [FreeInkArticulation]
+    var freeInkArticulations: [FreeInkArticulation] {
+        willSet {
+            guard !freeInkArticulations.isEmpty,
+                  LeadSheetFreeInkDocumentLayoutPolicy.retainedPageCoordinateSpace(
+                    pageHandwrittenNotationCoordinateSpace, drawingData: pageHandwrittenNotationData) == nil,
+                  pageHandwrittenNotationData?.isEmpty != false,
+                  newValue != freeInkArticulations,
+                  let retained = LeadSheetFreeInkDocumentLayoutPolicy.retainedPageCoordinateSpace(
+                    pageHandwrittenNotationCoordinateSpace, drawingData: pageHandwrittenNotationData,
+                    legacyArticulations: freeInkArticulations),
+                  retained != pageHandwrittenNotationCoordinateSpace else { return }
+            // Retain legacy paper geometry before a real deletion, replacement
+            // or nested edit removes its last source. Observers do not run in
+            // initialization/decoding, so untouched legacy fields stay exact.
+            pageHandwrittenNotationCoordinateSpace = retained
+        }
+    }
     var pageHandwrittenHeaderData: Data?
     var pageHandwrittenHeaderCoordinateSpace: PersistentInkCoordinateSpace?
     var pageHandwrittenChordData: Data?
@@ -497,9 +513,9 @@ struct Chart: Identifiable, Codable, Hashable {
         self.notationReadability = notationReadability
         self.repeatWings = repeatWings
         self.pageHandwrittenNotationData = normalizedPersistentInkDrawingData(pageHandwrittenNotationData)
-        self.pageHandwrittenNotationCoordinateSpace = Self.coordinateSpace(
+        self.pageHandwrittenNotationCoordinateSpace = LeadSheetFreeInkDocumentLayoutPolicy.retainedPageCoordinateSpace(
             pageHandwrittenNotationCoordinateSpace,
-            for: self.pageHandwrittenNotationData
+            drawingData: self.pageHandwrittenNotationData
         )
         self.freeInkArticulations = freeInkArticulations
         self.pageHandwrittenHeaderData = normalizedPersistentInkDrawingData(pageHandwrittenHeaderData)
@@ -619,9 +635,9 @@ struct Chart: Identifiable, Codable, Hashable {
         pageHandwrittenNotationData = normalizedPersistentInkDrawingData(
             try container.decodeIfPresent(Data.self, forKey: .pageHandwrittenNotationData)
         )
-        pageHandwrittenNotationCoordinateSpace = Self.coordinateSpace(
+        pageHandwrittenNotationCoordinateSpace = LeadSheetFreeInkDocumentLayoutPolicy.retainedPageCoordinateSpace(
             try container.decodeIfPresent(PersistentInkCoordinateSpace.self, forKey: .pageHandwrittenNotationCoordinateSpace),
-            for: pageHandwrittenNotationData
+            drawingData: pageHandwrittenNotationData
         )
         freeInkArticulations = try container.decodeIfPresent([FreeInkArticulation].self, forKey: .freeInkArticulations) ?? []
         pageHandwrittenHeaderData = normalizedPersistentInkDrawingData(

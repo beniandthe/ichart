@@ -8,8 +8,8 @@ import XCTest
 final class ChordInkAutomaticReadinessTests: XCTestCase {
     private let pageSize = CGSize(width: 932, height: 1_200)
 
-    func testFreshRestoredCensusArmsReadinessOnceWithoutInventingPencilInput() throws {
-        let host = try makeHost()
+    func testFreshRestoredCensusArmsReadinessOnceWithoutInventingPencilInput() async throws {
+        let host = try await makeHost()
         defer { cleanup(host) }
         XCTAssertNil(host.coordinator.lastInputAt)
         XCTAssertNil(host.coordinator.renderSessionReadyAt)
@@ -37,8 +37,8 @@ final class ChordInkAutomaticReadinessTests: XCTestCase {
         XCTAssertEqual(host.coordinator.automaticRenderReferenceAt, ready)
     }
 
-    func testCachedTrustedPreviewWithoutCurrentCensusCannotAuthorizeRestoredInkConsumption() throws {
-        let host = try makeHost()
+    func testCachedTrustedPreviewWithoutCurrentCensusCannotAuthorizeRestoredInkConsumption() async throws {
+        let host = try await makeHost()
         defer { cleanup(host) }
         let cached = trustedState(try request(for: host), chart: host.view.chart)
         host.view.chordPreviewState = cached
@@ -57,8 +57,8 @@ final class ChordInkAutomaticReadinessTests: XCTestCase {
         XCTAssertEqual(host.view.chart, originalChart)
     }
 
-    func testChangedSourceInvalidatesReadinessAndRejectsThePriorCensusRevision() throws {
-        let host = try makeHost()
+    func testChangedSourceInvalidatesReadinessAndRejectsThePriorCensusRevision() async throws {
+        let host = try await makeHost()
         defer { cleanup(host) }
         let oldRequest = try request(for: host)
         let oldRevision = host.view.automaticChordInputRevision
@@ -76,9 +76,9 @@ final class ChordInkAutomaticReadinessTests: XCTestCase {
         XCTAssertNil(host.coordinator.renderSessionReadyAt)
     }
 
-    func testModeWorkflowAndChartChangesInvalidateRestoredReadiness() throws {
+    func testModeWorkflowAndChartChangesInvalidateRestoredReadiness() async throws {
         for change in ["mode", "workflow", "chart"] {
-            let host = try makeHost()
+            let host = try await makeHost()
             defer { cleanup(host) }
             XCTAssertTrue(host.view.installAutomaticChordCensus([try request(for: host)],
                 forInkRevision: host.view.automaticChordInputRevision))
@@ -95,8 +95,8 @@ final class ChordInkAutomaticReadinessTests: XCTestCase {
         }
     }
 
-    func testPencilBeginDisarmsReadinessAndActiveToolCannotConsumeItsSource() throws {
-        let host = try makeHost()
+    func testPencilBeginDisarmsReadinessAndActiveToolCannotConsumeItsSource() async throws {
+        let host = try await makeHost()
         defer { cleanup(host) }
         let currentRequest = try request(for: host)
         XCTAssertTrue(host.view.installAutomaticChordCensus([currentRequest],
@@ -116,7 +116,7 @@ final class ChordInkAutomaticReadinessTests: XCTestCase {
     }
 
     func testActualFreshPreparationAndReadRenderRestoredInkUsingReadinessRatherThanPencilTime() async throws {
-        let host = try makeHost()
+        let host = try await makeHost()
         defer { cleanup(host) }
         let rendered = expectation(description: "Fresh restored read reaches the real chart")
         var didRender = false
@@ -152,7 +152,7 @@ final class ChordInkAutomaticReadinessTests: XCTestCase {
         let readStarted = expectation(description: "Manual recognition starts on the reader worker")
         let previewReady = expectation(description: "The current manual preview can resume a pending review action")
         let recognizer = DelayedReadinessPrimaryRecognizer(readStarted: readStarted)
-        let host = try makeHost(manual: true, recognizer: recognizer)
+        let host = try await makeHost(manual: true, recognizer: recognizer)
         defer {
             cleanup(host)
             recognizer.releaseFirstRead()
@@ -206,7 +206,7 @@ final class ChordInkAutomaticReadinessTests: XCTestCase {
         let oldReadStarted = expectation(description: "The original manual read is still in flight")
         let latestPreviewReady = expectation(description: "Only the replacement drawing becomes ready")
         let recognizer = DelayedReadinessPrimaryRecognizer(readStarted: oldReadStarted)
-        let host = try makeHost(manual: true, recognizer: recognizer)
+        let host = try await makeHost(manual: true, recognizer: recognizer)
         defer {
             cleanup(host)
             recognizer.releaseFirstRead()
@@ -257,7 +257,13 @@ final class ChordInkAutomaticReadinessTests: XCTestCase {
         let window: UIWindow
     }
 
-    private func makeHost(manual: Bool = false, recognizer: any ChordInkRecognizing = ReadinessPrimaryRecognizer()) throws -> Host {
+    private func nextMainTurn() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+
+    private func makeHost(manual: Bool = false, recognizer: any ChordInkRecognizing = ReadinessPrimaryRecognizer()) async throws -> Host {
         let view = LeadSheetCanvasUIKitView(frame: CGRect(origin: .zero, size: pageSize),
             chordInkRecognizer: recognizer, automaticFallbackRecognizers: [])
         view.recognizesChordInk = false
@@ -274,6 +280,8 @@ final class ChordInkAutomaticReadinessTests: XCTestCase {
         view.setNeedsLayout()
         view.layoutIfNeeded()
         let canvas = try XCTUnwrap(view.subviews.compactMap { $0 as? PKCanvasView }.last)
+        // Canvas visibility and responder admission finish after the representable turn.
+        await nextMainTurn()
         XCTAssertFalse(canvas.isHidden)
         XCTAssertFalse(canvas.drawing.strokes.isEmpty)
         view.recognizesChordInk = true

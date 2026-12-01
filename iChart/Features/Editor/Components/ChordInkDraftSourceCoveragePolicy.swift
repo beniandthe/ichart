@@ -2,6 +2,25 @@
 import Foundation
 import PencilKit
 
+/// A conservative CPU/memory limit for optional online-resource reuse, not
+/// an input, recognition or clearing limit. Check cheap path counts before
+/// allocating any exact visible-source fingerprints.
+struct ChordInkResourceLeaseProofBudget {
+    static let maximumStrokeCount = 128
+    static let maximumPointCount = 20_000
+    private(set) var strokeCount = 0
+    private(set) var pointCount = 0
+
+    mutating func admit(pathPointCount: Int) -> Bool {
+        guard strokeCount < Self.maximumStrokeCount,
+              pathPointCount >= 0,
+              pathPointCount <= Self.maximumPointCount - pointCount else { return false }
+        strokeCount += 1
+        pointCount += pathPointCount
+        return true
+    }
+}
+
 /// A clearing-safety check, not recognition or trust. Every currently visible
 /// source fragment must be claimed exactly once by a represented draft or a
 /// freshly verified barline. Only fully mask-erased portions are excluded;
@@ -22,6 +41,36 @@ enum ChordInkDraftSourceCoveragePolicy {
               var priorInk = visibleStrokeMultiset(prior), !priorInk.isEmpty else { return nil }
         let added = fragments.filter { !claim($0, from: &priorInk) }
         return priorInk.isEmpty && !added.isEmpty ? added : nil
+    }
+
+    /// Resource-lease proof for previous targets. Source seeds skip most page
+    /// paths but can collide or be copied. Bound both expected and candidate
+    /// aggregate raw path/point counts before fingerprinting; an over-budget proof simply
+    /// releases the optional resource leases without changing source or reads.
+    /// This grants no publication or ink-clearing authority.
+    static func containsVisibleSourceDrawings(_ expected: [PKDrawing], in current: PKDrawing) -> [Bool] {
+        guard !expected.isEmpty else { return [] }
+        let rejected = Array(repeating: false, count: expected.count)
+        guard expected.count <= ChordInkBatchClusterer.maximumClusterCount else { return rejected }
+        var expectedBudget = ChordInkResourceLeaseProofBudget()
+        var seeds = Set<UInt32>()
+        for target in expected {
+            for stroke in target.strokes {
+                guard expectedBudget.admit(pathPointCount: stroke.path.count) else { return rejected }
+                seeds.insert(stroke.randomSeed)
+            }
+        }
+        var aggregateBudget = expectedBudget
+        var candidateStrokes: [PKStroke] = []
+        for stroke in current.strokes where seeds.contains(stroke.randomSeed) {
+            guard aggregateBudget.admit(pathPointCount: stroke.path.count) else { return rejected }
+            candidateStrokes.append(stroke)
+        }
+        guard let currentInk = visibleStrokeMultiset(PKDrawing(strokes: candidateStrokes)) else { return rejected }
+        return expected.map { target in
+            guard let required = visibleStrokeMultiset(target), !required.isEmpty else { return false }
+            return required.allSatisfy { identity, count in (currentInk[identity] ?? 0) >= count }
+        }
     }
 
     static func hasCompleteCoverage(chart: Chart, state: ChordPreviewState) -> Bool {

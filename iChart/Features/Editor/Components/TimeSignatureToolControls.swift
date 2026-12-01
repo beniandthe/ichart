@@ -25,20 +25,21 @@ struct TimeSignatureToolControls<Done: View>: View {
     var body: some View {
         FlowLayout(spacing: 5, rowSpacing: 5, centersRows: true) {
             ForEach(timeSignaturePresets, id: \.self) { meter in
-                action(meter.displayText) { onChoosePreset(meter) }
+                action(meter.displayText, pictograph: .timeSignature(numerator: meter.numerator,
+                    denominator: meter.denominator)) { onChoosePreset(meter) }
                     .accessibilityIdentifier("editor-time-signature-\(meter.numerator)-\(meter.denominator)")
             }
 
-            action("Custom…", onPress: onCustom)
+            action("Custom…", pictograph: .customTimeSignature, onPress: onCustom)
                 .accessibilityHint("Choose your own numerator and denominator.")
                 .accessibilityIdentifier("editor-time-signature-custom")
             done()
         }
     }
 
-    private func action(_ title: String, onPress: @escaping () -> Void) -> some View {
+    private func action(_ title: String, pictograph: EditorActionPictograph, onPress: @escaping () -> Void) -> some View {
         IChartTapFeedbackButton(isRaised: true, action: onPress) {
-            Text(title)
+            EditorPictographLabel(title: title, pictograph: pictograph)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(hasTarget ? Color.primary : Color.secondary)
                 .multilineTextAlignment(.center)
@@ -119,12 +120,16 @@ private struct CustomTimeSignatureEntry: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button { dismiss() } label: {
+                        EditorPictographLabel(title: "Cancel")
+                    }
+                    .accessibilityLabel("Cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Continue") {
+                    Button {
                         onContinue(Meter(numerator: numerator, denominator: denominator))
-                    }
+                    } label: { EditorPictographLabel(title: "Continue") }
+                    .accessibilityLabel("Continue")
                     .accessibilityIdentifier("editor-custom-meter-continue")
                 }
             }

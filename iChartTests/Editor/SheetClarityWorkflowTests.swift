@@ -55,10 +55,14 @@ final class SheetClarityWorkflowTests: XCTestCase {
     }
 
     func testToolGuidanceHeaderKeepsGuideReadableAndPurposeCenteredAtLargestText() async throws {
-        let configurations: [(size: DynamicTypeSize, category: UIContentSizeCategory, isDark: Bool)] = [
-            (.large, .large, false),
-            (.accessibility5, .accessibilityExtraExtraExtraLarge, true)
+        let configurations: [(size: DynamicTypeSize, isDark: Bool)] = [
+            (.large, false),
+            (.accessibility5, true)
         ]
+        let guideArtwork = try XCTUnwrap(EditorActionPictograph.resolve(title: "Guide", systemImage: "book"))
+        XCTAssertEqual(guideArtwork, .systemSymbol("book"), "Guide keeps the accepted book pictograph")
+        XCTAssertGreaterThan(guideArtwork.templateImage.size.width, 0)
+        XCTAssertGreaterThan(guideArtwork.templateImage.size.height, 0)
         let guidance = EditorCanvasMode.chordEntry.toolGuidance(
             layoutStyle: .rhythmSectionSheet, manualRenderWithPreview: false)
 
@@ -104,6 +108,8 @@ final class SheetClarityWorkflowTests: XCTestCase {
             XCTAssertEqual(purpose.element.accessibilityLabel, guidance.title)
             XCTAssertEqual(context.element.accessibilityLabel, guidance.context)
             XCTAssertEqual(guide.element.accessibilityLabel, guidance.detailsTitle)
+            XCTAssertEqual(guide.element.accessibilityHint,
+                "Open examples and detailed instructions without changing the chart.")
             for node in [purpose, context, guide] {
                 let frame = node.frame(in: window)
                 XCTAssertFalse(frame.isEmpty)
@@ -115,17 +121,24 @@ final class SheetClarityWorkflowTests: XCTestCase {
             XCTAssertFalse(purposeFrame.intersects(guideFrame))
             XCTAssertGreaterThanOrEqual(guideFrame.width, 44)
             XCTAssertGreaterThanOrEqual(guideFrame.height, 44)
-            let font = UIFont.preferredFont(forTextStyle: .caption1,
-                compatibleWith: UITraitCollection(preferredContentSizeCategory: configuration.category))
-            let textWidth = ("Guide" as NSString).size(withAttributes: [.font: font]).width
-            XCTAssertGreaterThanOrEqual(guideFrame.width, textWidth,
-                "The Guide label must have room for its full text at the selected size")
-            XCTAssertGreaterThanOrEqual(guideFrame.height, font.lineHeight)
+            // Guide is an icon-only book with a semantic accessibility name.
+            // Its artwork stays stable at larger text sizes; the surrounding
+            // target must contain the full 52-by-32 pictograph and remain tappable.
+            XCTAssertGreaterThanOrEqual(guideFrame.width, 52)
+            XCTAssertGreaterThanOrEqual(guideFrame.height, 32)
             if configuration.size.isAccessibilitySize {
                 XCTAssertGreaterThanOrEqual(guideFrame.minY, context.frame(in: window).maxY,
                     "Accessibility text gets a full-width purpose and a separate Guide row")
                 XCTAssertEqual(guideFrame.midX, hostFrame.midX, accuracy: 2)
             }
+
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "book-guide-header-\(configuration.size)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
 
             XCTAssertEqual(guideOpenCount, 0)
             XCTAssertTrue(guide.isButton)
@@ -162,8 +175,8 @@ final class SheetClarityWorkflowTests: XCTestCase {
             try await settle(window)
 
             let initial = try NativeAccessibilityLookup.nodes(in: window)
-            for text in ["Choose a font set", "Tap a matched set to update this chart and its PDF immediately.",
-                "Open Customize to change individual parts."] {
+            for text in ["Choose a font set", "Tap a matched set to update this chart. Export PDF again to save a PDF with these fonts.",
+                "Tap Customize to choose separate fonts for chords, the heading, cues or notation symbols."] {
                 XCTAssertTrue(initial.contains {
                     !$0.isButton && $0.element.accessibilityLabel?.contains(text) == true
                 }, "The visible Fonts helper must explain \(text)")

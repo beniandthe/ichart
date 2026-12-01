@@ -25,10 +25,15 @@ enum LeadSheetEndingEditOverlay {
 
     struct FeedbackCallout: Hashable {
         let frame: CGRect
-        let title: String
-        let rangeText: String
-        let instruction: String
+        let pictograph: EditorManipulationPictograph
+        let firstMeasureNumber: Int
+        let lastMeasureNumber: Int
         let systemIndex: Int
+
+        var measureCount: Int { lastMeasureNumber - firstMeasureNumber + 1 }
+        var rangeText: String {
+            firstMeasureNumber == lastMeasureNumber ? "\(firstMeasureNumber)" : "\(firstMeasureNumber)–\(lastMeasureNumber)"
+        }
     }
 
     struct Presentation {
@@ -61,8 +66,8 @@ enum LeadSheetEndingEditOverlay {
             let usableWidth = paper.width - 12 / scale
             guard usableWidth >= height, paper.height - 12 / scale >= height else { continue }
             let isLast = index == segments.count - 1
-            let moveWidth = min(98 / scale, usableWidth)
-            let lengthWidth = min(118 / scale, usableWidth)
+            let moveWidth = height
+            let lengthWidth = height
             let gap = 8 / scale
             var moveX = ending.frame.minX - moveWidth / 2
             var lengthX = ending.frame.maxX - lengthWidth / 2
@@ -74,13 +79,19 @@ enum LeadSheetEndingEditOverlay {
             let y = ending.frame.minY - gap - height
             guard let move = LeadSheetEndingOverlayPlacement.frame(
                 size: CGSize(width: moveWidth, height: height), preferredOrigin: CGPoint(x: moveX, y: y),
-                inside: paper, obstacles: obstacles, reserved: reserved, scale: scale) else { continue }
+                inside: paper, obstacles: obstacles, reserved: reserved, scale: scale,
+                maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel,
+                attachmentPoint: CGPoint(x: ending.frame.minX, y: ending.frame.minY + 3),
+                maximumScreenAttachmentDistance: LeadSheetEndingOverlayPlacement.essentialMaximumScreenAttachmentDistance) else { continue }
             var length: CGRect?
             if isLast {
                 length = LeadSheetEndingOverlayPlacement.frame(
                     size: CGSize(width: lengthWidth, height: height),
-                    preferredOrigin: CGPoint(x: lengthX, y: move.minY),
-                    inside: paper, obstacles: obstacles, reserved: reserved + [move], scale: scale)
+                    preferredOrigin: CGPoint(x: lengthX, y: y),
+                    inside: paper, obstacles: obstacles, reserved: reserved + [move], scale: scale,
+                    maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel,
+                    attachmentPoint: CGPoint(x: ending.frame.maxX, y: ending.frame.minY + 3),
+                    maximumScreenAttachmentDistance: LeadSheetEndingOverlayPlacement.essentialMaximumScreenAttachmentDistance)
                 guard length != nil else { continue }
             }
             reserved.append(move)
@@ -133,24 +144,24 @@ enum LeadSheetEndingEditOverlay {
             let allObstacles = LeadSheetEndingOverlayPlacement.notationObstacles(in: pageLayout, scale: scale)
                 + ghosts.map { $0.occupiedFrame.insetBy(dx: -3 / scale, dy: -3 / scale) }
             let handles = controls.flatMap { [$0.moveHandle] + ($0.lengthenHandle.map { [$0] } ?? []) }
-            let size = CGSize(width: min(246 / scale, paper.width - 12 / scale), height: 52 / scale)
+            let numericRange = range.lowerBound == range.upperBound
+                ? "\(range.lowerBound + 1)" : "\(range.lowerBound + 1)–\(range.upperBound + 1)"
+            let textWidth = (numericRange as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold)]).width
+            let size = CGSize(width: min(max(84, 52 + textWidth) / scale, paper.width - 12 / scale), height: 44 / scale)
             let preferred = CGPoint(x: anchor.midX - size.width / 2, y: anchor.minY - size.height - 8 / scale)
             if let frame = LeadSheetEndingOverlayPlacement.frame(size: size, preferredOrigin: preferred,
                 inside: paper, obstacles: allObstacles, reserved: handles, scale: scale,
                 requiresClearSpace: true, maximumScreenOriginTravel: 240, clearanceScreenPoints: 3) {
-                let count = range.upperBound - range.lowerBound + 1
-                let measures = count == 1 ? "Measure \(range.lowerBound + 1)" : "Measures \(range.lowerBound + 1)–\(range.upperBound + 1)"
-                let countText = count == 1 ? "1 measure" : "\(count) measures"
                 let isLength = dragFeedback?.action == .resizeTrailing
                 callout = FeedbackCallout(frame: frame,
-                    title: dragFeedback == nil ? "Ending range" : (isLength ? "Adjust length" : "Move ending"),
-                    rangeText: "\(measures) · \(countText)",
-                    instruction: isLength ? "Release to set length" : "Release to place",
+                    pictograph: isLength ? .lengthen : .moveHorizontal,
+                    firstMeasureNumber: range.lowerBound + 1,
+                    lastMeasureNumber: range.upperBound + 1,
                     systemIndex: activeControl.systemIndex)
             }
         }
         let rangeCaption = resolvedRange.map {
-            $0.lowerBound == $0.upperBound ? "Bar \($0.lowerBound + 1)" : "Bars \($0.lowerBound + 1)–\($0.upperBound + 1)"
+            $0.lowerBound == $0.upperBound ? "\($0.lowerBound + 1)" : "\($0.lowerBound + 1)–\($0.upperBound + 1)"
         }
         return Presentation(controls: controls, candidateSegments: ghosts, coverage: coverage, callout: callout,
             activeMoveSystemIndex: activeMoveSystem, action: dragFeedback?.action,
@@ -194,12 +205,12 @@ enum LeadSheetEndingEditOverlay {
                     muted: display.isDragging && display.action != .resizeTrailing)
             }
             let moveActive = display.isDragging && display.action == .move && segment.systemIndex == display.activeMoveSystemIndex
-            drawControl(segment.moveHandle, title: "Move", isMove: true, scale: scale,
+            drawControl(segment.moveHandle, pictograph: .moveHorizontal, scale: scale,
                 active: moveActive, secondary: display.isDragging && !moveActive,
                 rangeCaption: moveActive && display.callout == nil ? display.rangeCaption : nil)
             if let frame = segment.lengthenHandle {
                 let lengthActive = display.isDragging && display.action == .resizeTrailing
-                drawControl(frame, title: "Lengthen", isMove: false, scale: scale,
+                drawControl(frame, pictograph: .lengthen, scale: scale,
                     active: lengthActive, secondary: display.isDragging && !lengthActive,
                     rangeCaption: lengthActive && display.callout == nil ? display.rangeCaption : nil)
             }
@@ -310,7 +321,7 @@ enum LeadSheetEndingEditOverlay {
     }
 
     private static func drawControl(
-        _ frame: CGRect, title: String, isMove: Bool, scale: CGFloat,
+        _ frame: CGRect, pictograph: EditorManipulationPictograph, scale: CGFloat,
         active: Bool, secondary: Bool, rangeCaption: String?
     ) {
         let context = UIGraphicsGetCurrentContext()
@@ -325,45 +336,14 @@ enum LeadSheetEndingEditOverlay {
         path.lineWidth = 1 / scale
         path.stroke()
         let color = active ? UIColor.white : UIColor.systemBlue.withAlphaComponent(secondary ? 0.5 : 1)
-        color.setStroke()
-        let center = CGPoint(x: frame.minX + 18 / scale, y: frame.midY)
-        let arrows = UIBezierPath()
-        let radius = 7 / scale
-        arrows.move(to: CGPoint(x: center.x - radius, y: center.y))
-        arrows.addLine(to: CGPoint(x: center.x + radius, y: center.y))
-        for direction: CGFloat in [-1, 1] {
-            let x = center.x + radius * direction
-            arrows.move(to: CGPoint(x: x - 3 / scale * direction, y: center.y - 3 / scale))
-            arrows.addLine(to: CGPoint(x: x, y: center.y))
-            arrows.addLine(to: CGPoint(x: x - 3 / scale * direction, y: center.y + 3 / scale))
-        }
-        if isMove {
-            arrows.move(to: CGPoint(x: center.x, y: center.y - radius))
-            arrows.addLine(to: CGPoint(x: center.x, y: center.y + radius))
-            for direction: CGFloat in [-1, 1] {
-                let y = center.y + radius * direction
-                arrows.move(to: CGPoint(x: center.x - 3 / scale, y: y - 3 / scale * direction))
-                arrows.addLine(to: CGPoint(x: center.x, y: y))
-                arrows.addLine(to: CGPoint(x: center.x + 3 / scale, y: y - 3 / scale * direction))
-            }
-        }
-        arrows.lineWidth = 1.6 / scale
-        arrows.lineCapStyle = .round
-        arrows.lineJoinStyle = .round
-        arrows.stroke()
-        let font = UIFont.systemFont(ofSize: 13 / scale, weight: .semibold)
-        let textSize = (title as NSString).size(withAttributes: [.font: font])
-        let titleY = rangeCaption == nil ? frame.midY - textSize.height / 2 : frame.minY + 6 / scale
-        (title as NSString).draw(at: CGPoint(x: frame.minX + 34 / scale, y: titleY),
-            withAttributes: [.font: font, .foregroundColor: color])
+        let iconSide: CGFloat = (rangeCaption == nil ? 24 : 20) / scale
+        let iconCenterY = rangeCaption == nil ? frame.midY : frame.minY + 15 / scale
+        pictograph.draw(in: CGRect(x: frame.midX - iconSide / 2, y: iconCenterY - iconSide / 2,
+            width: iconSide, height: iconSide), color: color)
         if let rangeCaption {
-            let available = max(1, frame.width - 40 / scale)
-            let baseFont = UIFont.systemFont(ofSize: 10.5 / scale, weight: .medium)
-            let width = (rangeCaption as NSString).size(withAttributes: [.font: baseFont]).width
-            let size = max(8.5, min(10.5, 10.5 * available / max(1, width))) / scale
-            (rangeCaption as NSString).draw(at: CGPoint(x: frame.minX + 34 / scale, y: frame.minY + 25 / scale),
-                withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: .medium),
-                    .foregroundColor: color.withAlphaComponent(0.95)])
+            drawNumericRange(rangeCaption, in: CGRect(x: frame.minX + 3 / scale,
+                y: frame.minY + 27 / scale, width: frame.width - 6 / scale, height: 13 / scale),
+                baseFontSize: 9 / scale, color: color)
         }
     }
 
@@ -376,17 +356,21 @@ enum LeadSheetEndingEditOverlay {
         UIColor.systemBlue.withAlphaComponent(0.97).setFill()
         path.fill()
         context?.restoreGState()
-        let x = callout.frame.minX + 12 / scale
-        let lines: [(String, CGFloat, UIFont.Weight, CGFloat, CGFloat)] = [
-            (callout.title, 13, .semibold, 4, 1),
-            (callout.rangeText, 11.5, .medium, 21, 0.95),
-            (callout.instruction, 10.5, .regular, 37, 0.8)
-        ]
-        for (text, size, weight, y, alpha) in lines {
-            (text as NSString).draw(at: CGPoint(x: x, y: callout.frame.minY + y / scale),
-                withAttributes: [.font: UIFont.systemFont(ofSize: size / scale, weight: weight),
-                    .foregroundColor: UIColor.white.withAlphaComponent(alpha)])
-        }
+        callout.pictograph.draw(in: CGRect(x: callout.frame.minX + 10 / scale,
+            y: callout.frame.midY - 12 / scale, width: 24 / scale, height: 24 / scale), color: .white)
+        drawNumericRange(callout.rangeText, in: CGRect(x: callout.frame.minX + 42 / scale,
+            y: callout.frame.minY, width: callout.frame.width - 50 / scale, height: callout.frame.height),
+            baseFontSize: 13 / scale, color: .white)
+    }
+
+    private static func drawNumericRange(_ text: String, in frame: CGRect, baseFontSize: CGFloat, color: UIColor) {
+        let baseFont = UIFont.systemFont(ofSize: baseFontSize, weight: .semibold)
+        let width = (text as NSString).size(withAttributes: [.font: baseFont]).width
+        let font = UIFont.systemFont(ofSize: baseFontSize * min(1, max(1, frame.width) / max(1, width)), weight: .semibold)
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+        let size = (text as NSString).size(withAttributes: attributes)
+        (text as NSString).draw(at: CGPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2),
+            withAttributes: attributes)
     }
 
     private static func validScale(_ scale: CGFloat) -> CGFloat { scale.isFinite && scale > 0 ? scale : 1 }

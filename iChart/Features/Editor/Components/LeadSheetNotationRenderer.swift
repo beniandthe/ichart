@@ -622,31 +622,53 @@ enum LeadSheetChordTextFitting {
     }
 }
 
+enum LeadSheetCueTextFontMatrix {
+    static func italicTransform(inheriting matrix: CGAffineTransform) -> CGAffineTransform {
+        let components = [matrix.a, matrix.b, matrix.c, matrix.d, matrix.tx, matrix.ty]
+        let determinant = matrix.a * matrix.d - matrix.b * matrix.c
+        let inherited = components.allSatisfy(\.isFinite) && determinant.isFinite
+            && abs(determinant) > CGFloat.ulpOfOne ? matrix : .identity
+        let shear = CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0)
+        return inherited.concatenating(shear)
+    }
+}
+
 struct LeadSheetCueTextTypesetter {
     private let framesetter: CTFramesetter
     private let range: CFRange
     private let lineHeight: CGFloat
+    let horizontalInset: CGFloat
+    private let verticalInset: CGFloat
 
-    init(text: String, font: UIFont, color: UIColor = .black, alignment: NSTextAlignment = .left) {
-        let attributed = NSAttributedString(string: text, attributes: [
+    init(text: String, font: UIFont, color: UIColor = .black, alignment: NSTextAlignment = .left,
+         strokeWidth: CGFloat = 0, horizontalInset: CGFloat = 0, verticalInset: CGFloat = 0) {
+        self.horizontalInset = max(0, horizontalInset)
+        self.verticalInset = max(0, verticalInset)
+        var attributes: [NSAttributedString.Key: Any] = [
             .font: font,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor,
             .paragraphStyle: LeadSheetHeaderTextFittingPolicy.paragraphStyle(alignment: alignment)
-        ])
+        ]
+        if strokeWidth != 0 {
+            attributes[NSAttributedString.Key(kCTStrokeWidthAttributeName as String)] = strokeWidth
+            attributes[NSAttributedString.Key(kCTStrokeColorAttributeName as String)] = color.cgColor
+        }
+        let attributed = NSAttributedString(string: text, attributes: attributes)
         framesetter = CTFramesetterCreateWithAttributedString(attributed)
         range = CFRange(location: 0, length: attributed.length)
         lineHeight = max(1, ceil(font.lineHeight))
     }
 
     func suggestedSize(width: CGFloat) -> CGSize {
-        CTFramesetterSuggestFrameSizeWithConstraints(framesetter, range, nil,
-            CGSize(width: width, height: CGFloat.greatestFiniteMagnitude), nil)
+        let size = CTFramesetterSuggestFrameSizeWithConstraints(framesetter, range, nil,
+            CGSize(width: max(1, width - horizontalInset * 2), height: CGFloat.greatestFiniteMagnitude), nil)
+        return CGSize(width: size.width + horizontalInset * 2, height: size.height + verticalInset * 2)
     }
 
     func layout(width: CGFloat) -> (frame: CTFrame, textWidth: CGFloat, height: CGFloat, baselineShift: CGFloat, lineCount: Int) {
         func makeFrame(height: CGFloat) -> CTFrame {
             CTFramesetterCreateFrame(framesetter, range,
-                CGPath(rect: CGRect(x: 0, y: 0, width: width, height: height), transform: nil), nil)
+                CGPath(rect: CGRect(x: 0, y: 0, width: max(1, width - horizontalInset * 2), height: height), transform: nil), nil)
         }
         var height = max(1, ceil(suggestedSize(width: width).height) + 1)
         var frame = makeFrame(height: height)
@@ -670,7 +692,8 @@ struct LeadSheetCueTextTypesetter {
         }
         // Keep Core Text's baselines and line breaks, with only a small
         // drawing allowance outside the first and last lines.
-        return (frame, textWidth, ceil(top - bottom) + 1, 0.5 - bottom, lines.count)
+        return (frame, textWidth + horizontalInset * 2,
+            ceil(top - bottom) + 1 + verticalInset * 2, 0.5 - bottom + verticalInset, lines.count)
     }
 }
 
@@ -842,16 +865,53 @@ struct LeadSheetNotationRenderer {
         )
     }
 
-    func cueTextFont(emphasis: CueEmphasis, scale: CGFloat) -> UIFont {
-        style.textFont(size: LeadSheetCueTextTypography.fontSize(
+    func cueTextFont(emphasis: CueEmphasis, scale: CGFloat, formatting: CueTextFormatting? = nil) -> UIFont {
+        let base = style.textFont(size: LeadSheetCueTextTypography.fontSize(
             layoutStyle: chart.layoutStyle, emphasis: emphasis, scale: scale
         ))
+        guard let formatting, formatting.isBold || formatting.isItalic else { return base }
+        var font = base
+        var traits = base.fontDescriptor.symbolicTraits
+        if formatting.isBold { traits.insert(.traitBold) }
+        if formatting.isItalic { traits.insert(.traitItalic) }
+        if let descriptor = base.fontDescriptor.withSymbolicTraits(traits) {
+            let candidate = UIFont(descriptor: descriptor, size: base.pointSize)
+            if candidate.familyName == base.familyName { font = candidate }
+        }
+        // Single-face chart fonts can lack an italic companion. Slant that
+        // same face rather than switching the cue to an unrelated family.
+        if formatting.isItalic && !font.fontDescriptor.symbolicTraits.contains(.traitItalic) {
+            let matrix = LeadSheetCueTextFontMatrix.italicTransform(inheriting: font.fontDescriptor.matrix)
+            font = UIFont(descriptor: font.fontDescriptor.withMatrix(matrix), size: font.pointSize)
+        }
+        return font
+    }
+
+    private func cueTextTypesetter(text: String, emphasis: CueEmphasis, scale: CGFloat,
+        formatting: CueTextFormatting?, alignment: CueTextAlignment, maximumWidth: CGFloat,
+        color: UIColor = .black) -> LeadSheetCueTextTypesetter {
+        let font = cueTextFont(emphasis: emphasis, scale: scale, formatting: formatting)
+        let isBold = formatting?.isBold == true
+        let isItalic = formatting?.isItalic == true
+        let requestedInset: CGFloat = isItalic ? ceil(font.pointSize * 0.2) : (isBold ? 1 : 0)
+        let inset = min(requestedInset, max(0, (maximumWidth - 1) / 2))
+        let textAlignment: NSTextAlignment
+        switch alignment {
+        case .left: textAlignment = .left
+        case .center: textAlignment = .center
+        case .right: textAlignment = .right
+        }
+        return LeadSheetCueTextTypesetter(text: text, font: font, color: color, alignment: textAlignment,
+            // A small fill-and-stroke emphasis also works for bundled fonts
+            // without a bold companion; it preserves their chart-wide face.
+            strokeWidth: isBold ? -1.5 : 0, horizontalInset: inset, verticalInset: isBold ? 1 : 0)
     }
 
     func cueTextRenderMetrics(for cueText: CueText, maximumWidth: CGFloat) -> (size: CGSize, lineCount: Int) {
-        let font = cueTextFont(emphasis: cueText.emphasis, scale: CGFloat(cueText.scale))
-        let typesetter = LeadSheetCueTextTypesetter(text: cueText.text, font: font)
         let widthLimit = maximumWidth.isFinite ? max(1, maximumWidth) : CGFloat.greatestFiniteMagnitude
+        let typesetter = cueTextTypesetter(text: cueText.text, emphasis: cueText.emphasis,
+            scale: CGFloat(cueText.scale), formatting: cueText.formatting, alignment: cueText.resolvedAlignment,
+            maximumWidth: widthLimit)
         let suggested = typesetter.suggestedSize(width: widthLimit)
         var width = min(widthLimit, max(1, ceil(suggested.width) + 1))
         var measured = typesetter.layout(width: width)
@@ -878,14 +938,14 @@ struct LeadSheetNotationRenderer {
 
         let rect = cueTextLayout.frame
         guard let context = UIGraphicsGetCurrentContext(), rect.width >= 1, rect.height >= 1 else { return }
-        let typesetter = LeadSheetCueTextTypesetter(text: cueTextLayout.text,
-            font: cueTextFont(emphasis: cueTextLayout.emphasis, scale: cueTextLayout.scale),
-            color: style.inkColor.withAlphaComponent(alpha),
-            alignment: cueTextLayout.position == .trailingEdge ? .right : .left)
+        let typesetter = cueTextTypesetter(text: cueTextLayout.text, emphasis: cueTextLayout.emphasis,
+            scale: cueTextLayout.scale, formatting: cueTextLayout.formatting,
+            alignment: cueTextLayout.formatting?.alignment ?? (cueTextLayout.position == .trailingEdge ? .right : .left),
+            maximumWidth: rect.width, color: style.inkColor.withAlphaComponent(alpha))
         let text = typesetter.layout(width: rect.width)
         context.saveGState()
         context.textMatrix = .identity
-        context.translateBy(x: rect.minX, y: rect.maxY)
+        context.translateBy(x: rect.minX + typesetter.horizontalInset, y: rect.maxY)
         context.scaleBy(x: 1, y: -1)
         context.translateBy(x: 0, y: text.baselineShift)
         CTFrameDraw(text.frame, context)

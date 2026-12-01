@@ -138,7 +138,8 @@ struct EndingEditorSheet: View {
                         placeholder: "Ending label",
                         text: $draft.label,
                         isFocused: $isLabelFocused,
-                        borderStyle: .none
+                        borderStyle: .none,
+                        usesEditorPictographs: true
                     )
                     .frame(minHeight: 56)
                     .accessibilityLabel("Ending label")
@@ -200,9 +201,12 @@ struct EndingEditorSheet: View {
 
                 if request.endingID != nil {
                     Section {
-                        Button("Delete Ending", role: .destructive) {
+                        Button(role: .destructive) {
                             isLabelFocused = false
                             showingDeleteConfirmation = true
+                        } label: {
+                            EditorPictographLabel(title: "Delete Ending")
+                                .frame(minWidth: 44, minHeight: 44)
                         }
                     }
                 }

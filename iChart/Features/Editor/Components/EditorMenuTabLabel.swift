@@ -11,17 +11,35 @@ struct EditorMenuTabLabel: View {
     var body: some View {
         Group {
             if usesCompactLabel {
-                Text(title)
-                    .minimumScaleFactor(0.8)
+                VStack(spacing: 2) {
+                    picture
+                    Text(title)
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(title == "Write & Render" ? 2 : 1)
+                        .minimumScaleFactor(0.8)
+                        .allowsTightening(true)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 2)
+                .padding(.vertical, 4)
+                .frame(minHeight: 64)
             } else {
-                Label(title, systemImage: systemImage)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        picture
+                        Text(title).font(.caption.weight(.semibold)).lineLimit(1)
+                    }
+                    VStack(spacing: 2) {
+                        picture
+                        Text(title).font(.caption.weight(.semibold))
+                            .lineLimit(2).multilineTextAlignment(.center)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .frame(minHeight: EditorCommandLayoutPolicy.minimumTapTarget)
             }
         }
-            .font(.caption.weight(.semibold))
-            .lineLimit(2)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, usesCompactLabel ? 4 : 9)
-            .frame(minHeight: EditorCommandLayoutPolicy.minimumTapTarget)
             .frame(maxWidth: .infinity)
             .foregroundStyle(isSelected ? Color.white : (isTourHighlighted ? IChartTourStyle.navy : Color.primary))
             .background(
@@ -31,6 +49,7 @@ struct EditorMenuTabLabel: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
+            .accessibilityLabel(title)
             .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             .tourActionHighlight(
                 isActive: isTourHighlighted,
@@ -38,4 +57,12 @@ struct EditorMenuTabLabel: View {
                 tint: IChartTourStyle.orange
             )
     }
+
+    private var picture: some View {
+        EditorPictographLabel(title: title, systemImage: systemImage)
+            .scaleEffect(0.65)
+            .frame(width: 34, height: 24)
+            .accessibilityHidden(true)
+    }
+
 }

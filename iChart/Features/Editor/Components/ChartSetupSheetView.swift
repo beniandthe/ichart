@@ -98,8 +98,8 @@ struct ChartSetupSheetView: View {
                         Button {
                             onBackToLayout(currentDraftValues)
                         } label: {
-                            Label("Back to Layouts", systemImage: "chevron.left")
-                                .frame(minHeight: 44)
+                            EditorPictographLabel(title: "Back to Layouts", systemImage: "chevron.left")
+                                .frame(minWidth: 44, minHeight: 44)
                                 .contentShape(Rectangle())
                         }
                         .accessibilityHint("Choose a different chart layout before creating the chart")
@@ -109,8 +109,8 @@ struct ChartSetupSheetView: View {
                         Text(chart.hasCompletedInitialSetup ? "Update this chart's setup" : "Prepare a blank chart")
                             .font(.headline)
                         Text(chart.hasCompletedInitialSetup
-                            ? "Choose the page settings, then tap Apply. Cancel leaves the chart unchanged."
-                            : "Choose the key, meter and sheet style, then tap Create Blank Page.")
+                            ? "Choose the page settings, then use the checkmark. × leaves the chart unchanged."
+                            : "Choose the key, meter and sheet style, then use the blank-page control.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -168,12 +168,15 @@ struct ChartSetupSheetView: View {
             .toolbar {
                 if chart.hasCompletedInitialSetup || onCancelCreation != nil {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") {
+                        Button {
                             if let onCancelCreation {
                                 onCancelCreation()
                             } else {
                                 dismiss()
                             }
+                        } label: {
+                            EditorPictographLabel(title: "Cancel")
+                                .frame(minWidth: 44, minHeight: 44)
                         }
                     }
                 }
@@ -185,7 +188,8 @@ struct ChartSetupSheetView: View {
                         if isApplyingSetup {
                             ProgressView()
                         } else {
-                            Text(chart.hasCompletedInitialSetup ? "Apply" : "Create Blank Page")
+                            EditorPictographLabel(title: chart.hasCompletedInitialSetup ? "Apply" : "Create Blank Page")
+                                .frame(minWidth: 44, minHeight: 44)
                         }
                     }
                     .disabled(isApplyingSetup)
@@ -232,7 +236,7 @@ struct ChartSetupSheetView: View {
             IChartTapFeedbackButton(isRaised: true, action: onSkipTour) {
                 Image(systemName: "xmark")
                     .font(.caption.weight(.bold))
-                    .frame(width: 30, height: 30)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .foregroundStyle(IChartTourStyle.navy.opacity(0.72))

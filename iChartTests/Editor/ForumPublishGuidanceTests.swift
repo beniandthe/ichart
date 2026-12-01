@@ -62,7 +62,7 @@ final class ForumPublishGuidanceTests: XCTestCase {
             let submitFrame = submit.frame(in: window)
             let cancelFrame = cancel.frame(in: window)
             XCTAssertEqual(helper.element.accessibilityLabel,
-                "The PDF keeps this chart's current instrument view and transposition. To change them, return to the chart before submitting.")
+                "The PDF keeps this chart's current instrument view and transposition. To change them, return to the chart before submitting. Enter Song Title, Artist and Arranger Credit, then tap Submit.")
             XCTAssertTrue(viewport.contains(helperFrame), "The full wrapped guidance must remain visible at entry")
             XCTAssertGreaterThan(helperFrame.height, 30, "Exercise wrapped text in the actual form")
             XCTAssertTrue(viewport.contains(submitFrame))

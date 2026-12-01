@@ -136,7 +136,7 @@ struct EditorToolGuidanceHeader: View {
 
     private func guideButton(width: CGFloat?) -> some View {
         IChartTapFeedbackButton(isRaised: true, action: onOpenGuide) {
-            Label("Guide", systemImage: "book")
+            EditorPictographLabel(title: "Guide", systemImage: "book")
                 .font(.caption.weight(.medium))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(width: width)
@@ -199,6 +199,10 @@ private struct EditorToolGuideSheet: View {
                     }
                 }
 
+                Section("Tool symbols") {
+                    EditorPictographLegend()
+                }
+
                 ForEach(Array(guidance.details.enumerated()), id: \.offset) { _, section in
                     Section(section.title) {
                         if let example = section.example {
@@ -220,11 +224,69 @@ private struct EditorToolGuideSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    IChartTapFeedbackButton(isRaised: true) { dismiss() } label: {
+                        EditorPictographLabel(title: "Done", systemImage: "checkmark")
+                            // A custom face avoids the system bar item's compact
+                            // artwork target; keep 44 points after sheet scaling.
+                            .frame(minWidth: 52, minHeight: 48)
+                            .contentShape(Rectangle())
+                    }
+                        .accessibilityLabel("Done")
                         .accessibilityIdentifier("editor-tool-guide-done")
                 }
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// The existing Guide teaches the same artwork used by working controls.
+/// These rows are explanations, not an additional interaction step.
+private struct EditorPictographLegend: View {
+    private let entries: [(EditorActionPictograph, String)] = [
+        (.select, "Select"), (.writeAndRender, "Write & Render"),
+        (.freeInk, "Free Ink"), (.measures, "Measures"), (.repeats, "Repeats"),
+        (.automaticRender, "Automatic — render as you write"),
+        (.manualRender, "Manual mode — check previews before rendering"),
+        (.manualRender, "Render Chords — ready ink / Render All — reviewed chord rows"),
+        (.systemSymbol("keyboard"), "Keyboard — type in a field"),
+        (.systemSymbol("pencil.and.scribble"), "Scribble — tap the field, then write"),
+        (.startRepeat, "Start Repeat"), (.endRepeat, "End Repeat"),
+        (.repeatMeasure, "Repeat This Measure — enclose one measure with repeat boundaries"),
+        (.removeRepeat, "Remove Repeat — remove the selected repeat range"),
+        (.editEnding, "Edit Ending — change its label, measures or right edge"),
+        (.removeEnding, "Remove Ending — remove the selected bracket"),
+        (.startFirstEnding, "Start 1st Ending Here"), (.endFirstEnding, "End 1st Ending"),
+        (.startSecondEnding, "Start 2nd Ending Here"), (.endSecondEnding, "End 2nd Ending"),
+        (.addEnding, "Add Ending"), (.addText, "Add Text"),
+        (.textAbove, "Above — place text above the measure"),
+        (.textBelow, "Below — place text below the measure"),
+        (.systemSymbol("eraser"), "Clear Draft Ink — clear all unrendered Write & Render ink after confirmation"),
+        (.formMarkers, "Form Markers"),
+        (.timeSignature(numerator: 4, denominator: 4), "Time Signature"),
+        (.customTimeSignature, "Custom time signature — set the top and bottom numbers"),
+        (.editText, "Edit selected text"), (.larger, "Larger"), (.smaller, "Smaller"),
+        (.systemSymbol("trash"), "Delete the selected item"),
+        (.systemSymbol("text.badge.checkmark"), "Correct (Select) / Review & Render (Write & Render)"),
+        (.resetWidth, "Reset chord width"), (.resetPosition, "Reset annotation position"),
+        (.systemSymbol("arrow.uturn.backward"), "Restore Ink — return a mark to handwriting"),
+        (.manipulation(.moveHorizontal), "Move the ending range"),
+        (.manipulation(.lengthen), "Change the ending length"),
+        (.manipulation(.moveVertical), "Change annotation height")
+    ]
+
+    var body: some View {
+        ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
+            HStack(spacing: 12) {
+                Image(uiImage: entry.0.templateImage)
+                    .renderingMode(.template)
+                    .resizable().scaledToFit()
+                    .frame(width: 52, height: 32)
+                    .accessibilityHidden(true)
+                Text(entry.1).fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(entry.1)
+        }
     }
 }

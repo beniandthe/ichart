@@ -55,14 +55,14 @@ final class DividerToolGuidanceTests: XCTestCase {
 
         let prompt = try await node("Choose Add Inside Repeat or Add After Repeat.", in: mounted.window)
         assertVisible(prompt, in: mounted.window)
-        for label in ["Add Inside Repeat", "Add After Repeat", "Add Multiple…"] {
+        for label in ["Add Inside Repeat", "Add After Repeat", "Add bar stack"] {
             let action = try await node(label, in: mounted.window, button: true)
             assertVisible(action, in: mounted.window)
             XCTAssertTrue(action.isEnabled)
             XCTAssertGreaterThanOrEqual(action.frame(in: mounted.window).height, 44)
         }
         XCTAssertTrue(try NativeAccessibilityLookup.matching(
-            "Add One After", in: mounted.window, buttonsOnly: true).isEmpty)
+            "Add bar after", in: mounted.window, buttonsOnly: true).isEmpty)
         XCTAssertEqual(mounted.binding.wrappedValue, chart, "Showing insertion choices must leave the chart unchanged")
     }
 
@@ -279,7 +279,7 @@ final class DividerToolGuidanceTests: XCTestCase {
                 "The visible Quick Actions control must remain reachable at the fixture's large text size")
             XCTAssertTrue(expected.referenceText.contains("Merge with Next Measure"))
             XCTAssertEqual(mounted.canvas.interactionMode, .measureEdit)
-            for label in ["Add One After", "Delete Range…", "Done"] {
+            for label in ["Add bar after", "Delete Range…", "Done"] {
                 let control = try await node(label, in: mounted.window, button: true)
                 assertVisible(control, in: mounted.window)
             }

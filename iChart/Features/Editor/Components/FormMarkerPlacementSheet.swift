@@ -14,7 +14,8 @@ struct FormMarkerToolControls<Done: View>: View {
                 IChartTapFeedbackButton(isRaised: true) {
                     onSelect(type)
                 } label: {
-                    Text(type.editorMenuDisplayText)
+                    EditorPictographLabel(title: type.editorMenuDisplayText, pictograph: .formMarker(type),
+                        preservesValue: ![RoadmapType.codaMarker, .toCoda, .segno].contains(type))
                         .font(.caption.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)

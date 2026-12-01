@@ -38,8 +38,8 @@ struct ChartHeaderSheetView: View {
             Form {
                 Section {
                     EditorSheetInstruction(title: "Set the chart’s heading", steps: [
-                        "Choose Keyboard to type. Choose Scribble, then tap the field with Apple Pencil before writing.",
-                        "Tap Apply to save or Cancel to keep the existing heading."
+                        "Tap the keyboard to type, or the pencil for Scribble. Tap the field with Apple Pencil before writing.",
+                        "The checkmark saves these fields; × leaves their text unchanged."
                     ])
                     .accessibilityIdentifier("header-sheet-instruction")
                 }
@@ -75,15 +75,21 @@ struct ChartHeaderSheetView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button {
                         focusedField = nil
                         dismiss()
+                    } label: {
+                        EditorPictographLabel(title: "Cancel")
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply") {
+                    Button {
                         applyChanges()
+                    } label: {
+                        EditorPictographLabel(title: "Apply")
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                 }
             }
@@ -109,6 +115,7 @@ struct ChartHeaderSheetView: View {
             autocapitalizationType: .words,
             autocorrectionType: .yes,
             borderStyle: .none,
+            usesEditorPictographs: true,
             onNext: field.next.map { next in
                 { requestKeyboard(for: next) }
             }

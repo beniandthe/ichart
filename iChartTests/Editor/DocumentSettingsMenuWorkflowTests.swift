@@ -1,0 +1,424 @@
+#if canImport(UIKit) && canImport(PencilKit)
+import PencilKit
+import SwiftUI
+import UIKit
+import XCTest
+@testable import iChart
+
+/// Uses the ordinary chart-title entry and app-drawn menu rows. Hosted
+/// activation checks actions and hit-box geometry, not physical Pencil taps.
+@MainActor
+final class DocumentSettingsMenuWorkflowTests: XCTestCase {
+    func testTitleMenuNavigatesAndAppliesChartKeyInBothStylesAndWidths() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for width in [CGFloat(900), 420] {
+                let mounted = try await mountEditor(style: style, width: width)
+                let original = mounted.binding.wrappedValue
+                let trigger = try await node("editor-document-settings", in: mounted.window)
+                assertVisible(trigger, in: mounted.window)
+                XCTAssertEqual(trigger.frame(in: mounted.window).width,
+                    EditorCommandLayoutPolicy.navigationColumnWidth(for: width - 40), accuracy: 1)
+                XCTAssertGreaterThanOrEqual(trigger.frame(in: mounted.window).height, 44)
+                try activate(trigger)
+
+                let header = try await menuRow("document-settings-header", in: mounted.window)
+                XCTAssertGreaterThan(header.frame(in: mounted.window).width, 250,
+                    "The selectable row must include blank space beside its label")
+                try activate(header)
+                let typed = try await menuRow("document-settings-header-typed", in: mounted.window)
+                XCTAssertTrue(typed.element.accessibilityTraits.contains(.selected))
+                XCTAssertEqual(mounted.binding.wrappedValue, original)
+                try activate(try await menuRow("document-settings-back", in: mounted.window))
+                try activate(try await menuRow("document-settings-key", in: mounted.window))
+                let measureKey = try await menuRow("document-settings-measure-key", in: mounted.window)
+                XCTAssertEqual(measureKey.isEnabled, original.resolvedAuthoringMeasureID() != nil,
+                    "The menu must preserve the existing selected/open/last authoring-target gate")
+                try activate(try await menuRow("document-settings-chart-key", in: mounted.window))
+                let current = try await menuRow("document-settings-key-\(DocumentKey.cMajor.id)", in: mounted.window)
+                XCTAssertTrue(current.element.accessibilityTraits.contains(.selected))
+                XCTAssertEqual(mounted.binding.wrappedValue, original,
+                    "Opening submenus cannot transpose or otherwise edit the chart")
+                try activate(try await menuRow("document-settings-key-\(DocumentKey.gMajor.id)", in: mounted.window))
+                try await wait(mounted.window) {
+                    mounted.binding.wrappedValue.displayedDocumentKey == .gMajor
+                        && !self.contains("editor-document-settings-popover", in: mounted.window)
+                }
+                let changed = mounted.binding.wrappedValue
+                XCTAssertEqual(changed.documentKey, .gMajor)
+                let expected = try ChordSymbolParser.parse("G7")
+                XCTAssertEqual(changed.measures[0].chordEvents[0].symbol, expected)
+                XCTAssertEqual(changed.measures[0].chordEvents[0].id, original.measures[0].chordEvents[0].id)
+                XCTAssertEqual(changed.measures[0].chordEvents[0].sourceInkData,
+                    original.measures[0].chordEvents[0].sourceInkData)
+                try await waitForMenuDismissal(in: mounted.window)
+                try activate(try await node("editor-document-settings", in: mounted.window))
+                _ = try await menuRow("document-settings-header", in: mounted.window)
+                XCTAssertFalse(contains("document-settings-chart-key", in: mounted.window),
+                    "Reopening the title menu must start at its root, not the previous key page")
+                await mounted.close()
+            }
+        }
+    }
+
+    func testInstrumentAppearanceAndSpacingRowsRetainTheirActionsAndSelection() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for width in [CGFloat(900), 420] {
+                let mounted = try await mountEditor(style: style, width: width)
+                let original = mounted.binding.wrappedValue
+                try await waitForMenuDismissal(in: mounted.window)
+                try activate(try await node("editor-document-settings", in: mounted.window))
+                try activate(try await menuRow("document-settings-instrument", in: mounted.window))
+                let concert = try await menuRow("document-settings-instrument-concert", in: mounted.window)
+                XCTAssertTrue(concert.element.accessibilityTraits.contains(.selected))
+                XCTAssertEqual(mounted.binding.wrappedValue, original)
+                try activate(try await menuRow("document-settings-instrument-bb", in: mounted.window))
+                try await wait(mounted.window) {
+                    mounted.binding.wrappedValue.defaultTranspositionView == .bb
+                        && !self.contains("editor-document-settings-popover", in: mounted.window)
+                }
+                XCTAssertEqual(mounted.binding.wrappedValue.documentKey, original.documentKey)
+                XCTAssertEqual(mounted.binding.wrappedValue.measures[0].chordEvents, original.measures[0].chordEvents,
+                    "Choosing an instrument view preserves concert chord/source data")
+
+                let preset = try XCTUnwrap(StylePreset.sheetPresets(for: style).first {
+                    $0 != mounted.binding.wrappedValue.stylePreset
+                })
+                try await waitForMenuDismissal(in: mounted.window)
+                try activate(try await node("editor-document-settings", in: mounted.window))
+                try activate(try await menuRow("document-settings-style", in: mounted.window))
+                let currentStyle = try await menuRow("document-settings-style-\(mounted.binding.wrappedValue.stylePreset.rawValue)",
+                    in: mounted.window)
+                XCTAssertTrue(currentStyle.element.accessibilityTraits.contains(.selected))
+                try activate(try await menuRow("document-settings-style-\(preset.rawValue)", in: mounted.window))
+                try await wait(mounted.window) {
+                    mounted.binding.wrappedValue.stylePreset == preset
+                        && !self.contains("editor-document-settings-popover", in: mounted.window)
+                        && !self.containsLabel("Updating page style...", in: mounted.window)
+                }
+                try await waitForMenuDismissal(in: mounted.window)
+                try activate(try await node("editor-document-settings", in: mounted.window))
+                try activate(try await menuRow("document-settings-spacing", in: mounted.window))
+                let density = StaffSystemDensity.allCases.first { $0 != mounted.binding.wrappedValue.staffSystemDensity }!
+                try activate(try await menuRow("document-settings-spacing-\(density.rawValue)", in: mounted.window))
+                try await wait(mounted.window) {
+                    mounted.binding.wrappedValue.staffSystemDensity == density
+                        && !self.contains("editor-document-settings-popover", in: mounted.window)
+                        && !self.containsLabel("Updating system spacing...", in: mounted.window)
+                }
+                try await waitForMenuDismissal(in: mounted.window)
+                try activate(try await node("editor-document-settings", in: mounted.window))
+                try activate(try await menuRow("document-settings-spacing", in: mounted.window))
+                let selectedDensity = try await menuRow("document-settings-spacing-\(density.rawValue)", in: mounted.window)
+                XCTAssertTrue(selectedDensity.element.accessibilityTraits.contains(.selected))
+                XCTAssertEqual(mounted.binding.wrappedValue.measures[0].chordEvents, original.measures[0].chordEvents)
+                await mounted.close()
+            }
+        }
+    }
+
+    func testWritingKeepsDocumentActionsDisabledWithoutChangingInkOrMode() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let mounted = try await mountEditor(style: style, width: 420, mode: .chordEntry)
+            let original = mounted.binding.wrappedValue
+            try activate(try await node("editor-document-settings", in: mounted.window))
+            for identifier in ["document-settings-header", "document-settings-key", "document-settings-style"] {
+                let row = try await menuRow(identifier, in: mounted.window)
+                XCTAssertFalse(row.isEnabled)
+            }
+            _ = try await node(label: "Choose Done before changing other document settings.", in: mounted.window,
+                buttonsOnly: false)
+            XCTAssertEqual(mounted.binding.wrappedValue, original)
+            XCTAssertEqual(mounted.canvas?.interactionMode, .chordEntry)
+            await mounted.close()
+        }
+    }
+
+    func testSharedMenuDefaultRowsDismissAndNavigationRowsStayInSamePopover() async throws {
+        let probe = DocumentMenuProbe()
+        let mounted = try await mount(MenuDismissalHarness(probe: probe), width: 420)
+        try await waitForMenuDismissal(in: mounted.window)
+        try activate(try await node("fixture-menu-trigger", in: mounted.window))
+        XCTAssertEqual(probe.openCount, 1)
+        try activate(try await menuRow("fixture-menu-default", in: mounted.window))
+        try await wait(mounted.window) { probe.actionCount == 1 && !self.contains("fixture-menu-popover", in: mounted.window) }
+        try await waitForMenuDismissal(in: mounted.window)
+        try activate(try await node("fixture-menu-trigger", in: mounted.window))
+        XCTAssertEqual(probe.openCount, 2)
+        try activate(try await menuRow("fixture-menu-navigation", in: mounted.window))
+        _ = try await menuRow("fixture-menu-child", in: mounted.window)
+        XCTAssertTrue(contains("fixture-menu-popover", in: mounted.window))
+        XCTAssertEqual(probe.actionCount, 1, "Navigating cannot run a leaf action")
+        try activate(try await menuRow("fixture-menu-child", in: mounted.window))
+        try await wait(mounted.window) { probe.actionCount == 2 && !self.contains("fixture-menu-popover", in: mounted.window) }
+        try await waitForMenuDismissal(in: mounted.window)
+        try activate(try await node("fixture-menu-trigger", in: mounted.window))
+        _ = try await menuRow("fixture-menu-default", in: mounted.window)
+        XCTAssertEqual(probe.openCount, 3)
+        XCTAssertFalse(contains("fixture-menu-child", in: mounted.window))
+        await mounted.close()
+    }
+
+    func testSharedMenuOriginalDefaultsReopenAfterLeafDismissal() async throws {
+        let probe = DocumentMenuProbe()
+        let mounted = try await mount(OriginalMenuHarness(probe: probe), width: 420)
+        for count in 1...3 {
+            try await waitForMenuDismissal(in: mounted.window)
+            try activate(try await node("fixture-original-trigger", in: mounted.window))
+            try activate(try await menuRow("fixture-original-action", in: mounted.window))
+            try await wait(mounted.window) { probe.actionCount == count }
+            try await waitForMenuDismissal(in: mounted.window)
+        }
+        await mounted.close()
+    }
+
+    private func mountEditor(style: ChartLayoutStyle, width: CGFloat,
+                             mode: EditorCanvasMode = .browse) async throws -> Mounted {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        var chart = Chart.blank(title: "Disposable menu", measureCount: 2, layoutStyle: style)
+        chart.hasCompletedInitialSetup = true
+        chart.documentKey = .cMajor
+        chart.systems[0].measures[0].authoringState = .committed
+        chart.systems[0].measures[0].chordEvents = [ChordEvent(id: UUID(),
+            symbol: try ChordSymbolParser.parse("C7"), spellingIntent: .explicit,
+            startPosition: BeatPosition(beat: 1, subdivision: 0, subdivisionsPerBeat: 1),
+            duration: .whole, rhythmPlacement: .hidden, tieOut: false, hitStyle: .none,
+            rawInput: "C7", sourceInkData: sourceInk())]
+        let store = ChartLibraryStore(charts: [chart], selectedChartID: chart.id,
+            repository: FileChartRepository(url: directory.appendingPathComponent("library-state.json")))
+        let binding = try XCTUnwrap(store.editorBinding(for: chart.id))
+        let root = NavigationStack {
+            EditorView(chart: binding,
+                chordInkUserCorrectionMemoryStore: .init(url: directory.appendingPathComponent("corrections.json")),
+                initialCanvasMode: mode, recognizesChordInk: false)
+        }
+        .environmentObject(store)
+        .environmentObject(IChartPDFLibraryStore(baseDirectory: directory.appendingPathComponent("PDF Library")))
+        .environment(\.accessibilityEnabled, true)
+        let mounted = try await mount(root, width: width)
+        mounted.binding = binding
+        mounted.canvas = descendants(mounted.host.view).compactMap { $0 as? LeadSheetCanvasUIKitView }.first
+        return mounted
+    }
+
+    private func mount<Content: View>(_ root: Content, width: CGFloat) async throws -> Mounted {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previousKey = scene.windows.first(where: \.isKeyWindow)
+        let host = DocumentMenuHostingController(rootView: root.frame(width: width)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading))
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        let mounted = Mounted(window: window, host: host, previousKey: previousKey)
+        addTeardownBlock { @MainActor in await mounted.close() }
+        try await wait(window) {
+            if !window.isKeyWindow { window.makeKeyAndVisible() }
+            return host.hasAppeared && window.isKeyWindow
+        }
+        return mounted
+    }
+
+    private func sourceInk() -> Data {
+        let points = [CGPoint(x: 12, y: 14), CGPoint(x: 22, y: 26)]
+        let path = PKStrokePath(controlPoints: points.enumerated().map { index, point in
+            PKStrokePoint(location: point, timeOffset: Double(index) * 0.1,
+                size: CGSize(width: 2, height: 2), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+        }, creationDate: Date(timeIntervalSinceReferenceDate: 1))
+        let stroke = PKStroke(ink: PKInk(.pen, color: .black), path: path,
+            transform: .identity, mask: nil, randomSeed: 7)
+        return PKDrawing(strokes: [stroke]).dataRepresentation()
+    }
+
+    private func node(_ identifier: String, in window: UIWindow) async throws -> NativeAccessibilityLookup.Node {
+        for _ in 0..<60 {
+            window.layoutIfNeeded()
+            if let found = try NativeAccessibilityLookup.nodes(in: window).first(where: {
+                $0.identifier == identifier && $0.isButton
+            }) { return found }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        attach(window, name: "Missing menu control \(identifier)")
+        throw MenuFailure.missingControl(identifier)
+    }
+
+    private func node(label: String, in window: UIWindow, buttonsOnly: Bool) async throws -> NativeAccessibilityLookup.Node {
+        for _ in 0..<60 {
+            if let found = try NativeAccessibilityLookup.matching(label, in: window, buttonsOnly: buttonsOnly).first {
+                return found
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        throw MenuFailure.missingControl(label)
+    }
+
+    private func menuRow(_ identifier: String, in window: UIWindow) async throws -> NativeAccessibilityLookup.Node {
+        let found = try await node(identifier, in: window)
+        if let panel = presentedController(in: window.rootViewController)?.view {
+            for scroll in descendants(panel).compactMap({ $0 as? UIScrollView })
+                where scroll.contentSize.height > scroll.bounds.height {
+                let rect = window.convert(found.frame(in: window), to: scroll)
+                scroll.scrollRectToVisible(rect.insetBy(dx: 0, dy: -4), animated: false)
+            }
+        }
+        window.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 20_000_000)
+        let visible = try await node(identifier, in: window)
+        assertVisible(visible, in: window)
+        XCTAssertGreaterThanOrEqual(visible.frame(in: window).height, 44)
+        XCTAssertGreaterThan(visible.frame(in: window).width, 250)
+        return visible
+    }
+
+    private func activate(_ node: NativeAccessibilityLookup.Node) throws {
+        XCTAssertTrue(node.isEnabled)
+        if let button = node.element as? UIButton { button.sendActions(for: .touchUpInside) }
+        else { XCTAssertTrue(node.element.accessibilityActivate()) }
+    }
+
+    private func waitForMenuDismissal(in window: UIWindow) async throws {
+        // A disappearing accessibility group precedes the end of UIKit's
+        // dismissal transition. Real taps cannot reach the presenter then.
+        try await wait(window) {
+            self.presentedController(in: window.rootViewController) == nil
+        }
+    }
+
+    private func contains(_ identifier: String, in window: UIWindow) -> Bool {
+        (try? NativeAccessibilityLookup.nodes(in: window).contains { $0.identifier == identifier }) ?? false
+    }
+
+    private func containsLabel(_ label: String, in window: UIWindow) -> Bool {
+        (try? NativeAccessibilityLookup.nodes(in: window).contains {
+            $0.element.accessibilityLabel == label
+        }) ?? false
+    }
+
+    private func wait(_ window: UIWindow, until condition: () -> Bool) async throws {
+        for _ in 0..<80 {
+            window.layoutIfNeeded()
+            if condition() { return }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        attach(window, name: "Menu workflow did not settle")
+        XCTFail("Menu workflow did not settle")
+        throw MenuFailure.didNotSettle
+    }
+
+    private func assertVisible(_ node: NativeAccessibilityLookup.Node, in window: UIWindow,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        let frame = node.frame(in: window)
+        XCTAssertFalse(frame.isEmpty, file: file, line: line)
+        XCTAssertTrue(window.bounds.insetBy(dx: -1, dy: -1).contains(frame), file: file, line: line)
+    }
+
+    private func presentedController(in controller: UIViewController?) -> UIViewController? {
+        guard let controller else { return nil }
+        if let presented = controller.presentedViewController { return presentedController(in: presented) ?? presented }
+        return controller.children.compactMap { presentedController(in: $0) }.last
+    }
+
+    private func descendants(_ view: UIView) -> [UIView] {
+        view.subviews.flatMap { [$0] + descendants($0) }
+    }
+
+    private func attach(_ window: UIWindow, name: String) {
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let attachment = XCTAttachment(image: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
+    private final class Mounted {
+        let window: UIWindow
+        let host: UIViewController
+        let previousKey: UIWindow?
+        var binding: Binding<Chart> = .constant(.draft(title: "Unused"))
+        var canvas: LeadSheetCanvasUIKitView?
+        private var isClosed = false
+
+        init(window: UIWindow, host: UIViewController, previousKey: UIWindow?) {
+            self.window = window
+            self.host = host
+            self.previousKey = previousKey
+        }
+
+        func close() async {
+            guard !isClosed else { return }
+            isClosed = true
+            if host.presentedViewController != nil {
+                await withCheckedContinuation { continuation in
+                    host.dismiss(animated: false) { continuation.resume() }
+                }
+            }
+            window.endEditing(true)
+            // Keep the presenter alive through SwiftUI's dismissal write-back.
+            await Task.yield()
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKey?.makeKeyAndVisible()
+        }
+    }
+
+    private enum MenuFailure: Error { case missingControl(String), didNotSettle }
+}
+
+@MainActor
+private final class DocumentMenuHostingController<Content: View>: UIHostingController<Content> {
+    private(set) var hasAppeared = false
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        hasAppeared = true
+    }
+}
+
+@MainActor
+private final class DocumentMenuProbe: ObservableObject {
+    @Published var isChild = false
+    @Published var openCount = 0
+    @Published var actionCount = 0
+}
+
+@MainActor
+private struct OriginalMenuHarness: View {
+    @ObservedObject var probe: DocumentMenuProbe
+    var body: some View {
+        EditorToolActionMenu(menuIdentifier: "fixture-original-popover") {
+            EditorToolMenuRow("Original Action", identifier: "fixture-original-action") { probe.actionCount += 1 }
+        } label: {
+            Text("Original Menu").frame(width: 280, height: 44)
+        }
+        .accessibilityIdentifier("fixture-original-trigger")
+        .padding(30)
+    }
+}
+
+@MainActor
+private struct MenuDismissalHarness: View {
+    @ObservedObject var probe: DocumentMenuProbe
+    var body: some View {
+        EditorToolActionMenu(menuIdentifier: "fixture-menu-popover", onPresent: {
+            probe.openCount += 1
+            probe.isChild = false
+        }) {
+            if probe.isChild {
+                EditorToolMenuRow("Child Action", identifier: "fixture-menu-child") { probe.actionCount += 1 }
+            } else {
+                EditorToolMenuRow("Default Action", identifier: "fixture-menu-default") { probe.actionCount += 1 }
+                EditorToolMenuRow("Navigate", identifier: "fixture-menu-navigation", dismissesMenu: false,
+                    showsDisclosureIndicator: true) { probe.isChild = true }
+            }
+        } label: {
+            Text("Open Menu").frame(width: 280, height: 44)
+        }
+        .accessibilityIdentifier("fixture-menu-trigger")
+        .padding(30)
+    }
+}
+#endif

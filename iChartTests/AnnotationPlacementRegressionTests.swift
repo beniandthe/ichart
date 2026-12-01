@@ -32,7 +32,7 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
             }
             let firstRow = try XCTUnwrap(afterReflow.systems.first)
             XCTAssertFalse(firstRow.measures.contains { $0.sourceMeasureID == measureIDs[1] })
-            try assertCrowdedAnnotations(fixture, in: afterReflow)
+            try assertCrowdedAnnotations(fixture, in: afterReflow, chart: reflowed)
             XCTAssertEqual(fixture.chart, persisted)
         }
     }
@@ -104,7 +104,9 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
 
             XCTAssertTrue(chart.setCueTextVerticalOffset(cueID, to: 6))
             let afterCueMove = layout(chart)
-            XCTAssertEqual(try cueFrame(cueID, in: afterCueMove), cue.offsetBy(dx: 0, dy: 6), "\(style) cue")
+            let cueTravel = try cueFrame(cueID, in: afterCueMove).minY - cue.minY
+            XCTAssertGreaterThanOrEqual(cueTravel, -0.001, "\(style) legacy cue offset stays in its available space")
+            XCTAssertLessThanOrEqual(cueTravel, 6.001, "\(style) legacy cue offset does not create row clearance")
             assertSameGeometry(afterCueMove, before, context: "\(style) cue")
             XCTAssertTrue(chart.setCueTextVerticalOffset(cueID, to: 0))
 
@@ -128,7 +130,7 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
         }
     }
 
-    func testManualOffsetAddsOnlyClearanceNeededToProtectAdjacentSystemInBothStyles() throws {
+    func testManualFormOffsetKeepsAdjacentSystemsFixedEvenWhenMovedIntoTheirSpaceInBothStyles() throws {
         for style in Self.styles {
             var chart = chartWithThreeSystems(style: style, density: .dense)
             let markerID = try XCTUnwrap(chart.addPointRoadmapMarker(.fine, anchorMeasureID: chart.measures[2].id))
@@ -136,22 +138,16 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
             let previousContent = before.systems[0].spacingContentBounds(for: chart)
             let marker = try markerLayout(markerID, in: before)
             let markerLabel = LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: marker)
-            let originalGap = markerLabel.minY - previousContent.maxY
-            XCTAssertGreaterThan(originalGap, 0, "\(style) starts with room between systems")
-            let proposedOverlap: CGFloat = 12
-            let offset = -(originalGap + proposedOverlap)
-            XCTAssertTrue(chart.setRoadmapAnnotationVerticalOffset(markerID, to: Double(offset)))
+            let offset = CueText.minimumVerticalOffset
+            XCTAssertTrue(chart.setRoadmapAnnotationVerticalOffset(markerID, to: offset))
             let moved = layout(chart)
             let label = LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: try markerLayout(markerID, in: moved))
-            let secondSystemShift = moved.systems[1].frame.minY - before.systems[1].frame.minY
 
-            XCTAssertEqual(moved.systems[0].frame, before.systems[0].frame, "\(style) preceding system")
-            XCTAssertEqual(pageMeasureIDs(moved), pageMeasureIDs(before), "\(style) page assignments")
-            XCTAssertGreaterThanOrEqual(label.minY + 0.001, previousContent.maxY, "\(style) adjacent content")
-            XCTAssertEqual(label.minY, markerLabel.minY + offset + secondSystemShift, accuracy: 0.001,
-                "\(style) requested offset stays relative to its system")
-            XCTAssertGreaterThanOrEqual(secondSystemShift + 0.001, proposedOverlap, "\(style) creates room")
-            XCTAssertLessThanOrEqual(secondSystemShift, proposedOverlap + 9, "\(style) uses existing space first")
+            assertSameGeometry(moved, before, context: "\(style) deliberately moved form marker")
+            XCTAssertEqual(label.minY, markerLabel.minY + CGFloat(offset), accuracy: 0.001,
+                "\(style) the visual move must not be converted into system clearance")
+            XCTAssertLessThan(label.minY, previousContent.maxY,
+                "\(style) deliberately entering earlier content must leave the staff geometry fixed")
         }
     }
 
@@ -344,8 +340,7 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
             for (label, rect) in [
                 ("Muted attack", cue.frame),
                 ("Build to chorus", cue.frame),
-                ("First pass", ending.labelFrame),
-                ("FINE AT CUE", LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: marker))
+                ("First pass", ending.labelFrame)
             ] {
                 let range = text.range(of: label, options: .caseInsensitive)
                 guard range.location != NSNotFound else {
@@ -360,12 +355,80 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
                 XCTAssertTrue(expected.insetBy(dx: -2, dy: -2).contains(ink),
                     "\(style) PDF \(label) painted \(ink) outside resolved frame \(expected)")
             }
+
+            let markerLabel = LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: marker)
+            let markerRange = text.range(of: "FINE AT CUE", options: .caseInsensitive)
+            XCTAssertNotEqual(markerRange.location, NSNotFound, "The exported form label must retain its complete text")
+            if markerRange.location != NSNotFound {
+                let pdfBounds = try XCTUnwrap(page.selection(for: markerRange)).bounds(for: page)
+                let expected = CGRect(x: markerLabel.minX - paper.frame.minX,
+                    y: paper.frame.maxY - markerLabel.maxY, width: markerLabel.width, height: markerLabel.height)
+                XCTAssertFalse(pdfBounds.isEmpty)
+                XCTAssertEqual(pdfBounds.midX, expected.midX, accuracy: 2,
+                    "The exported form label must remain centered at its resolved position")
+                XCTAssertTrue(pdfBounds.intersects(expected))
+            }
+            // PDFSelection includes this font's unpainted em box above the
+            // glyphs. Keep strict glyph containment using the actual shared
+            // renderer, alongside the actual-PDF position/music-paint test.
+            try assertFormMarkerPaintFits(marker, chart: fixture.chart)
         }
+    }
+
+    @MainActor
+    private func assertFormMarkerPaintFits(_ marker: LeadSheetRoadmapMarkerLayout, chart: Chart) throws {
+        let label = LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: marker)
+        let padding: CGFloat = 12
+        let sample = label.insetBy(dx: -padding, dy: -padding)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        format.opaque = true
+        let image = UIGraphicsImageRenderer(size: sample.size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: sample.size))
+            context.cgContext.translateBy(x: -sample.minX, y: -sample.minY)
+            LeadSheetNotationRenderer(chart: chart).drawRoadmapMarker(marker)
+        }
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "\(chart.layoutStyle.rawValue) - isolated form glyph containment"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let pixels = try XCTUnwrap(image.cgImage)
+        var rgba = [UInt8](repeating: 0, count: pixels.width * pixels.height * 4)
+        try rgba.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress,
+                width: pixels.width, height: pixels.height, bitsPerComponent: 8,
+                bytesPerRow: pixels.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(pixels, in: CGRect(x: 0, y: 0,
+                width: CGFloat(pixels.width), height: CGFloat(pixels.height)))
+        }
+        var painted = CGRect.null
+        for y in 0..<pixels.height {
+            for x in 0..<pixels.width {
+                let index = (y * pixels.width + x) * 4
+                if rgba[index] < 130 && rgba[index + 1] < 130 && rgba[index + 2] < 130 && rgba[index + 3] > 200 {
+                    painted = painted.union(CGRect(x: CGFloat(x) / format.scale, y: CGFloat(y) / format.scale,
+                        width: 1 / format.scale, height: 1 / format.scale))
+                }
+            }
+        }
+        XCTAssertFalse(painted.isNull, "The actual form marker must paint visible glyphs")
+        let localLabel = CGRect(x: padding, y: padding, width: label.width, height: label.height)
+        XCTAssertTrue(localLabel.insetBy(dx: -1, dy: -1).contains(painted),
+            "Actual form glyphs \(painted) must fit the resolved label \(localLabel)")
     }
     #endif
 
-    private func assertCrowdedAnnotations(_ fixture: Fixture, in layout: LeadSheetPageLayout,
+    private func assertCrowdedAnnotations(_ fixture: Fixture, in layout: LeadSheetPageLayout, chart: Chart? = nil,
         file: StaticString = #filePath, line: UInt = #line) throws {
+        let displayedChart = chart ?? fixture.chart
+        var musicalChart = displayedChart
+        musicalChart.cueTexts = []
+        musicalChart.roadmapObjects.removeAll { $0.type.isPointMarker }
+        let musicalLayout = self.layout(musicalChart, width: layout.pageBounds.width)
+        assertSameGeometry(layout, musicalLayout, context: "Decorative annotations cannot move musical rows",
+            file: file, line: line)
         let occurrences = layout.systems.flatMap { system in
             system.endingLayouts.filter { $0.roadmapObjectID == fixture.continuingEndingID }
         }
@@ -378,11 +441,15 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
         for page in layout.pages {
             let systems = layout.systems.filter { page.systemIDs.contains($0.id) }
             for system in systems {
-                let boxes = annotationBoxes(system)
+                let boxes = annotationBoxes(system, chart: displayedChart)
                 for (index, box) in boxes.enumerated() {
                     XCTAssertTrue(page.frame.insetBy(dx: -0.01, dy: -0.01).contains(box.frame),
                         "\(fixture.chart.layoutStyle) \(box.label) extends outside page \(page.index)", file: file, line: line)
                     for other in boxes.dropFirst(index + 1) {
+                        // Explicit moves and a paper-edge clamp can exhaust
+                        // the available blank space. Those artifacts remain
+                        // visible and movable without creating staff clearance.
+                        if box.allowsVisualOverlap || other.allowsVisualOverlap { continue }
                         let overlap = box.frame.intersection(other.frame)
                         XCTAssertTrue(overlap.isNull || overlap.width < 0.01 || overlap.height < 0.01,
                             "\(fixture.chart.layoutStyle) row \(system.index): \(box.label) and \(other.label) overlap by \(overlap)",
@@ -390,20 +457,27 @@ final class AnnotationPlacementRegressionTests: XCTestCase {
                     }
                 }
             }
-            for (earlier, later) in zip(systems, systems.dropFirst()) {
-                let earlierContent = earlier.spacingContentBounds(for: fixture.chart)
-                let laterContent = later.spacingContentBounds(for: fixture.chart)
-                XCTAssertLessThanOrEqual(earlierContent.maxY, laterContent.minY + 0.01,
-                    "\(fixture.chart.layoutStyle) annotations must have room between adjacent rows", file: file, line: line)
-            }
         }
     }
 
-    private func annotationBoxes(_ system: LeadSheetSystemLayout) -> [(label: String, frame: CGRect)] {
-        let cues = system.measures.flatMap(\.cueTextLayouts).map { ("cue \($0.text)", $0.frame) }
-        let endings = system.endingLayouts.map { ("ending \($0.text)", $0.occupiedFrame) }
+    private func annotationBoxes(_ system: LeadSheetSystemLayout, chart: Chart)
+        -> [(label: String, frame: CGRect, allowsVisualOverlap: Bool)] {
+        let cues = system.measures.flatMap(\.cueTextLayouts).map { layout in
+            let model = chart.cueText(id: layout.id)
+            let authoredOffset = model?.manualVerticalOffset ?? model?.verticalOffset ?? 0
+            return ("cue \(layout.text)", layout.frame,
+                model?.manualVerticalOffset != nil || authoredOffset != 0
+                    || abs(layout.verticalOffsetFromDefault - CGFloat(authoredOffset)) > 0.001)
+        }
+        let endings = system.endingLayouts.map { layout in
+            let authoredOffset = chart.roadmapObject(id: layout.roadmapObjectID)?.resolvedVerticalOffset ?? 0
+            return ("ending \(layout.text)", layout.occupiedFrame,
+                authoredOffset != 0 || abs(layout.verticalOffsetFromDefault - CGFloat(authoredOffset)) > 0.001)
+        }
         let markers = system.roadmapMarkerLayouts.map {
-            ("form \($0.text)", LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: $0))
+            ("form \($0.text)", LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: $0),
+                (chart.roadmapObject(id: $0.roadmapObjectID)?.resolvedVerticalOffset ?? 0) != 0
+                    || abs($0.verticalOffsetFromDefault) > 0.001)
         }
         return cues + endings + markers
     }

@@ -22,6 +22,7 @@ struct IChartTypedTextField: UIViewRepresentable {
     var accessibilityLabel: String? = nil
     var accessibilityHint: String? = nil
     var compact = false
+    var usesEditorPictographs = false
     var onKeyboardRequested: (() -> Void)?
     var onNext: (() -> Void)?
     var onSubmit: (() -> Void)?
@@ -37,7 +38,8 @@ struct IChartTypedTextField: UIViewRepresentable {
         field.smartQuotesType = .no
         field.addTarget(context.coordinator, action: #selector(Coordinator.textDidChange(_:)), for: .editingChanged)
         field.inputAccessoryView = IChartTypingAccessory.make(target: context.coordinator,
-            next: onNext == nil ? nil : #selector(Coordinator.nextField), done: #selector(Coordinator.doneTyping))
+            next: onNext == nil ? nil : #selector(Coordinator.nextField), done: #selector(Coordinator.doneTyping),
+            usesEditorPictographs: usesEditorPictographs)
         return field
     }
 
@@ -67,6 +69,7 @@ struct IChartTypedTextField: UIViewRepresentable {
         if field.markedTextRange == nil, field.text != text { field.text = text }
         field.onKeyboardRequested = onKeyboardRequested
         field.setInputName(accessibilityLabel ?? placeholder)
+        field.setEditorPictographs(usesEditorPictographs)
         guard let isFocused else { return }
         field.requestsFocus = isEnabled && isFocused.wrappedValue
         guard field.requestsFocus != field.isFirstResponder else { return }
@@ -168,6 +171,7 @@ struct IChartTypedTextView: UIViewRepresentable {
     var accessibilityIdentifier: String? = nil
     var accessibilityLabel: String? = nil
     var accessibilityHint: String? = nil
+    var usesEditorPictographs = false
     var onContentHeightChange: ((CGFloat) -> Void)? = nil
     var onAvailableHeightChange: ((CGFloat) -> Void)? = nil
 
@@ -180,7 +184,7 @@ struct IChartTypedTextView: UIViewRepresentable {
         view.isScrollEnabled = true
         view.keyboardDismissMode = .interactive
         view.inputAccessoryView = IChartTypingAccessory.make(target: context.coordinator,
-            next: nil, done: #selector(Coordinator.doneTyping))
+            next: nil, done: #selector(Coordinator.doneTyping), usesEditorPictographs: usesEditorPictographs)
         context.coordinator.textView = view
         return view
     }
@@ -198,6 +202,7 @@ struct IChartTypedTextView: UIViewRepresentable {
         view.accessibilityLabel = accessibilityLabel
         view.accessibilityHint = accessibilityHint
         view.setInputName(accessibilityLabel ?? placeholder ?? "text")
+        view.setEditorPictographs(usesEditorPictographs)
         if view.markedTextRange == nil, view.text != text { view.text = text }
         view.setPlaceholder(placeholder, color: placeholderColor)
         view.configureContentSizing(onContentHeightChange: onContentHeightChange,
@@ -294,6 +299,11 @@ final class IChartTypedUITextField: UITextField, IChartNativeTextInput, UIScribb
         if isScribblePrepared { IChartKeyboardInputContext.handwritingBegan(in: self) }
     }
     func setInputName(_ name: String) { inputMode.setName(name) }
+    func setEditorPictographs(_ enabled: Bool) {
+        guard inputMode.controls.usesEditorPictographs != enabled else { return }
+        inputMode.controls.usesEditorPictographs = enabled
+        setNeedsLayout()
+    }
     func didBeginInput() { inputMode.didBegin(in: self) }
     func exitScribble() { inputMode.exitScribble() }
     func requestSelectedInputMode() {
@@ -508,6 +518,14 @@ final class IChartTypedUITextView: UITextView, IChartNativeTextInput, UIScribble
         return CGRect(x: bounds.maxX - size.width, y: bounds.minY, width: size.width, height: size.height)
     }
     func setInputName(_ name: String) { inputMode.setName(name) }
+    func setEditorPictographs(_ enabled: Bool) {
+        guard inputMode.controls.usesEditorPictographs != enabled else { return }
+        inputMode.controls.usesEditorPictographs = enabled
+        var inset = textContainerInset
+        inset.right = inputMode.controls.intrinsicContentSize.width + 5
+        textContainerInset = inset
+        setNeedsLayout()
+    }
     func didBeginInput() { inputMode.didBegin(in: self) }
     func exitScribble() { inputMode.exitScribble() }
     func requestKeyboard(at point: CGPoint? = nil) {
@@ -750,6 +768,14 @@ private enum IChartNativeKeyboardFocus {
 private final class IChartInputModeControls: UIStackView {
     let keyboard = IChartFeedbackUIButton(type: .system)
     let scribble = IChartFeedbackUIButton(type: .system)
+    var usesEditorPictographs = false {
+        didSet {
+            guard oldValue != usesEditorPictographs else { return }
+            updateVisualLabels()
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
+        }
+    }
 
     init() {
         super.init(frame: .zero)
@@ -759,7 +785,6 @@ private final class IChartInputModeControls: UIStackView {
         addArrangedSubview(keyboard)
         addArrangedSubview(scribble)
         for (button, title) in [(keyboard, "Keyboard"), (scribble, "Scribble")] {
-            button.setTitle(title, for: .normal)
             button.accessibilityLabel = title
             button.titleLabel?.font = .preferredFont(forTextStyle: .caption1)
             button.titleLabel?.adjustsFontForContentSizeCategory = true
@@ -767,10 +792,19 @@ private final class IChartInputModeControls: UIStackView {
             button.titleLabel?.minimumScaleFactor = 0.6
             button.layer.cornerRadius = 8
         }
+        updateVisualLabels()
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override var intrinsicContentSize: CGSize { CGSize(width: 140, height: 44) }
+    override var intrinsicContentSize: CGSize { CGSize(width: usesEditorPictographs ? 88 : 140, height: 44) }
     override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
+
+    private func updateVisualLabels() {
+        for (button, title, symbol) in [(keyboard, "Keyboard", "keyboard"), (scribble, "Scribble", "pencil.and.scribble")] {
+            button.setTitle(usesEditorPictographs ? nil : title, for: .normal)
+            button.setImage(usesEditorPictographs ? EditorActionPictograph.systemSymbol(symbol).templateImage : nil,
+                for: .normal)
+        }
+    }
 
     func select(_ selected: UIButton) {
         for button in [keyboard, scribble] {
@@ -784,17 +818,24 @@ private final class IChartInputModeControls: UIStackView {
 }
 
 private enum IChartTypingAccessory {
-    static func make(target: AnyObject, next: Selector?, done: Selector) -> UIToolbar {
+    static func make(target: AnyObject, next: Selector?, done: Selector,
+        usesEditorPictographs: Bool = false) -> UIToolbar {
         let toolbar = UIToolbar()
         toolbar.sizeToFit()
         var items: [UIBarButtonItem] = []
         if let next {
-            let button = UIBarButtonItem(title: "Next", style: .plain, target: target, action: next)
+            let button = usesEditorPictographs
+                ? UIBarButtonItem(image: EditorActionPictograph.systemSymbol("arrow.right").templateImage,
+                    style: .plain, target: target, action: next)
+                : UIBarButtonItem(title: "Next", style: .plain, target: target, action: next)
             button.accessibilityLabel = "Next field"
             items.append(button)
         }
         items.append(UIBarButtonItem(systemItem: .flexibleSpace))
-        let doneButton = UIBarButtonItem(title: "Done", style: .done, target: target, action: done)
+        let doneButton = usesEditorPictographs
+            ? UIBarButtonItem(image: EditorActionPictograph.systemSymbol("checkmark").templateImage,
+                style: .done, target: target, action: done)
+            : UIBarButtonItem(title: "Done", style: .done, target: target, action: done)
         doneButton.accessibilityLabel = "Done typing"
         items.append(doneButton)
         toolbar.items = items

@@ -3611,11 +3611,12 @@ final class LeadSheetPageLayoutTests: XCTestCase {
         )
     }
 
-    func testRhythmSectionSectionLabelsReserveRehearsalMarkSpaceAboveChordLane() throws {
+    func testRhythmSectionSectionLabelsUseVisualSpaceAboveTheFixedChordLane() throws {
         var chart = Chart.blank(title: "Hits", measureCount: 2, layoutStyle: .rhythmSectionSheet)
         let firstMeasureID = try XCTUnwrap(chart.measures.first?.id)
-        chart.addSectionLabel(text: "B")
         try appendChord("C7", to: firstMeasureID, in: &chart, atFraction: 0.05)
+        let before = LeadSheetPageLayoutEngine.pageLayout(for: chart, pageSize: CGSize(width: 900, height: 1400))
+        chart.addSectionLabel(text: "B")
 
         let layout = LeadSheetPageLayoutEngine.pageLayout(
             for: chart,
@@ -3631,7 +3632,12 @@ final class LeadSheetPageLayoutTests: XCTestCase {
         XCTAssertEqual(firstSystem.sectionText, "B")
         XCTAssertEqual(sectionTextFrame.height, 20, accuracy: 0.001)
         XCTAssertLessThanOrEqual(sectionTextFrame.maxY, firstMeasure.chordBandFrame.minY)
-        XCTAssertEqual(firstMeasure.chordBandFrame.minY, firstMeasure.frame.minY + 22, accuracy: 0.001)
+        let originalSystem = try XCTUnwrap(before.systems.first)
+        let originalMeasure = try XCTUnwrap(originalSystem.measures.first)
+        XCTAssertEqual(firstSystem.frame, originalSystem.frame)
+        XCTAssertEqual(firstMeasure.staffFrame, originalMeasure.staffFrame)
+        XCTAssertEqual(firstMeasure.chordBandFrame, originalMeasure.chordBandFrame)
+        XCTAssertEqual(firstMeasure.chordLayouts, originalMeasure.chordLayouts)
         XCTAssertEqual(chordLayout.frame.midY, firstMeasure.chordBandFrame.midY + expectedChordRenderOffset, accuracy: 0.001)
         XCTAssertEqual(chordLayout.fitFrame, chordLayout.frame)
         XCTAssertEqual(chordLayout.frame, chordLayout.naturalFrame)

@@ -56,13 +56,16 @@ enum LeadSheetAnnotationPositionEditOverlay {
         }
         return annotations.compactMap { system, annotationFrame, offsetFromDefault in
             let paper = pageLayout.paperFrame(for: system)
-            let width = min(138 / scale, paper.width - 12 / scale)
-            guard width >= touchHeight else { return nil }
+            let width = touchHeight
+            guard paper.width - 12 / scale >= width else { return nil }
             let preferred = CGPoint(x: annotationFrame.maxX + 8 / scale,
                 y: annotationFrame.midY - touchHeight / 2)
             guard let frame = LeadSheetEndingOverlayPlacement.frame(
                 size: CGSize(width: width, height: touchHeight), preferredOrigin: preferred,
-                inside: paper, obstacles: obstacles, reserved: reserved, scale: scale
+                inside: paper, obstacles: obstacles, reserved: reserved, scale: scale,
+                maximumScreenOriginTravel: LeadSheetEndingOverlayPlacement.essentialMaximumScreenOriginTravel,
+                attachmentPoint: CGPoint(x: annotationFrame.maxX, y: annotationFrame.midY),
+                maximumScreenAttachmentDistance: LeadSheetEndingOverlayPlacement.essentialMaximumScreenAttachmentDistance
             ) else { return nil }
             reserved.append(frame)
             return Handle(frame: frame, annotationFrame: annotationFrame, offsetFromDefault: offsetFromDefault,
@@ -74,20 +77,19 @@ enum LeadSheetAnnotationPositionEditOverlay {
 /// A visible grab target with an equivalent VoiceOver up/down action.
 final class LeadSheetAnnotationPositionHandleView: UILabel {
     var adjustment: ((CGFloat) -> Void)?
+    private var screenPointsPerDisplayedPoint: CGFloat = 1
 
     init() {
         super.init(frame: .zero)
-        text = "Move Up or Down"
-        textAlignment = .center
+        text = nil
         textColor = .systemBlue
         backgroundColor = .systemBackground
-        adjustsFontSizeToFitWidth = true
-        minimumScaleFactor = 0.75
+        contentMode = .redraw
         isUserInteractionEnabled = true
         isAccessibilityElement = true
         accessibilityIdentifier = "annotation.move-up-or-down"
-        accessibilityLabel = text
-        accessibilityHint = "Drag vertically to place this annotation."
+        accessibilityLabel = EditorManipulationPictograph.moveVertical.accessibilityLabel
+        accessibilityHint = EditorManipulationPictograph.moveVertical.accessibilityHint
         accessibilityTraits = .adjustable
         layer.borderColor = UIColor.systemBlue.cgColor
     }
@@ -96,11 +98,18 @@ final class LeadSheetAnnotationPositionHandleView: UILabel {
 
     func updateFrame(_ frame: CGRect, scale: CGFloat, modelOffset: Double) {
         self.frame = frame
-        font = .systemFont(ofSize: 13 / scale, weight: .semibold)
-        layer.cornerRadius = 8 / scale
-        layer.borderWidth = 1 / scale
+        screenPointsPerDisplayedPoint = scale.isFinite && scale > 0 ? scale : 1
+        layer.cornerRadius = 8 / screenPointsPerDisplayedPoint
+        layer.borderWidth = 1 / screenPointsPerDisplayedPoint
         clipsToBounds = true
         accessibilityValue = modelOffset == 0 ? "Automatic placement" : "Custom placement"
+        setNeedsDisplay()
+    }
+
+    override func draw(_ rect: CGRect) {
+        let inset = 10 / screenPointsPerDisplayedPoint
+        EditorManipulationPictograph.moveVertical.draw(in: bounds.insetBy(dx: inset, dy: inset),
+            color: textColor ?? .systemBlue)
     }
 
     override func accessibilityIncrement() { adjustment?(-8) }

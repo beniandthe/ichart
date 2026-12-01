@@ -434,7 +434,7 @@ final class ChordInkDraftRenderCoordinator {
                 let isolated = usesAutomaticPositioning
                     ? isIndependentFromOtherWriting(indices: selectedIndices, source: currentDrawing,
                         pageSize: state.layoutPageSize, layout: sourceLayout, sourceFrame: sourceFrame,
-                        requiresLaterInk: false)
+                        requiresLaterInk: false, closingBarlines: endings.isEmpty ? barlines : [])
                     : (ChordInkAutomaticRenderPolicy.isSpatiallyIsolated(originalStrokeIndices: selectedIndices,
                         source: currentDrawing, pageSize: state.layoutPageSize, requiresLaterInk: false)
                         || isOnSeparateWritingRow(indices: selectedIndices, source: currentDrawing,
@@ -721,7 +721,8 @@ final class ChordInkDraftRenderCoordinator {
                       let reanchored = ChordInkRetainedSplitReanchorPolicy.reanchored(
                         state: remainingState, drawing: remaining, originalLayout: sourceLayout,
                         destinationLayout: destination, sourceFrame: sourceFrame, layoutStyle: chart.layoutStyle,
-                        originalDrawing: currentDrawing, removingSourceIndices: selectedIndices)
+                        originalDrawing: currentDrawing, removingSourceIndices: selectedIndices,
+                        independentTrailingSourceIndices: hasIndependentTrailingInk ? unknownIndices : nil)
                 else { failureReason = .needsSourceRefresh; return nil }
                 remainingState = reanchored
                 retainedStructureWasReanchored = true
@@ -799,12 +800,14 @@ final class ChordInkDraftRenderCoordinator {
         return blocked
     }
 
-    /// Each retained fragment needs either the normal horizontal word gap
-    /// or a different verified writing row. Mixing those two kinds of safe
-    /// neighbors must not make an older completed chord wait for global idle.
+    /// Retained fragments need the normal word gap or another verified row.
+    /// Only the structural caller may additionally supply completed selected
+    /// barlines: a true closing boundary separates the next measure even when
+    /// its first chord is closer than an ordinary within-measure word gap.
     private static func isIndependentFromOtherWriting(
         indices: Set<Int>, source: PKDrawing, pageSize: CGSize?,
-        layout: LeadSheetPageLayout, sourceFrame: CGRect, requiresLaterInk: Bool
+        layout: LeadSheetPageLayout, sourceFrame: CGRect, requiresLaterInk: Bool,
+        closingBarlines: [DraftBarline] = []
     ) -> Bool {
         if ChordInkAutomaticRenderPolicy.isSpatiallyIsolated(originalStrokeIndices: indices,
             source: source, pageSize: pageSize, requiresLaterInk: requiresLaterInk) { return true }
@@ -830,11 +833,24 @@ final class ChordInkDraftRenderCoordinator {
         let ownedBounds = owned.reduce(CGRect.null) { $0.union($1.bounds) }
         let pageScale = pageSize.map { $0.width.isFinite && $0.width > 0 ? $0.width / 900 : 1 } ?? 1
         let requiredGap = ChordInkAutomaticRenderPolicy.minimumChordGap * pageScale
+        let closingBounds: [CGRect] = closingBarlines.compactMap { bar in
+            let barIndices = bar.ownedSourceStrokeIndices
+            guard bar.isRenderable, !barIndices.isEmpty, barIndices.isSubset(of: indices) else { return nil }
+            let boundary = owned.filter { barIndices.contains($0.index) }
+            let preceding = owned.filter { !barIndices.contains($0.index) }
+            guard !boundary.isEmpty, !preceding.isEmpty else { return nil }
+            let bounds = boundary.reduce(CGRect.null) { $0.union($1.bounds) }
+            // A leading bar alone cannot separate selected music to its right.
+            // Every other selected source must be wholly before this boundary.
+            guard preceding.allSatisfy({ $0.bounds.maxX < bounds.minX }) else { return nil }
+            return bounds
+        }
         return other.allSatisfy { fragment in
             let bounds = fragment.bounds
             let horizontalGap = max(bounds.minX - ownedBounds.maxX, ownedBounds.minX - bounds.maxX)
             return horizontalGap >= requiredGap
                 || (!row.intersects(bounds) && rows.contains(where: { $0.contains(bounds) }))
+                || (row.contains(bounds) && closingBounds.contains { bounds.minX > $0.maxX })
         }
     }
 

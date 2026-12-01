@@ -109,7 +109,7 @@ final class ChartAppearancePreviewTests: XCTestCase {
             let original = source
             let helperTexts = [ChartAppearancePanel.engraving.instructionTitle,
                 ChartAppearancePanel.engraving.instruction(for: style),
-                "Changes apply immediately to this chart and its exported PDF."]
+                "Changes apply immediately to this chart and to future PDF exports."]
             let previewLabel = ChartAppearancePreviewPolicy.accessibilityLabel(for: source)
             let host = UIHostingController(rootView: ChartAppearanceSheetView(chart: .constant(source), panel: .engraving)
                 .environment(\.sizeCategory, .large)
@@ -181,6 +181,16 @@ final class ChartAppearancePreviewTests: XCTestCase {
             XCTAssertTrue(viewport.contains(preview.frame(in: window)))
             XCTAssertTrue(viewport.contains(done.frame(in: window)))
             XCTAssertLessThanOrEqual(helperFrame.maxY, preview.frame(in: window).minY + 1)
+            let footer = try XCTUnwrap(nodes.first {
+                !$0.isButton && $0.element.accessibilityLabel ==
+                    "Changes apply to this chart now and to future PDF exports."
+            }, "The footer must not imply that a previously exported PDF changes")
+            XCTAssertTrue(viewport.contains(footer.frame(in: window)))
+            let appearanceChoice = try XCTUnwrap(nodes.first {
+                $0.isButton && $0.element.accessibilityHint ==
+                    "Updates this chart now; future PDF exports use the changes."
+            }, "Appearance choices must explain when PDF changes take effect")
+            XCTAssertTrue(viewport.contains(appearanceChoice.frame(in: window)))
             XCTAssertEqual(source, original)
             attach(windowImage(window), name: "Engraving sheet \(style.rawValue)")
         }
