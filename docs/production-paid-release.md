@@ -1,45 +1,77 @@
-# December 1 production-paid release preparation
+# iChart 2.0 (227) — December 1 release preparation
 
 This is a preparation record, not production activation approval or a delivery
 receipt. The target is **December 1, 2026 at 09:00 America/Los_Angeles (PST),
 17:00 UTC**, selected by the owner on November 27. Keep public free Pro ON until
 the final reviewed cutover. Reaching that time does not activate anything.
 
-## Source and package
+## Current source and selected package
 
-The accepted feature source is `04ccbbeb8fe3749725c3910d9a6c8c7b98514db9`,
-with all eight commits after `d44b02e6cc16586880d72e9ea2c8188a97a263ee`.
-It includes the Build 200–205 PDF import/review, paper measure placement and
-movement, gap selection and drag/resize, contextual spelling, rapid mixed
-writing, and partial-height barline fixes, with their guidance and tests.
-The final release head will also include the reviewed pricing, packaging and
-production-backend routing changes. Feature receipts do not certify that later
-combined head; execute its hosted checks and paid validation separately.
+The selected preparation identity is **2.0 (227)**. It supersedes the held
+1.9.6 (210) distribution proposal and the earlier 1.9.4 production/QA candidate
+pairs. Retain those artifacts and receipts as historical evidence; do not relabel
+an old archive or use its test receipts to certify this candidate. Selecting 227
+in source is not an Apple reservation or a completed upload.
 
-The selected production identity is **1.9.4 (210)**. A separate, internal-only
-isolated billing-QA artifact uses **1.9.4 (209)** through its reviewed build
-override. This expiry follow-on supersedes the earlier production 208 / QA 207
-candidate pair; their receipts remain historical and do not certify the new head.
-At the earlier November 27 readback, Apple’s TestFlight upload history showed 199 as the
-newest uploaded build, with no newer or pending
-upload visible. The current App Store version remained 1.9.3 (161), Ready for
-Distribution. Build 206 belongs to retained prior held attempts; development
-Build 205 was an override. These source allocations are not Apple reservations.
-Recheck upload reservations before delivery.
+The cumulative app-fix delivery is
+`0c6afeef4614a053d23a35fe733f5908b78dfb6e`. Its exact native-tested application
+head is separately `1680c7253fb2d9057d5a5369ed9e58cb89a7110c`; the final delivery
+commit changes three QA documents only. At receipt, all 1,470 recorded delivery
+build inputs matched the tested Build 226 input manifest. The generated Xcode
+project is one of those file inputs; 1,469 inputs are also tracked at the tested Git head. The new
+2.0 identity and any integration changes require new source and artifact pins.
 
-At the release owner's newer readback on **November 28 at about 01:58 UTC**,
-Build 207 was Internal / Testing in Internal QA. The descending Build Uploads
-list showed 207 Complete, with no 208-or-higher upload or processing row visible.
-That observation supersedes the earlier upload-list snapshot; the selected
-209/210 source identities still do not reserve either number with Apple.
+This source includes the earlier Build 200–205 PDF, measure/layout, spelling and
+mixed-writing fixes, followed by the cumulative app-readiness work through
+Build 226. The full 205-to-226 delta spans 137 files; the latest 22 post-parking
+commits are only a subset. Reconcile current GitHub ancestry and the held
+paid-plan changes in the owned release checkout. Do not blanket-merge an old app
+tree or apply every checkpoint again on top of the delivery head.
+See [the verified docket handoff](qa/release-2.0-verified-docket-handoff-20261130.md)
+for the exact checkpoint chain and evidence.
+
+Build 226 remains a development-signed **1.9.5 (226)** device artifact, with
+479 selected native tests and three additional actual-system-largest-text checks
+passing. It is not a signed 2.0 distribution artifact. The user's latest
+acceptance closes Guides/How To; preserve the older physical Pencil, rapid
+writing, watchdog, annotation and ending-control qualifications, including the
+qualified FIX-050 compositor/late-ink claim. The native summary records one
+publishing-during-view-update warning in unchanged `LeadSheetCanvasHostView.swift`.
+Neither that warning nor missing independent physical acceptance establishes a
+new failed test. The combined 2.0 head still needs its own CI, paired paid/free
+native validation, archive/export and distribution verification.
+
+Both Debug and Release return no cloud reader. API recognition remains parked
+at `91daa34e27557ebc3ec82d9993e2e8fcad8f4851`; the release must not restore its
+provider or enable its budget or grants. The research workers remain hosted
+ACTIVE, with their provider calls guarded by the disabled budget; parked does
+not mean removed. Do not redeploy or invoke them for this release. Preserve the mixed Documents checkout,
+checkpoint refs, private backups and original handwriting.
+
+## Latest release-owner observations
+
+These are dated readbacks, not continuing guarantees. Refresh the applicable
+surface before the next release or cutover action.
+
+| Surface | Latest recorded state | Remaining boundary |
+| --- | --- | --- |
+| Apple version, November 30 at 20:53 PST / December 1 at 04:53 UTC | Normal **1.9.5 (205)** is **Pending Developer Release**, with manual release selected | It is approved but not released; no 2.0 delivery or release is established |
+| Apple uploads at the same readback | 209, 207 and 205 Complete; no 210-or-higher upload visible | Recheck before uploading the selected 227 artifact |
+| Production products at that readback | Monthly and annual Approved, both level 1 | Preserve equal Pro service levels and recheck fetched prices |
+| Approved U.S. schedules | Monthly $7.99 → $6.99 and annual $64.99 → **exactly $60.00**, starting December 1; higher existing prices are not preserved | Decreases affect renewal pricing; other storefronts stay unchanged; Apple's date does not guarantee a 09:00 price switch |
+| Billing Grace Period | UI offers Set Up Billing Grace Period | Keep it off; existing grace entitlements still require full-service handling |
+| Production database | 47 migration-history rows: the reviewed 45-row compatibility history plus two subsequently parked API-research migrations; original free flag TRUE, paid policy FALSE, `free_beta` revision 1 | The old exact-45 history predicate is no longer a current pass; the other 27 old Stage05 checks passed. Review the actual history rather than deleting or reapplying rows |
+| Parked API controls | App factory returns no cloud reader; API budget FALSE and grants 0 | Do not resume API recognition or deploy its workers |
+| Production automation | Deploy to production last verified OFF on November 28 | Current dashboard verification is pending the owner's GitHub sign-in; do not describe OFF as freshly reverified |
+| Completed isolated QA | Temporary QA branch deleted, QA Builds 207/209 expired and Sandbox notification routing restored, according to retained closure receipts | Do not revive the old endpoint or treat those billing results as new-candidate proof |
 
 `project.yml` keeps the normal free-beta defaults. A separately generated and
 verified production-paid Release project enables `ICHART_PAID_SUBSCRIPTION`
 only for the iChart target. No staging or local-QA conditions, personal models,
 private fixtures, credentials or debug payloads belong in the distribution app.
-Keep the existing strict public-beta verifier intact; its Build 199 procedure
-is historical and does not certify this paid candidate. Use the separate paid
-validation and packaging procedures for this artifact.
+Keep the existing strict public-beta verifier intact; its normal 1.9.5 (205)
+artifact lane is separate and does not certify this paid candidate. Use the
+separate paid validation and packaging procedures for this artifact.
 
 **Hold paid distribution pending coordinated validation.** The earlier static
 paid candidate selected paid gates immediately and skipped beta reconciliation;
@@ -53,9 +85,11 @@ establish preactivation safety. Do not assign an unverified candidate to an
 automatic TestFlight group, install or publish it. Artifact integrity and
 delivery authorization remain separate.
 
-## Live readback on November 27
+## Historical readback on November 27
 
-These observations expire; repeat them before the final decision.
+This table preserves the earlier baseline and decisions. The dated observations
+above supersede it where stated; do not treat its absent migrations, unscheduled
+prices, service levels or active QA branch as current.
 
 | Surface | Observed state | Required before cutover |
 | --- | --- | --- |
@@ -76,10 +110,10 @@ grace does not authorize enabling grace with a partial-service policy. The beta
 notice acknowledgement is stored locally per account/iPad; there is no server
 acknowledgement count proving that every user has read a notice.
 
-The approved 752-character notice distinguishes future iChart 2.0/offline
-recognition plans from the 1.9.4 release preparation. The alert publication
-preceded the later coordinated candidate and build-number allocation. Its publication changed
-only the four notice fields. Live readback confirmed the exact body, free Pro
+The approved 752-character notice distinguished future iChart 2.0/offline
+recognition plans from the then-current 1.9.4 release preparation. The alert
+publication preceded the later coordinated candidate and build-number allocation.
+Its publication changed only the four notice fields. Live readback confirmed the exact body, free Pro
 still enabled, paid policy still absent, and the beta RPC returning notice fields.
 The ending timestamp remains informational. No prices, billing, build delivery or
 paid activation changed. Installed clients append their existing fixed footer;
@@ -89,8 +123,9 @@ The production product IDs remain `com.ichart.app.pro.monthly` and
 `com.ichart.app.pro.annual`. Source targets are 699 and 6000 US cents. Product
 labels use Apple's fetched localized prices. The source change does not
 change Apple's catalog, existing customers' bills, or foreign storefronts.
-Price decreases on existing subscriptions affect renewal pricing; review that
-effect before scheduling changes. See [Apple's subscription pricing guide](https://developer.apple.com/help/app-store-connect/manage-subscriptions/manage-pricing-for-auto-renewable-subscriptions).
+Price decreases on existing subscriptions affect renewal pricing. The owner
+subsequently approved and applied the U.S. schedules recorded above; refresh
+their actual status rather than applying them again. See [Apple's subscription pricing guide](https://developer.apple.com/help/app-store-connect/manage-subscriptions/manage-pricing-for-auto-renewable-subscriptions).
 
 A later November 27 read-only preview confirmed that **$60.00** is an available
 US price point for the actual production annual product under **See Additional
@@ -104,18 +139,21 @@ Developer Support accepted it under **case 103026634749** on November 27 through
 App Review → Other App Review questions. It explains that ordinary production
 review access remains in the free phase, with purchase controls and PDF/setlist
 cloud unavailable, and asks whether clearly labeled isolated evidence is
-sufficient or direct access in the submitted binary is required. No answer or
-App Store submission is claimed. Do not create a hidden reviewer override or
-activate customers to resolve this question.
+sufficient or direct access in the submitted binary is required. The last retained
+case readback contains only the automatic acknowledgement; refresh the response
+before claiming Apple's acceptance of that arrangement. Normal 1.9.5 (205) was
+separately submitted and is now Pending Developer Release. That approval does not
+establish approval of a new paid 2.0 review arrangement. Do not create a hidden
+reviewer override or activate customers to resolve this question.
 
-The new QA branch is authorized at $0.01344/hour plus normal storage/usage charges,
-with teardown after verification. The coordinated QA capability, separate
-namespace, exact endpoint and Sandbox product routing require their own reviewed
-source and artifact checks. Historical static staging evidence does not certify
-this lane. Public free Pro, production pricing, production notification routing
-and automatic production-deployment settings stay unchanged. App-wide temporary
-Sandbox routing and a tester purchase-history reset require separate explicit
-approval before those actions.
+The earlier isolated QA branch was authorized at $0.01344/hour plus normal
+storage/usage charges and removed after verification. Its retained source,
+artifact and billing receipts describe that exact QA environment. Builds 207/209
+are expired and Sandbox routing was restored; no current staging environment is
+established by those records. Do not revive the deleted endpoint. A new billable
+branch, new app-wide temporary Sandbox route or purchase-history reset needs its
+own concrete approval. The final 2.0 candidate still needs source-bound validation
+and the required live access/billing evidence; historical QA is not a substitute.
 
 ## Access and saved-content requirements
 
@@ -147,7 +185,9 @@ grace is disabled. See [Apple's billing grace guide](https://developer.apple.com
 
 ## Required verification
 
-1. Review the combined source and keep all eight accepted commits represented.
+1. Review the combined source and keep the cumulative 205–226 fixes and intended
+   paid-plan changes represented, preserving the handoff's acceptance
+   qualifications and excluding parked API work.
    Pass exact-head PR SwiftPM, Simulator, CodeQL analysis/upload, dependency
    review and backend contract checks. Do not count skipped or zero-selected
    test jobs as execution.
@@ -162,13 +202,17 @@ grace is disabled. See [Apple's billing grace guide](https://developer.apple.com
    QA/staging/Debug conditions, signatures, active entitlements, profile expiry,
    arm64/dSYM agreement, export changes and final IPA hash. Retain the held
    release-policy receipt; this is not a TestFlight processing receipt.
-4. Audit each pending migration, worker and claim/notification handler together.
-   Do not blanket-push migrations. Validate owner isolation, account deletion,
-   verified Apple authority, notification idempotence and current access rules
-   in an isolated local database before proposing explicit production changes.
+4. Compare the actual 47-row history and deployed workers with the approved
+   compatibility deployment and subsequent parked-research records. The approved
+   three-worker/five-migration deployment is complete; do not rerun it or
+   blanket-push migrations. Verify owner isolation, verified Apple authority,
+   notification idempotence, access and paused destructive retention using the
+   current source and live readbacks. Any new backend change needs separate
+   concrete approval; source integration does not authorize it.
 5. Complete monthly and annual purchase, restore, renewal cancellation through
    paid-through, expiry and re-upgrade evidence for the final policy. Historical
-   staging success is separate evidence; annual expiry was not established.
+   207/209 QA is separate evidence: preserve its exact observed cases and close
+   any annual-expiry or new-candidate coverage gap rather than assuming coverage.
    Sandbox does not prove that a production customer has been billed correctly.
 6. Verify the user-approved bounded legacy compatibility: strictly verified
    paid owners retain old local Pro gates without rewriting beta membership or
@@ -213,8 +257,8 @@ an update and remain outside the remote rollback guarantee. Restore, Manage and
 accepted transaction verification continue through rollback; already opened
 Apple sheets and completed charges cannot be undone by an access flag.
 
-No new physical iPad install or restart is authorized here. The current device
-is development Build 205 with newer saved data. A later direct or automatic
-TestFlight update requires fresh saved-work confirmation, two stopped-app
+No new physical iPad install or restart is authorized here. The latest verified
+device artifact is development **1.9.5 (226)** with newer saved data. A later
+direct or automatic TestFlight update requires fresh saved-work confirmation, two stopped-app
 backups, saved-format compatibility and post-install/relaunch preservation
 checks. Do not complete the superseded Build 199 installation request.

@@ -1,4 +1,4 @@
-# Held production-paid artifact verification
+# Held iChart 2.0 (227) production-paid artifact verification
 
 This lane prepares a production-paid artifact while Apple upload, tester assignment,
 release and activation remain held. It never builds, uploads, installs, changes
@@ -17,8 +17,23 @@ a different signing/namespace contract.
 
 Start from the final reviewed, committed, clean source after combined CI. Version
 and build are read from the quoted literals in authoritative `project.yml`; the
-current preparation chooses 1.9.4 (210), subject to the release owner's live Apple
-reservation check. A local device build is not an Apple reservation.
+current preparation chooses **2.0 (227)**. The November 30 at 20:53 PST
+(December 1 at 04:53 UTC) Apple readback showed uploads 209/207/205 Complete and
+no 210-or-higher upload. Recheck before delivery: a selected source number or
+local device build is not an Apple reservation.
+
+The cumulative app-fix delivery is `0c6afeef4614a053d23a35fe733f5908b78dfb6e`,
+with historical native-tested application head
+`1680c7253fb2d9057d5a5369ed9e58cb89a7110c`. Build 226's accepted development app
+remains 1.9.5 (226). Reconcile current GitHub and the intended paid-plan changes,
+then bind this lane to the new combined committed release head. The delivery's
+docs-only relationship to tested 226 does not certify version/configuration or
+integration changes in the later 2.0 source.
+
+Retain held 1.9.6 (210) and older production/QA artifacts as prior attempts. Do
+not relabel their signed archives or reuse their policy, pins or runtime receipts
+to certify 2.0 (227). Keep the strict normal free-beta verifier and its historical
+1.9.5 (205) fixture policy unchanged; it is not the paid 2.0 identity gate.
 
 Generate from `project.yml`, then pin the generated project, native dependency
 lock, compiled source and scripts. The iChart target has an empty normal
@@ -54,8 +69,8 @@ Fill the full final source head/tree and the exact version/build from that sourc
   "package_mode": "production_paid",
   "source_head": "FULL_FINAL_COMMIT",
   "source_tree": "FULL_FINAL_TREE",
-  "version": "1.9.4",
-  "build": "210",
+  "version": "2.0",
+  "build": "227",
   "distribution_held": true,
   "apple_delivery_held": true,
   "automatic_activation": false,
@@ -79,18 +94,24 @@ attempts, not distribution candidates.
 ## Pin, archive, export and verify
 
 Set `S` to the final clean source and `R` to a fresh private release folder outside
-iCloud. First run the separate source-bound native validation in both
-`production-paid` and `public-free` lanes as described in
+iCloud and outside `S`. First run the separate source-bound native validation in
+both `production-paid` and `public-free` lanes as described in
 `production-paid-validation.md`. Retain each complete output directory and set
-`P` and `F` to their `validation-receipt.json` files. The old 86-test receipts and
-preparation-only records cannot certify the new coordinated runtime contract.
+`P` and `F` to their `validation-receipt.json` files. Run the two Simulator lanes
+serially with new output directories. The paid app enables only
+`ICHART_PAID_SUBSCRIPTION`; the validation-only condition belongs to its test
+module, not the distribution app. Historical 209/210 receipts, the Build 226
+479-test feature gate and preparation-only records cannot certify the new
+combined coordinated runtime source. Preserve the cumulative feature-regression
+gate separately from these paired access-policy tests.
 
 Create the hold receipt as `$R/release-policy.json`. Clear injected Xcode
 configuration, global Swift/compiler flags, backend overrides, personal ML inputs,
 `SIMCTL_CHILD_*` and `DYLD_*` in the actual runner. Do not source staging secrets.
 
 ```sh
-xcodegen generate --spec "$S/project.yml"
+xcodegen generate --no-env --spec "$S/project.yml" \
+  --project-root "$S" --project "$S"
 python3 "$S/scripts/verify-production-paid-distribution.py" pin \
   --source "$S" --release-policy "$R/release-policy.json" \
   --runtime-receipt "$P" --normal-free-runtime-receipt "$F" \
@@ -115,7 +136,7 @@ python3 "$S/scripts/verify-production-paid-distribution.py" verify \
   --source "$S" --release-policy "$R/release-policy.json" \
   --source-pin "$R/paid-source-pin.json" \
   --runtime-receipt "$P" --normal-free-runtime-receipt "$F" \
-  --archive "$R/iChart-production-paid.xcarchive" \
+  --archive "$R/iChart-2.0-227-production-paid.xcarchive" \
   --derived-data "$R/DerivedData" --build-log "$R/archive.log" \
   --export-options "$R/ExportOptions.plist" --ipa "$R/export/iChart.ipa" \
   --output "$R/paid-artifact-verification.json"
@@ -159,3 +180,19 @@ the hosted RPC exists, that a distributed app can reach it, or that production h
 activated. Ordinary full free CI, live rollout/legacy-cohort checks, current
 device preservation, Apple delivery and any billing-grace subscribers remain
 separate release gates.
+
+For this candidate, carry the source handoff's physical-testing qualifications
+and its one publishing-during-view-update warning in unchanged
+`LeadSheetCanvasHostView.swift` into release review. Passing packaging checks
+does not close those qualifications. Both Debug and Release must retain the
+offline reader and return nil for the cloud reader; API recognition, its provider,
+grants, budget and workers remain parked.
+
+The current backend compatibility deployment and the approved December 1 U.S.
+price schedules are separate dated evidence described in
+`production-paid-release.md`. The old exact-45 migration-history guard is not a
+current pass after two subsequently parked API-research migrations. Do not
+reapply migrations to make an old count pass. Automatic production deployment
+was last verified OFF on November 28; current dashboard verification is pending
+the owner's GitHub sign-in. This packaging lane neither verifies that live
+setting nor authorizes backend deployment, paid activation or Apple delivery.
