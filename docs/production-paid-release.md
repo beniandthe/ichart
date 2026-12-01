@@ -55,14 +55,14 @@ surface before the next release or cutover action.
 
 | Surface | Latest recorded state | Remaining boundary |
 | --- | --- | --- |
-| Apple version, November 30 at 20:53 PST / December 1 at 04:53 UTC | Normal **1.9.5 (205)** is **Pending Developer Release**, with manual release selected | It is approved but not released; no 2.0 delivery or release is established |
+| Apple versions, November 30 at 21:17–21:18 PST / December 1 at 05:17–05:18 UTC | Owner-approved normal **1.9.5 (205)** is **Ready for Distribution**; a separate **2.0** version is **Prepare for Submission**, with manual release selected | 2.0 has no uploaded candidate or submitted new copy; its review and release remain held |
 | Apple uploads at the same readback | 209, 207 and 205 Complete; no 210-or-higher upload visible | Recheck before uploading the selected 227 artifact |
 | Production products at that readback | Monthly and annual Approved, both level 1 | Preserve equal Pro service levels and recheck fetched prices |
 | Approved U.S. schedules | Monthly $7.99 → $6.99 and annual $64.99 → **exactly $60.00**, starting December 1; higher existing prices are not preserved | Decreases affect renewal pricing; other storefronts stay unchanged; Apple's date does not guarantee a 09:00 price switch |
 | Billing Grace Period | UI offers Set Up Billing Grace Period | Keep it off; existing grace entitlements still require full-service handling |
 | Production database | 47 migration-history rows: the reviewed 45-row compatibility history plus two subsequently parked API-research migrations; original free flag TRUE, paid policy FALSE, `free_beta` revision 1 | The old exact-45 history predicate is no longer a current pass; the other 27 old Stage05 checks passed. Review the actual history rather than deleting or reapplying rows |
 | Parked API controls | App factory returns no cloud reader; API budget FALSE and grants 0 | Do not resume API recognition or deploy its workers |
-| Production automation | Deploy to production last verified OFF on November 28 | Current dashboard verification is pending the owner's GitHub sign-in; do not describe OFF as freshly reverified |
+| Production automation, December 1 at 05:21:34 UTC | Authenticated Mac dashboard: Deploy to production OFF, automatic branching OFF, limit0 and Save disabled | No setting changed; refresh before merge or cutover as needed |
 | Completed isolated QA | Temporary QA branch deleted, QA Builds 207/209 expired and Sandbox notification routing restored, according to retained closure receipts | Do not revive the old endpoint or treat those billing results as new-candidate proof |
 
 `project.yml` keeps the normal free-beta defaults. A separately generated and
@@ -142,7 +142,7 @@ cloud unavailable, and asks whether clearly labeled isolated evidence is
 sufficient or direct access in the submitted binary is required. The last retained
 case readback contains only the automatic acknowledgement; refresh the response
 before claiming Apple's acceptance of that arrangement. Normal 1.9.5 (205) was
-separately submitted and is now Pending Developer Release. That approval does not
+separately approved and publicly released, reaching Ready for Distribution. That approval does not
 establish approval of a new paid 2.0 review arrangement. Do not create a hidden
 reviewer override or activate customers to resolve this question.
 

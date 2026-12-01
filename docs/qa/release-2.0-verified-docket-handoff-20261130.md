@@ -68,4 +68,4 @@ The target is the **December 1 official 2.0 release**. Keep public free beta act
 
 Unmerged/parked work: preserve the original mixed Documents checkout, the immutable Build226 branch, all checkpoint branches and private backups, and `iChart API Recognition — Parked` at frozen parking head `91daa34e27557ebc3ec82d9993e2e8fcad8f4851`. The source clone's local origin is a parked-source checkout, not GitHub; do not push there as if it were the release remote.
 
-Acknowledged by / exact acknowledged HEAD: pending recipient confirmation; the sender cannot acknowledge for the recipient.
+Acknowledged by / exact acknowledged HEAD: **iChart — Apple Releases & Deployment** acknowledged delivery `0c6afeef4614a053d23a35fe733f5908b78dfb6e` on November 30, 2026. The native-tested application head remains separately `1680c7253fb2d9057d5a5369ed9e58cb89a7110c`. Recipient readback verified the manifest, recovery bundle and all 1,470 build inputs. The isolated 2.0 (227) integration is tracked in PR #120; its new CI, paired native, artifact, Apple and cutover gates remain separate from this acknowledgement.

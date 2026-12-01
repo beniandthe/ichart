@@ -367,9 +367,17 @@ final class EditorManipulationPictographTests: XCTestCase {
         }
         func rgb(x: Int, y: Int) -> [Double] { (0..<3).map { Double(values[(y * width + x) * 4 + $0]) } }
         func mask(_ predicate: (Int, Int, Int, Int) -> Bool) -> Mask {
-            Mask(width: width, height: height, values: stride(from: 0, to: values.count, by: 4).map {
-                predicate(Int(values[$0]), Int(values[$0 + 1]), Int(values[$0 + 2]), Int(values[$0 + 3]))
-            })
+            var includedPixels: [Bool] = []
+            includedPixels.reserveCapacity(values.count / 4)
+            for offset in stride(from: 0, to: values.count, by: 4) {
+                let red: Int = Int(values[offset])
+                let green: Int = Int(values[offset + 1])
+                let blue: Int = Int(values[offset + 2])
+                let alpha: Int = Int(values[offset + 3])
+                let isIncluded: Bool = predicate(red, green, blue, alpha)
+                includedPixels.append(isIncluded)
+            }
+            return Mask(width: width, height: height, values: includedPixels)
         }
     }
     private struct Mask {

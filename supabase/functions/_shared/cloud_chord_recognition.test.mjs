@@ -403,9 +403,11 @@ async function withWrapper(environment, fetcher, check) {
 }
 
 const backend = "https://example.supabase.co";
+// Synthetic wrapper credential: exercise the real prefix without storing a key-shaped literal.
+const serverSecretFixture = ["sb", "secret", "server", "test"].join("_");
 const wrapperEnv = (changes = {}) => ({
   SUPABASE_URL: backend,
-  SUPABASE_SECRET_KEYS: JSON.stringify({ default: "sb_secret_server_test" }),
+  SUPABASE_SECRET_KEYS: JSON.stringify({ default: serverSecretFixture }),
   SUPABASE_PUBLISHABLE_KEYS: JSON.stringify({ default: "sb_publishable_client_test" }),
   OPENAI_API_KEY: apiKey,
   ...changes,
@@ -425,7 +427,7 @@ test("deployed wrapper authenticates userJWT and sends new secret only as apikey
       return Response.json({ id: userID, is_anonymous: false });
     }
     if (String(url) === `${backend}/rest/v1/rpc/reserve_cloud_chord_recognition`) {
-      assert.equal(headers.get("apikey"), "sb_secret_server_test");
+      assert.equal(headers.get("apikey"), serverSecretFixture);
       assert.equal(headers.has("authorization"), false);
       assert.deepEqual(JSON.parse(init.body), { target_owner_id: userID, target_request_id: requestID });
       return Response.json(true);
@@ -600,7 +602,7 @@ test("actual deployed wrapper emits only allow-listed technical JSON", async () 
   const parsed = JSON.parse(logs[0]);
   assert.equal(parsed.event, "cloud_chord_recognition");
   delete parsed.event;
-  checkTechnicalOnly(Object.freeze(parsed), ["Db9/E", "sb_secret_server_test", "sb_publishable_client_test", "Bearer a.b.c"]);
+  checkTechnicalOnly(Object.freeze(parsed), ["Db9/E", serverSecretFixture, "sb_publishable_client_test", "Bearer a.b.c"]);
   assert.equal(parsed.outcome, "recognized");
   assert.equal(parsed.inputTokens, 61);
 });

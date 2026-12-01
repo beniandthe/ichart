@@ -109,7 +109,7 @@ final class StaffSystemDensityTests: XCTestCase {
             XCTAssertEqual(standard.pages.first?.systemIDs.count, 5)
             XCTAssertEqual(closer.pages.first?.systemIDs.count, 6)
             XCTAssertEqual(dense.pages.first?.systemIDs.count, 7)
-            for layout in [closer, dense] {
+            for (layout, density) in [(closer, StaffSystemDensity.close), (dense, .dense)] {
                 let originalMeasure = try XCTUnwrap(standard.systems.first?.measures.first)
                 let newMeasure = try XCTUnwrap(layout.systems.first?.measures.first)
                 XCTAssertEqual(newMeasure.staffFrame.size, originalMeasure.staffFrame.size)
@@ -117,30 +117,40 @@ final class StaffSystemDensityTests: XCTestCase {
                 XCTAssertEqual(newMeasure.writableFrame.size, originalMeasure.writableFrame.size)
                 XCTAssertEqual(layout.systems.first?.staffLineYPositions.count, standard.systems.first?.staffLineYPositions.count)
                 XCTAssertEqual(layout.header, standard.header)
-                assertSystemClearance(layout, chart: chart)
+                var layoutChart = chart
+                layoutChart.setStaffSystemDensity(density)
+                assertFixedSystemSpacingAndPaperContainment(layout, chart: layoutChart)
             }
         }
     }
 
-    func testDenseLeavesRoomForBelowCueRatherThanPullingItIntoStaff() throws {
+    func testDenseKeepsDefaultBelowCueOutsideStaffOnItsFixedPaper() throws {
         for style in ChartLayoutStyle.allCases {
             var chart = makeChart(style: style)
             chart.setStaffSystemDensity(.dense)
+            let baseline = pageLayout(chart)
             let measureID = chart.measures[0].id
             let cueID = try XCTUnwrap(chart.addCueText("Play lightly", anchorMeasureID: measureID, position: .below))
             let layout = pageLayout(chart)
             let firstMeasure = try XCTUnwrap(layout.systems.first?.measures.first)
             let cue = try XCTUnwrap(firstMeasure.cueTextLayouts.first { $0.id == cueID })
             XCTAssertEqual(cue.frame.minY, firstMeasure.staffFrame.maxY + 5, accuracy: 0.001)
-            XCTAssertLessThanOrEqual(cue.frame.maxY + 4, firstMeasure.frame.maxY)
-            assertSystemClearance(layout, chart: chart)
+            XCTAssertFalse(cue.frame.intersects(firstMeasure.staffFrame))
+            XCTAssertEqual(cue.text, "Play lightly")
+            XCTAssertEqual(chart.cueText(id: cueID)?.anchorMeasureID, measureID)
+            assertSameStaffPlan(layout, baseline)
+            assertFixedSystemSpacingAndPaperContainment(layout, chart: chart)
+            let reopened = try JSONDecoder().decode(Chart.self, from: JSONEncoder().encode(chart))
+            XCTAssertEqual(reopened, chart)
+            assertSameStaffPlan(pageLayout(reopened), baseline)
         }
     }
 
-    func testDenseReservesMovedCueAndScaledRoadmapClearanceAtHeaderAndPageBreaks() throws {
+    func testDenseKeepsMovedCuesAndScaledRoadmapsOnPaperWithoutMovingSystemsOrPages() throws {
         for style in ChartLayoutStyle.allCases {
             var chart = makeChart(style: style)
             chart.setStaffSystemDensity(.dense)
+            let baseline = pageLayout(chart)
             for (index, measure) in chart.measures.enumerated() {
                 if index.isMultiple(of: 2) {
                     let cueID = try XCTUnwrap(chart.addCueText("Continue softly", anchorMeasureID: measure.id, position: .below))
@@ -160,13 +170,21 @@ final class StaffSystemDensityTests: XCTestCase {
             XCTAssertTrue(chart.updateCueText(firstCueID, text: "From here", verticalOffset: CueText.minimumVerticalOffset))
             let layout = pageLayout(chart)
             XCTAssertGreaterThan(layout.pages.count, 1)
-            let firstSystem = try XCTUnwrap(layout.systems.first)
-            XCTAssertGreaterThan(firstSystem.spacingContentBounds(for: chart).minY, layout.header.handwrittenFrame.maxY)
-            assertSystemClearance(layout, chart: chart)
+            // FIX-053/055 permit deliberately moved decoration to overlap
+            // other paint. It stays on its owning paper without moving music.
+            assertSameStaffPlan(layout, baseline)
+            assertFixedSystemSpacingAndPaperContainment(layout, chart: chart)
+            let reopened = try JSONDecoder().decode(Chart.self, from: JSONEncoder().encode(chart))
+            XCTAssertEqual(reopened, chart)
+            assertSameStaffPlan(pageLayout(reopened), baseline)
+            XCTAssertEqual(pageLayout(reopened).systems.flatMap(\.measures).flatMap(\.cueTextLayouts),
+                layout.systems.flatMap(\.measures).flatMap(\.cueTextLayouts))
+            XCTAssertEqual(pageLayout(reopened).systems.flatMap(\.roadmapMarkerLayouts),
+                layout.systems.flatMap(\.roadmapMarkerLayouts))
         }
     }
 
-    func testDenseReservesActualTrebleClefFlagsAndBeamsAcrossNotationFonts() throws {
+    func testDenseKeepsActualTrebleClefFlagAndBeamGeometryAcrossNotationFontsWithoutReflow() throws {
         for font in NotationFontPreset.allCases {
             for preset in EngravingPreset.allCases {
                 var chart = makeChart(style: .rhythmSectionSheet)
@@ -175,6 +193,7 @@ final class StaffSystemDensityTests: XCTestCase {
                 chart.defaultClef = .treble
                 chart.hasExplicitClefSelection = true
                 chart.setStaffSystemDensity(.dense)
+                let baseline = pageLayout(chart)
                 // One exact 4/4 bar: an isolated sixteenth flag, rests, and a
                 // beamed pair of eighths. An underfilled map has no rendered slots.
                 let rhythm: [RhythmValue] = [
@@ -190,14 +209,49 @@ final class StaffSystemDensityTests: XCTestCase {
                 XCTAssertEqual(notes.count, chart.measures.count * rhythm.count)
                 XCTAssertTrue(notes.contains { $0.beamEndPoint != nil })
                 XCTAssertTrue(notes.contains { $0.beamEndPoint == nil && $0.flagStyle == .double })
-                assertSystemClearance(layout, chart: chart)
+                assertSameStaffPlan(layout, baseline)
+                assertFixedSystemSpacingAndPaperContainment(layout, chart: chart)
+
+                var standardChart = chart
+                standardChart.setStaffSystemDensity(.standard)
+                let standard = pageLayout(standardChart)
+                XCTAssertFalse(layout.systems.isEmpty)
+                XCTAssertEqual(layout.systems.count, standard.systems.count)
+                XCTAssertEqual(layout.systems.flatMap(\.measures).compactMap(\.sourceMeasureID),
+                    chart.measures.map(\.id))
+                XCTAssertEqual(standard.systems.flatMap(\.measures).compactMap(\.sourceMeasureID),
+                    chart.measures.map(\.id))
+                for (denseSystem, standardSystem) in zip(layout.systems, standard.systems) {
+                    let denseStaff = try XCTUnwrap(denseSystem.measures.first?.staffFrame)
+                    let standardStaff = try XCTUnwrap(standardSystem.measures.first?.staffFrame)
+                    let delta = CGPoint(x: denseStaff.minX - standardStaff.minX,
+                        y: denseStaff.minY - standardStaff.minY)
+                    assertTranslatedFrame(try XCTUnwrap(denseSystem.clefFrame),
+                        try XCTUnwrap(standardSystem.clefFrame), by: delta)
+                    for (denseMeasure, standardMeasure) in zip(denseSystem.measures, standardSystem.measures) {
+                        XCTAssertEqual(denseMeasure.sourceMeasureID, standardMeasure.sourceMeasureID)
+                        XCTAssertEqual(denseMeasure.noteLayouts.count, standardMeasure.noteLayouts.count)
+                        for (denseNote, standardNote) in zip(denseMeasure.noteLayouts, standardMeasure.noteLayouts) {
+                            assertTranslatedFrame(denseNote.noteheadFrame, standardNote.noteheadFrame, by: delta)
+                            assertTranslatedFrame(denseNote.paintedBounds(for: chart),
+                                standardNote.paintedBounds(for: standardChart), by: delta)
+                            assertTranslatedPoint(denseNote.stemEnd, standardNote.stemEnd, by: delta)
+                            assertTranslatedPoint(denseNote.beamEndPoint, standardNote.beamEndPoint, by: delta)
+                            XCTAssertEqual(denseNote.staffSpace, standardNote.staffSpace, accuracy: 0.0001)
+                            XCTAssertEqual(denseNote.noteheadSymbol, standardNote.noteheadSymbol)
+                            XCTAssertEqual(denseNote.flagStyle, standardNote.flagStyle)
+                            XCTAssertEqual(denseNote.stemGoesUp, standardNote.stemGoesUp)
+                        }
+                    }
+                }
             }
         }
     }
 
-    func testDenseRetainsEndingChordAndHeaderClearance() throws {
+    func testDenseRetainsLocalEndingChordAndHeaderGeometryWithoutMovingSystems() throws {
         var chart = makeChart(style: .rhythmSectionSheet)
         chart.setStaffSystemDensity(.dense)
+        let baseline = pageLayout(chart)
         for measure in chart.measures {
             _ = try XCTUnwrap(chart.addEndingSpan(.ending1, startMeasureID: measure.id, endMeasureID: measure.id))
             XCTAssertTrue(chart.appendRecognizedChord(try ChordSymbolParser.parse("Bb7"), rawInput: "Bb7", to: measure.id, atFraction: 0.05))
@@ -211,7 +265,8 @@ final class StaffSystemDensityTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(chord.frame.minY, measure.chordBandFrame.minY)
             XCTAssertLessThan(chord.frame.maxY, measure.staffFrame.minY)
         }
-        assertSystemClearance(layout, chart: chart)
+        assertSameStaffPlan(layout, baseline)
+        assertFixedSystemSpacingAndPaperContainment(layout, chart: chart)
     }
 
     func testDensePaginationAndCanvasEstimateStayIndependentOfViewportHeight() {
@@ -239,7 +294,7 @@ final class StaffSystemDensityTests: XCTestCase {
         let secondPageFirstSystem = layout.systems.first { secondPage.systemIDs.contains($0.id) }
         XCTAssertEqual(secondPageFirstSystem?.measures.first?.sourceMeasureID, chart.measures[4].id)
         XCTAssertEqual(layout.systems.flatMap(\.measures).compactMap(\.sourceMeasureID), chart.measures.map(\.id))
-        assertSystemClearance(layout, chart: chart)
+        assertFixedSystemSpacingAndPaperContainment(layout, chart: chart)
     }
 
     func testLegacyChartWithoutDensityKeepsSavedLayoutAndInkCoordinateSpaces() throws {
@@ -293,18 +348,75 @@ final class StaffSystemDensityTests: XCTestCase {
         LeadSheetPageLayoutEngine.pageLayout(for: chart, pageSize: CGSize(width: 932, height: height))
     }
 
-    private func assertSystemClearance(_ layout: LeadSheetPageLayout, chart: Chart, file: StaticString = #filePath, line: UInt = #line) {
+    private func assertSameStaffPlan(_ actual: LeadSheetPageLayout, _ expected: LeadSheetPageLayout,
+                                     file: StaticString = #filePath, line: UInt = #line) {
+        func ownership(_ layout: LeadSheetPageLayout) -> [[UUID]] {
+            layout.pages.map { page in
+                layout.systems.filter { page.systemIDs.contains($0.id) }
+                    .flatMap(\.measures).compactMap(\.sourceMeasureID)
+            }
+        }
+        XCTAssertEqual(actual.pages.map(\.frame), expected.pages.map(\.frame), file: file, line: line)
+        XCTAssertEqual(ownership(actual), ownership(expected), file: file, line: line)
+        XCTAssertEqual(actual.header, expected.header, file: file, line: line)
+        XCTAssertEqual(actual.systems.map(\.frame), expected.systems.map(\.frame), file: file, line: line)
+        XCTAssertEqual(actual.systems.map(\.staffLineYPositions), expected.systems.map(\.staffLineYPositions), file: file, line: line)
+        let a = actual.systems.flatMap(\.measures)
+        let e = expected.systems.flatMap(\.measures)
+        XCTAssertEqual(a.map(\.frame), e.map(\.frame), file: file, line: line)
+        XCTAssertEqual(a.map(\.staffFrame), e.map(\.staffFrame), file: file, line: line)
+        XCTAssertEqual(a.map(\.chordBandFrame), e.map(\.chordBandFrame), file: file, line: line)
+        XCTAssertEqual(a.map(\.chordWritingFrame), e.map(\.chordWritingFrame), file: file, line: line)
+        XCTAssertEqual(a.map(\.writableFrame), e.map(\.writableFrame), file: file, line: line)
+    }
+
+    private func assertTranslatedFrame(_ actual: CGRect, _ expected: CGRect, by delta: CGPoint,
+                                        file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(actual.minX, expected.minX + delta.x, accuracy: 0.0001, file: file, line: line)
+        XCTAssertEqual(actual.minY, expected.minY + delta.y, accuracy: 0.0001, file: file, line: line)
+        XCTAssertEqual(actual.width, expected.width, accuracy: 0.0001, file: file, line: line)
+        XCTAssertEqual(actual.height, expected.height, accuracy: 0.0001, file: file, line: line)
+    }
+
+    private func assertTranslatedPoint(_ actual: CGPoint?, _ expected: CGPoint?, by delta: CGPoint,
+                                        file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(actual == nil, expected == nil, file: file, line: line)
+        guard let actual, let expected else { return }
+        XCTAssertEqual(actual.x, expected.x + delta.x, accuracy: 0.0001, file: file, line: line)
+        XCTAssertEqual(actual.y, expected.y + delta.y, accuracy: 0.0001, file: file, line: line)
+    }
+
+    private func assertFixedSystemSpacingAndPaperContainment(_ layout: LeadSheetPageLayout, chart: Chart,
+                                                             file: StaticString = #filePath, line: UInt = #line) {
+        let expectedGap: CGFloat
+        switch chart.staffSystemDensity {
+        case .close: expectedGap = 12
+        case .dense: expectedGap = 8
+        case .standard:
+            switch chart.engravingPreset {
+            case .compact: expectedGap = 18
+            case .balanced: expectedGap = 22
+            case .wide: expectedGap = 26
+            case .bold: expectedGap = 24
+            }
+        }
         for page in layout.pages {
             let systems = layout.systems.filter { page.systemIDs.contains($0.id) }
             for system in systems {
+                XCTAssertTrue(page.frame.contains(system.frame), file: file, line: line)
                 let bounds = system.spacingContentBounds(for: chart)
                 XCTAssertGreaterThanOrEqual(bounds.minY, page.frame.minY, file: file, line: line)
                 XCTAssertLessThanOrEqual(bounds.maxY, page.frame.maxY - 54, file: file, line: line)
+                for cue in system.measures.flatMap(\.cueTextLayouts) {
+                    XCTAssertTrue(page.frame.contains(cue.frame), file: file, line: line)
+                }
             }
             for (previous, next) in zip(systems, systems.dropFirst()) {
-                XCTAssertGreaterThanOrEqual(
-                    next.spacingContentBounds(for: chart).minY - previous.spacingContentBounds(for: chart).maxY,
-                    8,
+                // Fixed paper uses the explicit density's frame gap. Glyphs
+                // and movable decoration no longer grow or repaginate rows.
+                XCTAssertEqual(
+                    next.frame.minY - previous.frame.maxY,
+                    expectedGap, accuracy: 0.0001,
                     file: file,
                     line: line
                 )

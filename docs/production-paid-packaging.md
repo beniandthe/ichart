@@ -193,6 +193,7 @@ price schedules are separate dated evidence described in
 `production-paid-release.md`. The old exact-45 migration-history guard is not a
 current pass after two subsequently parked API-research migrations. Do not
 reapply migrations to make an old count pass. Automatic production deployment
-was last verified OFF on November 28; current dashboard verification is pending
-the owner's GitHub sign-in. This packaging lane neither verifies that live
-setting nor authorizes backend deployment, paid activation or Apple delivery.
+was freshly verified OFF in the authenticated Mac dashboard on December 1 at
+05:21:34 UTC, with automatic branching OFF and no unsaved changes. Refresh it
+before merge or cutover as needed. This packaging lane itself neither verifies
+that live setting nor authorizes backend deployment, paid activation or Apple delivery.

@@ -134,16 +134,15 @@ final class CueTextDraftPlacementTests: XCTestCase {
                 XCTAssertEqual(afterMeasure.chordBandFrame.size, beforeMeasure.chordBandFrame.size)
                 XCTAssertEqual(afterMeasure.noteLayouts.count, beforeMeasure.noteLayouts.count)
                 XCTAssertEqual(afterMeasure.noteLayouts.count, style == .rhythmSectionSheet ? 4 : 0)
-                let dx = afterMeasure.staffFrame.minX - beforeMeasure.staffFrame.minX
-                let dy = afterMeasure.staffFrame.minY - beforeMeasure.staffFrame.minY
+                assertSameStaffPlan(plan, before)
                 for (afterNote, beforeNote) in zip(afterMeasure.noteLayouts, beforeMeasure.noteLayouts) {
-                    assertFrame(afterNote.noteheadFrame, equals: beforeNote.noteheadFrame.offsetBy(dx: dx, dy: dy))
+                    assertFrame(afterNote.noteheadFrame, equals: beforeNote.noteheadFrame)
                     assertFrame(afterNote.paintedBounds(for: chart),
-                        equals: beforeNote.paintedBounds(for: original).offsetBy(dx: dx, dy: dy))
+                        equals: beforeNote.paintedBounds(for: original))
                 }
                 XCTAssertEqual(chart.measures.map(\.chordEvents), original.measures.map(\.chordEvents))
                 XCTAssertEqual(chart.measures.map(\.rhythmMap), original.measures.map(\.rhythmMap))
-                assertPaperAndSystemClearance(plan, chart: chart)
+                assertFixedPaperContainment(plan, chart: chart)
 
                 let reopened = try ChartPersistenceCoders.decoder.decode(Chart.self,
                     from: ChartPersistenceCoders.encoder.encode(chart))
@@ -310,13 +309,28 @@ final class CueTextDraftPlacementTests: XCTestCase {
 
     private func assertSameDocumentPlan(_ actual: LeadSheetPageLayout, _ expected: LeadSheetPageLayout,
                                         file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertEqual(actual.pages.map(\.frame), expected.pages.map(\.frame), file: file, line: line)
-        XCTAssertEqual(measureIDsByPage(actual), measureIDsByPage(expected), file: file, line: line)
-        XCTAssertEqual(actual.systems.map(\.frame), expected.systems.map(\.frame), file: file, line: line)
-        XCTAssertEqual(actual.systems.flatMap(\.measures).map(\.staffFrame),
-            expected.systems.flatMap(\.measures).map(\.staffFrame), file: file, line: line)
+        assertSameStaffPlan(actual, expected, file: file, line: line)
         XCTAssertEqual(actual.systems.flatMap(\.measures).flatMap(\.cueTextLayouts),
             expected.systems.flatMap(\.measures).flatMap(\.cueTextLayouts), file: file, line: line)
+    }
+
+    private func assertSameStaffPlan(_ actual: LeadSheetPageLayout, _ expected: LeadSheetPageLayout,
+                                     file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(actual.pages.map(\.frame), expected.pages.map(\.frame), file: file, line: line)
+        XCTAssertEqual(measureIDsByPage(actual), measureIDsByPage(expected), file: file, line: line)
+        XCTAssertEqual(actual.header, expected.header, file: file, line: line)
+        XCTAssertEqual(actual.systems.map(\.frame), expected.systems.map(\.frame), file: file, line: line)
+        XCTAssertEqual(actual.systems.map(\.staffLineYPositions), expected.systems.map(\.staffLineYPositions), file: file, line: line)
+        XCTAssertEqual(actual.systems.flatMap(\.measures).map(\.frame),
+            expected.systems.flatMap(\.measures).map(\.frame), file: file, line: line)
+        XCTAssertEqual(actual.systems.flatMap(\.measures).map(\.staffFrame),
+            expected.systems.flatMap(\.measures).map(\.staffFrame), file: file, line: line)
+        XCTAssertEqual(actual.systems.flatMap(\.measures).map(\.chordBandFrame),
+            expected.systems.flatMap(\.measures).map(\.chordBandFrame), file: file, line: line)
+        XCTAssertEqual(actual.systems.flatMap(\.measures).map(\.writableFrame),
+            expected.systems.flatMap(\.measures).map(\.writableFrame), file: file, line: line)
+        XCTAssertEqual(actual.systems.flatMap(\.measures).map(\.chordLayouts),
+            expected.systems.flatMap(\.measures).map(\.chordLayouts), file: file, line: line)
     }
 
     private func assertFrame(_ actual: CGRect, equals expected: CGRect,
@@ -327,8 +341,8 @@ final class CueTextDraftPlacementTests: XCTestCase {
         XCTAssertEqual(actual.height, expected.height, accuracy: 0.0001, file: file, line: line)
     }
 
-    private func assertPaperAndSystemClearance(_ plan: LeadSheetPageLayout, chart: Chart,
-                                               file: StaticString = #filePath, line: UInt = #line) {
+    private func assertFixedPaperContainment(_ plan: LeadSheetPageLayout, chart: Chart,
+                                             file: StaticString = #filePath, line: UInt = #line) {
         for page in plan.pages {
             let systems = plan.systems.filter { page.systemIDs.contains($0.id) }
             for system in systems {
@@ -340,8 +354,10 @@ final class CueTextDraftPlacementTests: XCTestCase {
                 }
             }
             for (previous, next) in zip(systems, systems.dropFirst()) {
-                XCTAssertGreaterThanOrEqual(next.spacingContentBounds(for: chart).minY
-                    - previous.spacingContentBounds(for: chart).maxY, 8 - 0.001, file: file, line: line)
+                // Rendered cues may overlap the adjacent row when deliberately
+                // moved. Only an explicit density command may change row spacing.
+                XCTAssertGreaterThanOrEqual(next.frame.minY - previous.frame.maxY,
+                    8 - 0.001, file: file, line: line)
             }
         }
     }
