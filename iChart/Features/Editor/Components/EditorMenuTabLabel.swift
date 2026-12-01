@@ -15,7 +15,9 @@ struct EditorMenuTabLabel: View {
                     picture
                     Text(title)
                         .font(.caption2.weight(.semibold))
-                        .lineLimit(2)
+                        .lineLimit(title == "Write & Render" ? 2 : 1)
+                        .minimumScaleFactor(0.8)
+                        .allowsTightening(true)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }

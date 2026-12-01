@@ -12,7 +12,7 @@ final class EditorCommandLayoutPolicyTests: XCTestCase {
         XCTAssertTrue(editor.contains("if canResetSelectedChordWidth {"))
         XCTAssertTrue(editor.contains("title: \"Reset Width\""))
         XCTAssertTrue(editor.contains("action: resetSelectedChordWidth"))
-        XCTAssertTrue(editor.contains("Text(EditorChordWidthAdjustmentPolicy.selectionInstruction)"))
+        XCTAssertTrue(editor.contains(".accessibilityHint(EditorChordWidthAdjustmentPolicy.selectionInstruction)"))
         XCTAssertTrue(editor.contains("EditorChordWidthAdjustmentPolicy.resetWidth("))
         XCTAssertTrue(editor.contains("for: selectedChordID, in: &chart, pageSize: latestEditorContentSize"))
         XCTAssertEqual(EditorCommandLayoutPolicy.primaryDestinations, [.select, .chords, .ink, .measures, .repeats])
