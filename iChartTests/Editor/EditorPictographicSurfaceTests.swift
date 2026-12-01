@@ -204,7 +204,12 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 _ = join.element.accessibilityActivate()
                 XCTAssertEqual(mounted.binding.wrappedValue, original)
                 let cue = try XCTUnwrap(original.cueTexts.first)
-                mounted.canvas?.selectedCueTextID = cue.id
+                let canvas = try XCTUnwrap(mounted.canvas)
+                let cueLayout = try XCTUnwrap(pageLayout(mounted).systems.flatMap(\.measures)
+                    .flatMap(\.cueTextLayouts).first { $0.id == cue.id })
+                let cuePoint = CGPoint(x: cueLayout.frame.midX, y: cueLayout.frame.midY)
+                canvas.handleRenderedEditTapGesture(PictographicSurfaceTap(point: cuePoint, view: canvas))
+                try await wait(mounted) { mounted.canvas?.selectedCueTextID == cue.id }
                 let larger = try await button(label: "Larger", in: mounted)
                 for label in ["Edit", "Larger", "Smaller", "Delete"] {
                     assertBox(try await button(label: label, in: mounted), in: mounted)
@@ -498,9 +503,15 @@ final class EditorPictographicSurfaceTests: XCTestCase {
     }
 
     private func darkCount(_ bytes: [UInt8]) -> Int {
-        stride(from: 0, to: bytes.count, by: 4).reduce(0) {
-            $0 + (bytes[$1 + 3] > 40 && Int(bytes[$1]) + Int(bytes[$1 + 1]) + Int(bytes[$1 + 2]) < 600 ? 1 : 0)
+        var count = 0
+        for index in stride(from: 0, to: bytes.count, by: 4) {
+            let alpha = bytes[index + 3]
+            let red = Int(bytes[index])
+            let green = Int(bytes[index + 1])
+            let blue = Int(bytes[index + 2])
+            if alpha > 40 && red + green + blue < 600 { count += 1 }
         }
+        return count
     }
 
     private func attach(_ image: UIImage, name: String) {

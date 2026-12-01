@@ -266,11 +266,17 @@ final class EditorManipulationPictographTests: XCTestCase {
             chart.systems[row].measures[index].authoringState = .committed
             chart.systems[row].measures[index].barlineAfter = .single
         } }
-        XCTAssertTrue(chart.adoptPaperMeasureLayout((0..<2).map { row in
-            Dictionary(uniqueKeysWithValues: (0..<4).map { column in
-                (ids[row * 4 + column], Double(column) / 4...Double(column + 1) / 4)
-            })
-        }))
+        var paperRows: [[UUID: ClosedRange<Double>]] = []
+        for row in 0..<2 {
+            var positions: [UUID: ClosedRange<Double>] = [:]
+            for column in 0..<4 {
+                let lower: Double = Double(column) / 4.0
+                let upper: Double = Double(column + 1) / 4.0
+                positions[ids[row * 4 + column]] = lower...upper
+            }
+            paperRows.append(positions)
+        }
+        XCTAssertTrue(chart.adoptPaperMeasureLayout(paperRows))
         let source = sourceInk()
         for id in ids {
             XCTAssertTrue(chart.appendRecognizedChord(try ChordSymbolParser.parse("Bbmaj7"), rawInput: "Bbmaj7", to: id, atFraction: 0.2))
