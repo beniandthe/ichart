@@ -258,6 +258,51 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                     attach(insertionImage, name: "\(style.rawValue) all five narrow hybrid repeat insertion actions")
                 }
                 XCTAssertEqual(mounted.binding.wrappedValue, saved)
+
+                // Exercise the sidebar independently of the existing top-tool
+                // flow, using the other row so a duplicate cannot hide a miss.
+                try await activate(try await button(label: "Repeats", in: mounted))
+                try await wait(mounted) { mounted.canvas?.interactionMode == .repeatEdit }
+                try await selectMeasure(ids[2], in: mounted)
+                let quickStart = try await node(identifier: "editor-sidebar-repeat", in: mounted)
+                XCTAssertEqual(quickStart.element.accessibilityLabel, "Start Repeat")
+                assertBox(quickStart, in: mounted)
+                let quickStartFrame = quickStart.frame(in: mounted.window)
+                let quickStartImage = await screenshot(mounted.window)
+                try assertQuickRepeatWords(quickStart, in: mounted, image: quickStartImage)
+                let adjacentStart = try await node(identifier: "editor-sidebar-text", in: mounted).frame(in: mounted.window)
+                XCTAssertFalse(quickStartFrame.insetBy(dx: 1, dy: 1).intersects(adjacentStart.insetBy(dx: 1, dy: 1)))
+                attach(quickStartImage, name: "\(style.rawValue) Quick Actions Start Repeat width \(Int(width))")
+                try await activate(quickStart)
+                try await selectMeasure(ids[3], in: mounted)
+                let quickEnd = try await node(identifier: "editor-sidebar-repeat", in: mounted)
+                XCTAssertEqual(quickEnd.element.accessibilityLabel, "End Repeat")
+                XCTAssertTrue(quickEnd.element.accessibilityTraits.contains(.selected))
+                assertBox(quickEnd, in: mounted)
+                assertStableQuickBox(quickEnd.frame(in: mounted.window), comparedWith: quickStartFrame)
+                let quickEndImage = await screenshot(mounted.window)
+                try assertQuickRepeatWords(quickEnd, in: mounted, image: quickEndImage)
+                let adjacentEnd = try await node(identifier: "editor-sidebar-text", in: mounted).frame(in: mounted.window)
+                XCTAssertFalse(quickEnd.frame(in: mounted.window).insetBy(dx: 1, dy: 1).intersects(adjacentEnd.insetBy(dx: 1, dy: 1)))
+                attach(quickEndImage, name: "\(style.rawValue) Quick Actions End Repeat width \(Int(width))")
+                try await activate(quickEnd)
+                try await wait(mounted) {
+                    mounted.binding.wrappedValue.roadmapObjects.contains {
+                        $0.type == .repeatSpan && $0.startMeasureID == ids[2] && $0.endMeasureID == ids[3]
+                    }
+                }
+                let quickSaved = mounted.binding.wrappedValue
+                let returnedStart = try await node(identifier: "editor-sidebar-repeat", in: mounted)
+                XCTAssertEqual(returnedStart.element.accessibilityLabel, "Start Repeat")
+                assertStableQuickBox(returnedStart.frame(in: mounted.window), comparedWith: quickStartFrame)
+                try await activate(returnedStart)
+                try await activate(try await button(label: "Cancel", in: mounted))
+                let cancelledStart = try await node(identifier: "editor-sidebar-repeat", in: mounted)
+                XCTAssertEqual(cancelledStart.element.accessibilityLabel, "Start Repeat")
+                assertBox(cancelledStart, in: mounted)
+                assertStableQuickBox(cancelledStart.frame(in: mounted.window), comparedWith: quickStartFrame)
+                XCTAssertEqual(mounted.binding.wrappedValue, quickSaved, "Sidebar Cancel cannot change saved repeats")
+                XCTAssertEqual(mounted.binding.wrappedValue.measures.flatMap(\.chordEvents), originalChords)
                 await mounted.close()
             }
         }
@@ -711,6 +756,30 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         XCTAssertGreaterThan(captionInkCount(try pixels(crop(image, to: region))), 12,
             "Words must be visibly painted beyond the small icon, not only supplied to accessibility: \(node.element.accessibilityLabel ?? "unknown")",
             file: file, line: line)
+    }
+
+    private func assertQuickRepeatWords(_ node: NativeAccessibilityLookup.Node, in mounted: Mounted,
+        image: UIImage, file: StaticString = #filePath, line: UInt = #line) throws {
+        let frame = node.frame(in: mounted.window)
+        let wordRegion = CGRect(x: frame.minX + 50, y: frame.minY + 4,
+            width: max(1, frame.width - 58), height: frame.height - 8)
+        let bytes = try pixels(crop(image, to: wordRegion))
+        var foregroundCount = 0
+        let selected = node.element.accessibilityTraits.contains(.selected)
+        for index in stride(from: 0, to: bytes.count, by: 4) {
+            let red = Int(bytes[index]), green = Int(bytes[index + 1]), blue = Int(bytes[index + 2])
+            let isForeground = selected ? (red > 230 && green > 230 && blue > 230) : (red + green + blue < 690)
+            if bytes[index + 3] > 40 && isForeground { foregroundCount += 1 }
+        }
+        XCTAssertGreaterThan(foregroundCount, 15,
+            "The repeat action name must paint beside the picture, not only be an accessibility label", file: file, line: line)
+    }
+
+    private func assertStableQuickBox(_ frame: CGRect, comparedWith initial: CGRect,
+        file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(frame.minX, initial.minX, accuracy: 0.5, file: file, line: line)
+        XCTAssertEqual(frame.width, initial.width, accuracy: 0.5, file: file, line: line)
+        XCTAssertEqual(frame.height, initial.height, accuracy: 0.5, file: file, line: line)
     }
 
     private func hasClosedMeasureEnclosure(_ image: UIImage) throws -> Bool {

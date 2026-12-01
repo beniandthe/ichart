@@ -294,11 +294,25 @@ private struct EditorHorizontalToolActions<Content: View>: View {
 private struct EditorActionLabel: View {
     let title: String
     let systemImage: String?
+    var showsActionName = false
 
     var body: some View {
-        EditorPictographLabel(title: title, systemImage: systemImage,
-            showsCaption: EditorActionPictograph.resolve(title: title, systemImage: systemImage)?.hybridCaption != nil,
-            caption: EditorActionPictograph.resolve(title: title, systemImage: systemImage)?.hybridCaption == nil ? nil : title)
+        Group {
+            if showsActionName {
+                HStack(spacing: 5) {
+                    EditorPictographLabel(title: title, systemImage: systemImage)
+                        .scaleEffect(0.6)
+                        .frame(width: 32, height: 24)
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .frame(maxWidth: .infinity)
+                }
+            } else {
+                EditorPictographLabel(title: title, systemImage: systemImage,
+                    showsCaption: EditorActionPictograph.resolve(title: title, systemImage: systemImage)?.hybridCaption != nil,
+                    caption: EditorActionPictograph.resolve(title: title, systemImage: systemImage)?.hybridCaption == nil ? nil : title)
+            }
+        }
     }
 }
 
@@ -314,6 +328,7 @@ private struct EditorToolActionButton: View {
     let isDisabled: Bool
     var sizingLabel: (title: String, systemImage: String?)?
     var fillsAvailableWidth = false
+    var showsActionName = false
     let action: () -> Void
 
     var body: some View {
@@ -326,11 +341,11 @@ private struct EditorToolActionButton: View {
         return IChartTapFeedbackButton(isRaised: true, action: action) {
             ZStack {
                 if let sizingLabel {
-                    EditorActionLabel(title: sizingLabel.title, systemImage: sizingLabel.systemImage)
+                    EditorActionLabel(title: sizingLabel.title, systemImage: sizingLabel.systemImage, showsActionName: showsActionName)
                         .hidden()
                         .accessibilityHidden(true)
                 }
-                EditorActionLabel(title: title, systemImage: systemImage)
+                EditorActionLabel(title: title, systemImage: systemImage, showsActionName: showsActionName)
             }
             .font(.caption.weight(.semibold))
             .lineLimit(expandsActionLabel ? nil : 1)
@@ -3157,6 +3172,7 @@ struct EditorView: View {
         isDisabled: Bool = false,
         sizingLabel: (title: String, systemImage: String?)? = nil,
         fillsAvailableWidth: Bool = false,
+        showsActionName: Bool = false,
         action: @escaping () -> Void
     ) -> EditorToolActionButton {
         EditorToolActionButton(
@@ -3168,6 +3184,7 @@ struct EditorView: View {
             isDisabled: isDisabled,
             sizingLabel: sizingLabel,
             fillsAvailableWidth: fillsAvailableWidth,
+            showsActionName: showsActionName,
             action: action
         )
     }
@@ -3876,7 +3893,8 @@ struct EditorView: View {
             isDisabled: shortcutsDisabled || pendingEndingType != nil
                 || (pendingRepeatStart != nil && !isChoosingRepeatEnd) || resolvedMeasureActionTargetID() == nil,
             sizingLabel: (isChoosingRepeatEnd ? "Start Repeat" : "End Repeat", nil),
-            fillsAvailableWidth: true
+            fillsAvailableWidth: true,
+            showsActionName: true
         ) {
             if isChoosingRepeatEnd {
                 handleEndRepeatHere()

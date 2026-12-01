@@ -237,6 +237,7 @@ final class EditorToolGuidanceTests: XCTestCase {
             let guide = EditorCanvasMode.repeatEdit.toolGuidance(
                 layoutStyle: style, manualRenderWithPreview: false)
             XCTAssertTrue(guide.referenceText.contains("tap Start Repeat in Quick Actions or Repeats"))
+            XCTAssertTrue(guide.referenceText.contains("The Quick Actions button shows its name beside the repeat picture and changes to End Repeat."))
             XCTAssertTrue(guide.referenceText.contains("Tap End Repeat where you started."))
             XCTAssertTrue(guide.referenceText.contains("If Quick Actions is hidden, finish with End Repeat in Repeats."))
             XCTAssertTrue(guide.referenceText.contains("Tap Cancel in Repeats to discard the range."))

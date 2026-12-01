@@ -488,6 +488,7 @@ struct IChartHelpArticleSection: Identifiable {
             body: "In Select, use Apple Pencil to edit items on the chart. Use a finger to scroll.",
             bullets: [
                 "Main tools and measure actions pair pictures with names. Measure pictures use vertical barlines. The chart-title menu uses written setting names and small icons. The book opens the symbol legend. Keyboard and pencil icons choose typing or Scribble. Musical values, names and your text stay readable.",
+                "The repeat button in Quick Actions shows Start Repeat beside its picture, then changes to End Repeat while you choose the last measure.",
                 "Double-tap a chord in Select to correct it. Tap once to show its controls.",
                 "Drag a chord body to move it, then lift to place it. Snap to beat 1 at the first guide, or keep dragging toward the left barline for tighter spacing. Cross the barline to move into the previous measure in the row.",
                 "Drag a side handle to resize the selected chord. Tap the red X to delete it.",
