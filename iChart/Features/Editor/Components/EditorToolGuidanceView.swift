@@ -224,9 +224,12 @@ private struct EditorToolGuideSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button { dismiss() } label: {
+                    IChartTapFeedbackButton(isRaised: true) { dismiss() } label: {
                         EditorPictographLabel(title: "Done", systemImage: "checkmark")
-                            .frame(minWidth: 44, minHeight: 44)
+                            // A custom face avoids the system bar item's compact
+                            // artwork target; keep 44 points after sheet scaling.
+                            .frame(minWidth: 52, minHeight: 48)
+                            .contentShape(Rectangle())
                     }
                         .accessibilityLabel("Done")
                         .accessibilityIdentifier("editor-tool-guide-done")
