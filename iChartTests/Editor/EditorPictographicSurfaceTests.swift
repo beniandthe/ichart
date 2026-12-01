@@ -132,9 +132,21 @@ final class EditorPictographicSurfaceTests: XCTestCase {
             let nodes = try NativeAccessibilityLookup.nodes(in: largeText.window).filter {
                 $0.identifier == "editor-tool-guide-done" || $0.element.accessibilityLabel == "Done"
             }
-            let details = nodes.map { node in
+            var details = nodes.map { node in
                 "\(String(reflecting: type(of: node.element))) id=\(node.identifier ?? "nil") button=\(node.isButton) frame=\(node.frame(in: largeText.window)) traits=\(node.element.accessibilityTraits.rawValue)"
             }.joined(separator: "\n")
+            let ownerChain = viewChain(from: done.owner)
+            let nativeControl = ownerChain.first { $0 is UIControl }
+            details += "\nDone owner chain: \(viewDetails(ownerChain, in: largeText.window))"
+            let target = CGRect(x: doneFrame.midX - 22, y: doneFrame.midY - 22, width: 44, height: 44)
+            let probes = [CGPoint(x: target.midX, y: target.midY),
+                CGPoint(x: target.minX + 1, y: target.minY + 1), CGPoint(x: target.maxX - 1, y: target.minY + 1),
+                CGPoint(x: target.minX + 1, y: target.maxY - 1), CGPoint(x: target.maxX - 1, y: target.maxY - 1)]
+            for point in probes {
+                let hit = largeText.window.hitTest(point, with: nil)
+                let isOwnedHit = nativeControl.map { control in hit === control || hit?.isDescendant(of: control) == true } ?? false
+                details += "\n44-point probe \(point): ownedByDoneUIControl=\(isOwnedHit); \(viewDetails(viewChain(from: hit), in: largeText.window))"
+            }
             let diagnostic = XCTAttachment(string: details)
             diagnostic.name = "Guide Done public accessibility nodes"
             diagnostic.lifetime = .keepAlways
@@ -538,6 +550,21 @@ final class EditorPictographicSurfaceTests: XCTestCase {
 
     private func descendants(_ view: UIView) -> [UIView] {
         view.subviews.flatMap { [$0] + descendants($0) }
+    }
+
+    private func viewChain(from start: UIView?) -> [UIView] {
+        var result: [UIView] = []
+        var current = start
+        while let view = current, result.count < 12 {
+            result.append(view); current = view.superview
+        }
+        return result
+    }
+
+    private func viewDetails(_ views: [UIView], in window: UIWindow) -> String {
+        views.map { view in
+            "\(String(reflecting: type(of: view))) control=\(view is UIControl) id=\(view.accessibilityIdentifier ?? "nil") frame=\(view.convert(view.bounds, to: window))"
+        }.joined(separator: " -> ")
     }
 
     private func presentedController(in controller: UIViewController?) -> UIViewController? {
