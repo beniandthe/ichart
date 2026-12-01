@@ -241,9 +241,16 @@ final class AnnotationFormattingVisualTests: XCTestCase {
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
             context.draw(crop, in: CGRect(x: 0, y: 0, width: CGFloat(crop.width), height: CGFloat(crop.height)))
         }
-        let count = stride(from: 0, to: rgba.count, by: 4).filter {
-            rgba[$0] < 130 && rgba[$0 + 1] < 130 && rgba[$0 + 2] < 130 && rgba[$0 + 3] > 200
-        }.count
+        var count: Int = 0
+        for offset in stride(from: 0, to: rgba.count, by: 4) {
+            let red: UInt8 = rgba[offset]
+            let green: UInt8 = rgba[offset + 1]
+            let blue: UInt8 = rgba[offset + 2]
+            let alpha: UInt8 = rgba[offset + 3]
+            if red < 130 && green < 130 && blue < 130 && alpha > 200 {
+                count += 1
+            }
+        }
         XCTAssertGreaterThan(count, 6, "The native preview must contain actual rendered text")
     }
 
