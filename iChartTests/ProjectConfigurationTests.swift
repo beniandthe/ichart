@@ -1490,7 +1490,7 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(editorText.contains("Text(chart.title)"))
         XCTAssertTrue(editorText.contains(".accessibilityLabel(\"Document settings for \\(chart.title)\")"))
         XCTAssertFalse(editorText.contains("title: \"Page\""))
-        XCTAssertTrue(editorText.contains("EditorActionLabel(title: \"Add Page\", systemImage: \"doc.badge.plus\")"))
+        XCTAssertTrue(editorText.contains("EditorToolMenuRow(\"Add Page\", systemImage: \"doc.badge.plus\", identifier: \"document-settings-add-page\""))
         XCTAssertTrue(editorText.contains("handleAddPageTapped()"))
         XCTAssertTrue(editorText.contains("runEditorOperation(\"Adding page...\")"))
         XCTAssertTrue(chartEditingText.contains("mutating func appendPage() -> UUID?"))

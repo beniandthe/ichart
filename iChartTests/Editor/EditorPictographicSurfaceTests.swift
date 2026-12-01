@@ -123,7 +123,28 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         assertBox(guide, in: largeText)
         attach(await screenshot(largeText.window), name: "320-point helper wraps at accessibility3 with reachable Guide")
         try await activate(guide)
-        assertBox(try await node(identifier: "editor-tool-guide-done", in: largeText), in: largeText)
+        // The toolbar can expose its pictograph's identifier on a label node.
+        // Inspect and activate the actual semantic button, not that artwork.
+        let done = try await button(label: "Done", in: largeText)
+        let doneFrame = done.frame(in: largeText.window)
+        if !done.isButton || doneFrame.width < 43.9 || doneFrame.height < 43.9
+            || !largeText.window.bounds.insetBy(dx: -1, dy: -1).contains(doneFrame) {
+            let nodes = try NativeAccessibilityLookup.nodes(in: largeText.window).filter {
+                $0.identifier == "editor-tool-guide-done" || $0.element.accessibilityLabel == "Done"
+            }
+            let details = nodes.map { node in
+                "\(String(reflecting: type(of: node.element))) id=\(node.identifier ?? "nil") button=\(node.isButton) frame=\(node.frame(in: largeText.window)) traits=\(node.element.accessibilityTraits.rawValue)"
+            }.joined(separator: "\n")
+            let diagnostic = XCTAttachment(string: details)
+            diagnostic.name = "Guide Done public accessibility nodes"
+            diagnostic.lifetime = .keepAlways
+            add(diagnostic)
+            attach(await screenshot(largeText.window), name: "Guide Done button geometry diagnostic")
+        }
+        assertBox(done, in: largeText)
+        try await activate(done)
+        try await wait(largeText) { self.presentedController(in: largeText.host) == nil }
+        XCTAssertEqual(largeText.canvas?.interactionMode, .browse)
         await largeText.close()
     }
 
@@ -262,6 +283,12 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 let mounted = try await mountEditor(style: style, width: width)
                 let original = mounted.binding.wrappedValue
                 try await activate(try await node(identifier: "editor-document-settings", in: mounted))
+                if width == 320 && style == .simpleChordSheet {
+                    _ = try await menuRow("document-settings-key", in: mounted)
+                    _ = try await menuRow("document-settings-instrument", in: mounted)
+                    attach(await screenshot(mounted.window),
+                        name: "Narrow root menu key \(original.displayedDocumentKey.compactDisplayText) instrument \(original.defaultTranspositionView.displayText)")
+                }
                 try await activate(try await menuRow("document-settings-key", in: mounted))
                 try await activate(try await menuRow("document-settings-chart-key", in: mounted))
                 let currentKey = try await menuRow("document-settings-key-\(original.displayedDocumentKey.id)", in: mounted)

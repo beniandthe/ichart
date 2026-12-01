@@ -1643,7 +1643,13 @@ struct EditorView: View {
         case .spacing: pictograph = .staffSpacing
         case .root: pictograph = .systemSymbol(systemImage)
         }
-        return EditorToolMenuRow(title, systemImage: systemImage, pictograph: pictograph,
+        let valueText: String?
+        switch page {
+        case .key: valueText = chart.displayedDocumentKey.compactDisplayText
+        case .instrument: valueText = chart.defaultTranspositionView.displayText
+        default: valueText = nil
+        }
+        return EditorToolMenuRow(title, systemImage: systemImage, pictograph: pictograph, valueText: valueText,
             identifier: identifier, dismissesMenu: false, showsDisclosureIndicator: true) {
             documentSettingsMenuPage = page
         }

@@ -76,6 +76,7 @@ struct EditorToolMenuRow: View {
     private let systemImage: String?
     private let pictograph: EditorActionPictograph?
     private let preservesValue: Bool
+    private let valueText: String?
     private let isSelected: Bool
     private let role: ButtonRole?
     private let identifier: String?
@@ -91,6 +92,7 @@ struct EditorToolMenuRow: View {
         systemImage: String? = nil,
         pictograph: EditorActionPictograph? = nil,
         preservesValue: Bool = false,
+        valueText: String? = nil,
         isSelected: Bool = false,
         role: ButtonRole? = nil,
         identifier: String? = nil,
@@ -102,6 +104,7 @@ struct EditorToolMenuRow: View {
         self.systemImage = systemImage
         self.pictograph = pictograph
         self.preservesValue = preservesValue
+        self.valueText = valueText
         self.isSelected = isSelected
         self.role = role
         self.identifier = identifier
@@ -118,6 +121,11 @@ struct EditorToolMenuRow: View {
             HStack(spacing: 10) {
                 EditorPictographLabel(title: title, systemImage: systemImage,
                     pictograph: pictograph, preservesValue: preservesValue)
+                if let valueText {
+                    Text(valueText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHidden(true)
+                }
                 if isSelected || showsDisclosureIndicator {
                     Spacer(minLength: 0)
                     Image(systemName: showsDisclosureIndicator ? "chevron.right" : "checkmark")
