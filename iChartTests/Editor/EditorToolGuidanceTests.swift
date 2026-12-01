@@ -224,7 +224,7 @@ final class EditorToolGuidanceTests: XCTestCase {
                 layoutStyle: style, manualRenderWithPreview: false, isClosingRepeatSelected: true)
 
             XCTAssertFalse(ordinary.accessibilitySummary.contains("Add Inside Repeat"))
-            XCTAssertEqual(closingRepeat.steps, ["Choose the + inside or outside the closing repeat bar."])
+            XCTAssertEqual(closingRepeat.steps, ["Choose Add Inside Repeat or Add After Repeat."])
             XCTAssertTrue(closingRepeat.referenceText.contains("Add Inside Repeat includes the new measure in the loop"))
             XCTAssertTrue(closingRepeat.referenceText.contains("Add After Repeat puts the new measure after the closing sign."))
             XCTAssertTrue(closingRepeat.referenceText.contains("adding inside extends the outermost repeat."))

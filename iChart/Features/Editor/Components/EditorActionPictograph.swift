@@ -23,6 +23,34 @@ enum EditorActionPictograph: Hashable {
     case manipulation(EditorManipulationPictograph)
     case systemSymbol(String)
 
+    /// Concise captions for measure commands that benefit from a word and picture.
+    /// The full action title remains the accessibility name.
+    var hybridCaption: String? {
+        switch self {
+        case .measures: return "Measures"
+        case .addMeasureAfter: return "Add bar after"
+        case .addInsideRepeat: return "Add Inside Repeat"
+        case .addAfterRepeat: return "Add After Repeat"
+        case .addMultipleMeasures: return "Add bar stack"
+        case .addMeasureAtBeginning: return "Add opening bar"
+        case .addDoubleBarline: return "Double Barline"
+        case .deleteMeasure: return "Delete Measure"
+        case .deleteMeasureRange: return "Delete Range"
+        case .confirmDeleteRange: return "Delete To"
+        case .resetBarline: return "Reset Barline"
+        case .startNewRow: return "Start New Row"
+        case .joinRowAbove: return "Join Row Above"
+        case .moveToRowBelow: return "Move to Row Below"
+        case .evenSystemMeasures: return "Even System Measures"
+        case .fillRow: return "Fill Row"
+        case .mergeMeasures: return "Merge with Next Measure"
+        case .applyMeasureCount: return "Apply Count"
+        case .applyToNextTimeSignature: return "To Next Meter"
+        case .applyToEnd: return "To End"
+        default: return nil
+        }
+    }
+
     static func resolve(title: String, systemImage: String? = nil) -> Self? {
         // Match action names, never data substrings (for example a font named "Bold").
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -49,12 +77,12 @@ enum EditorActionPictograph: Hashable {
         case "Start 2nd Ending Here": return .startSecondEnding
         case "End 1st Ending": return .endFirstEnding
         case "End 2nd Ending": return .endSecondEnding
-        case "Add One After": return .addMeasureAfter
+        case "Add One After", "Add bar after": return .addMeasureAfter
         case "Add Inside Repeat": return .addInsideRepeat
         case "Add After Repeat": return .addAfterRepeat
-        case "Add Multiple After…", "Add Multiple…": return .addMultipleMeasures
-        case "Add at Beginning": return .addMeasureAtBeginning
-        case "Add Double Barline": return .addDoubleBarline
+        case "Add Multiple After…", "Add Multiple…", "Add bar stack": return .addMultipleMeasures
+        case "Add at Beginning", "Add opening bar": return .addMeasureAtBeginning
+        case "Add Double Barline", "Double barline": return .addDoubleBarline
         case "Delete Measure", "Delete Measure…": return .deleteMeasure
         case "Delete Range…": return .deleteMeasureRange
         case "Delete To": return .confirmDeleteRange
@@ -204,16 +232,18 @@ enum EditorActionPictograph: Hashable {
             if self == .removeEnding { badge("xmark", at: CGPoint(x: 54, y: 29)) }
             if self == .startFirstEnding || self == .startSecondEnding { dot(x: 9, y: 33, radius: 3, context: context) }
             if self == .endFirstEnding || self == .endSecondEnding { dot(x: 55, y: 33, radius: 3, context: context) }
-        case .addMeasureAfter, .addInsideRepeat, .addAfterRepeat, .addMultipleMeasures, .addMeasureAtBeginning:
+        case .addMeasureAfter, .addInsideRepeat, .addAfterRepeat, .addMeasureAtBeginning:
             measure(CGRect(x: 5, y: 11, width: 25, height: 23), context: context)
             measure(CGRect(x: 30, y: 11, width: 28, height: 23), context: context)
             let newX: CGFloat = self == .addMeasureAtBeginning ? 17 : 45
             plus(at: CGPoint(x: newX, y: 23), context: context)
             if self == .addInsideRepeat { repeatEdge(x: 56, start: false, context: context) }
             if self == .addAfterRepeat { repeatEdge(x: 28, start: false, context: context) }
-            if self == .addMultipleMeasures {
-                line(CGPoint(x: 8, y: 7), CGPoint(x: 61, y: 7), context: context)
-                line(CGPoint(x: 61, y: 7), CGPoint(x: 61, y: 30), context: context)
+        case .addMultipleMeasures:
+            let edges: [CGFloat] = [6, 23, 40, 57]
+            for x in edges { line(CGPoint(x: x, y: 10), CGPoint(x: x, y: 34), context: context) }
+            for x in [CGFloat(14.5), 31.5, 48.5] {
+                plus(at: CGPoint(x: x, y: 22), context: context)
             }
         case .addDoubleBarline, .resetBarline:
             measure(CGRect(x: 6, y: 10, width: 51, height: 24), context: context)
@@ -239,8 +269,6 @@ enum EditorActionPictograph: Hashable {
             if self == .startNewRow { line(CGPoint(x: 43, y: 2), CGPoint(x: 43, y: 18), context: context) }
         case .evenSystemMeasures:
             let xs: [CGFloat] = [6, 23, 40, 57]
-            line(CGPoint(x: 6, y: 17), CGPoint(x: 57, y: 17), context: context)
-            line(CGPoint(x: 6, y: 32), CGPoint(x: 57, y: 32), context: context)
             for x in xs { line(CGPoint(x: x, y: 16), CGPoint(x: x, y: 33), context: context) }
             for x in [CGFloat(14.5), 31.5, 48.5] { text("=", frame: CGRect(x: x - 6, y: 1, width: 12, height: 14), size: 13) }
         case .fillRow:
@@ -320,7 +348,6 @@ enum EditorActionPictograph: Hashable {
             if self == .manualRender { badge("checkmark", at: CGPoint(x: 20, y: 32)) }
         case .applyMeasureCount, .applyToNextTimeSignature, .applyToEnd:
             systemRow(y: 13, count: 3, context: context)
-            line(CGPoint(x: 7, y: 7), CGPoint(x: 53, y: 7), context: context)
             if self == .applyMeasureCount { text("#", frame: CGRect(x: 24, y: 24, width: 17, height: 16), size: 14) }
             if self == .applyToNextTimeSignature { text("3", frame: CGRect(x: 48, y: 0, width: 13, height: 14), size: 11) }
             if self == .applyToEnd { line(CGPoint(x: 57, y: 11), CGPoint(x: 57, y: 26), context: context) }
@@ -336,7 +363,9 @@ enum EditorActionPictograph: Hashable {
     }
 
     private func measure(_ frame: CGRect, context: CGContext) {
-        context.stroke(frame)
+        // Measures use the chart's barline language, not closed rectangular boxes.
+        line(CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.minX, y: frame.maxY), context: context)
+        line(CGPoint(x: frame.maxX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.maxY), context: context)
     }
 
     private func repeatEdge(x: CGFloat, start: Bool, context: CGContext) {
@@ -416,20 +445,36 @@ struct EditorPictographLabel: View {
     var systemImage: String? = nil
     var pictograph: EditorActionPictograph? = nil
     var preservesValue = false
+    var showsCaption = false
+    var caption: String? = nil
 
     private var resolved: EditorActionPictograph? {
         preservesValue ? nil : (pictograph ?? EditorActionPictograph.resolve(title: title, systemImage: systemImage))
     }
 
+    private var resolvedCaption: String? {
+        guard showsCaption || caption != nil else { return nil }
+        return caption ?? resolved?.hybridCaption ?? title
+    }
+
     var body: some View {
         Group {
             if let resolved {
-                Image(uiImage: resolved.templateImage)
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 52, height: 32)
-                    .accessibilityHidden(true)
+                VStack(spacing: 2) {
+                    Image(uiImage: resolved.templateImage)
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 52, height: resolvedCaption == nil ? 32 : 26)
+                    if let resolvedCaption {
+                        Text(resolvedCaption)
+                            .font(.caption2.weight(.semibold))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityHidden(true)
             } else {
                 Text(title)
                     .multilineTextAlignment(.center)

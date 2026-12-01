@@ -9,14 +9,35 @@ struct EditorMenuTabLabel: View {
     var usesCompactLabel = false
 
     var body: some View {
-        EditorPictographLabel(title: title, systemImage: systemImage)
-            .scaleEffect(usesCompactLabel ? 40.0 / 52.0 : 1)
-            .frame(width: usesCompactLabel ? 40 : 52, height: 32)
-            .font(.caption.weight(.semibold))
-            .lineLimit(2)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, usesCompactLabel ? 4 : 9)
-            .frame(minHeight: EditorCommandLayoutPolicy.minimumTapTarget)
+        Group {
+            if usesCompactLabel {
+                VStack(spacing: 2) {
+                    picture
+                    Text(title)
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 2)
+                .padding(.vertical, 4)
+                .frame(minHeight: 64)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        picture
+                        Text(title).font(.caption.weight(.semibold)).lineLimit(1)
+                    }
+                    VStack(spacing: 2) {
+                        picture
+                        Text(title).font(.caption.weight(.semibold))
+                            .lineLimit(2).multilineTextAlignment(.center)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .frame(minHeight: EditorCommandLayoutPolicy.minimumTapTarget)
+            }
+        }
             .frame(maxWidth: .infinity)
             .foregroundStyle(isSelected ? Color.white : (isTourHighlighted ? IChartTourStyle.navy : Color.primary))
             .background(
@@ -34,4 +55,12 @@ struct EditorMenuTabLabel: View {
                 tint: IChartTourStyle.orange
             )
     }
+
+    private var picture: some View {
+        EditorPictographLabel(title: title, systemImage: systemImage)
+            .scaleEffect(0.65)
+            .frame(width: 34, height: 24)
+            .accessibilityHidden(true)
+    }
+
 }

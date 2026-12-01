@@ -85,6 +85,7 @@ struct EditorToolMenuRow: View {
     private let action: () -> Void
 
     @Environment(\.editorToolMenuRowActivated) private var rowActivated
+    @Environment(\.editorToolMenuUsesReadableCommands) private var usesReadableCommands
     @Environment(\.isEnabled) private var isEnabled
 
     init(
@@ -119,12 +120,26 @@ struct EditorToolMenuRow: View {
             action()
         } label: {
             HStack(spacing: 10) {
-                EditorPictographLabel(title: title, systemImage: systemImage,
-                    pictograph: pictograph, preservesValue: preservesValue)
-                if let valueText {
-                    Text(valueText)
+                if usesReadableCommands {
+                    if let systemImage {
+                        Image(systemName: systemImage)
+                            .font(.system(size: 18))
+                            .frame(width: 22)
+                            .accessibilityHidden(true)
+                    }
+                    // Document-setting titles already carry their current
+                    // key/instrument value. Keep that complete wording once.
+                    Text(title)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityHidden(true)
+                        .multilineTextAlignment(.leading)
+                } else {
+                    EditorPictographLabel(title: title, systemImage: systemImage,
+                        pictograph: pictograph, preservesValue: preservesValue)
+                    if let valueText {
+                        Text(valueText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityHidden(true)
+                    }
                 }
                 if isSelected || showsDisclosureIndicator {
                     Spacer(minLength: 0)
@@ -136,6 +151,7 @@ struct EditorToolMenuRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: EditorCommandLayoutPolicy.minimumTapTarget, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.iChartRaisedToolTapFeedback)
         .accessibilityLabel(title)
@@ -168,6 +184,19 @@ struct EditorToolMenuHeading: View {
 
 private struct EditorToolMenuRowActivatedKey: EnvironmentKey {
     static let defaultValue: () -> Void = {}
+}
+
+private struct EditorToolMenuUsesReadableCommandsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// The document-settings menu opts into words and familiar small icons.
+    /// Editor tools and musical controls keep their existing presentation.
+    var editorToolMenuUsesReadableCommands: Bool {
+        get { self[EditorToolMenuUsesReadableCommandsKey.self] }
+        set { self[EditorToolMenuUsesReadableCommandsKey.self] = newValue }
+    }
 }
 
 private extension EnvironmentValues {

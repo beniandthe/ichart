@@ -270,7 +270,7 @@ enum EditorCanvasMode: Hashable {
             )
         case .measureEdit:
             var details: [EditorToolGuidanceSection] = [
-                .init(title: "Add measures", text: "Select a measure and tap Add One After to insert one measure or Add Multiple After… to choose how many. Add at Beginning inserts before the first measure. Add Double Barline adds a double boundary."),
+                .init(title: "Add measures", text: "Select a measure and tap Add bar after to insert one measure or Add bar stack to choose how many. Add opening bar inserts before the first measure. Double barline adds a double boundary."),
                 Self.layoutPlacementGuide,
                 .init(title: "Delete one measure", text: usesPaperMeasureLayout
                     ? "Select the measure, tap Delete Measure…, and confirm the measure shown. The measure and its contents are removed, and the remaining measures close its space. Deleting the last written measure leaves a blank writing row."
@@ -283,18 +283,18 @@ enum EditorCanvasMode: Hashable {
             if layoutStyle == .rhythmSectionSheet {
                 details[0] = .init(
                     title: "Add measures",
-                    text: "Adding one measure fits it in the row and evens the measure widths, including when the row is full. Add Multiple After… can extend the chart across rows. Add at Beginning inserts before the first measure. Add Double Barline adds a double boundary."
+                    text: "Adding one measure fits it in the row and evens the measure widths, including when the row is full. Add bar stack can extend the chart across rows. Add opening bar inserts before the first measure. Double barline adds a double boundary."
                 )
                 details.insert(Self.rhythmMeasureResizeGuide, at: 1)
             }
             details.insert(.init(
                 title: "Add at the end of a repeat",
-                text: "Select the last measure of a repeat. Add Inside Repeat includes the new measure in the loop and moves the closing repeat sign. Add After Repeat puts the new measure after the closing sign. If several repeats end there, adding inside extends the outermost repeat. For several measures at the end of a repeat, tap Add Multiple… and choose the count and placement. After Repeat is selected when the sheet opens."
+                text: "Select the last measure of a repeat. Add Inside Repeat includes the new measure in the loop and moves the closing repeat sign. Add After Repeat puts the new measure after the closing sign. If several repeats end there, adding inside extends the outermost repeat. For several measures at the end of a repeat, tap Add bar stack and choose the count and placement. After Repeat is selected when the sheet opens."
             ), at: 1)
             return .init(
                 title: "Change measures and rows",
                 steps: [isClosingRepeatSelected
-                    ? "Choose the + inside or outside the closing repeat bar."
+                    ? "Choose Add Inside Repeat or Add After Repeat."
                     : "Tap a measure, then choose an action."],
                 detailsTitle: "Measures guide",
                 details: details

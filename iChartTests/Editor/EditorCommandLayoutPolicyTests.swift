@@ -98,7 +98,7 @@ final class EditorCommandLayoutPolicyTests: XCTestCase {
         XCTAssertNil(IChartEditorGuidedTourStep.setup.forwardActionTitle)
         XCTAssertEqual(IChartEditorGuidedTourStep.writeChords.targetText, "Write & Render • write C, F, G, C")
         XCTAssertEqual(IChartEditorGuidedTourStep.renderChords.targetText, "Check notation • review remaining ink")
-        XCTAssertEqual(IChartEditorGuidedTourStep.shapeForm.targetText, "Measures • Add One After / Row Actions")
+        XCTAssertEqual(IChartEditorGuidedTourStep.shapeForm.targetText, "Measures • Add bar after / Row Actions")
         XCTAssertEqual(IChartEditorGuidedTourStep.addCue.targetText, "Add Text")
         XCTAssertEqual(IChartEditorGuidedTourStep.export.forwardActionTitle, "Skip Export")
         XCTAssertEqual(IChartEditorGuidedTourStep.finish.forwardActionTitle, "Done")

@@ -301,7 +301,7 @@ private struct IChartQuickStartStep: Identifiable {
         IChartQuickStartStep(
             id: "form",
             title: "Shape The Form",
-            detail: "Tap Measures. Select a measure, then choose Add One After or a row action."
+            detail: "Tap Measures. Select a measure, then choose Add bar after or a row action."
         ),
         IChartQuickStartStep(
             id: "cue",
@@ -487,7 +487,7 @@ struct IChartHelpArticleSection: Identifiable {
             systemImageName: "square.and.pencil",
             body: "In Select, use Apple Pencil to edit items on the chart. Use a finger to scroll.",
             bullets: [
-                "Editor controls use pictures: the pointer selects, pencil-to-chord writes and renders, a freehand stroke keeps Free Ink, and bar objects edit measures and repeats. The book opens the symbol legend. Keyboard and pencil icons choose typing or Scribble. Musical values, names and your text stay readable.",
+                "Main tools and measure actions pair pictures with names. Measure pictures use vertical barlines. The chart-title menu uses written setting names and small icons. The book opens the symbol legend. Keyboard and pencil icons choose typing or Scribble. Musical values, names and your text stay readable.",
                 "Double-tap a chord in Select to correct it. Tap once to show its controls.",
                 "Drag a chord body to move it, then lift to place it. Snap to beat 1 at the first guide, or keep dragging toward the left barline for tighter spacing. Cross the barline to move into the previous measure in the row.",
                 "Drag a side handle to resize the selected chord. Tap the red X to delete it.",
@@ -508,9 +508,9 @@ struct IChartHelpArticleSection: Identifiable {
             systemImageName: "rectangle.split.3x1",
             body: "Use Measures and Repeats in the toolbar. Start Repeat, Add Text, Form Markers, and Time Signature are in Quick Actions.",
             bullets: [
-                "Tap Measures and select a measure. Use Add One After to insert one measure or Add Multiple After… to choose how many. Use Add at Beginning to insert before the first measure or Add Double Barline to add a double boundary.",
+                "Tap Measures and select a measure. Use Add bar after to insert one measure or Add bar stack to choose how many. Use Add opening bar to insert before the first measure or Double barline to add a double boundary.",
                 "Select the last measure of a repeat. Add Inside Repeat includes the new measure in the loop and moves the closing repeat sign. Add After Repeat puts the new measure after the closing sign. If several repeats end there, adding inside extends the outermost repeat.",
-                "To add several measures at the end of a repeat, tap Add Multiple…, set the count, and choose Inside Repeat or After Repeat. The sheet opens with After Repeat selected.",
+                "To add several measures at the end of a repeat, tap Add bar stack, set the count, and choose Inside Repeat or After Repeat. The sheet opens with After Repeat selected.",
                 "Tap Delete Measure… and confirm the measure shown. In a chart with written barlines, the measure and its contents are removed and the remaining measures close its space. Deleting the last written measure leaves a blank writing row. Older layouts may show Reset Barline… on the first measure to restore its right boundary to a single line.",
                 "In a chart with written barlines, touching measures share a resize edge. Dragging that edge adjusts the neighboring widths; it does not insert a measure.",
                 "To delete a range, select the first measure and tap Delete Range… to start. Tap the last measure and check the highlighted range before choosing Delete To or Cancel.",

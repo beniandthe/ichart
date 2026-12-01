@@ -296,7 +296,9 @@ private struct EditorActionLabel: View {
     let systemImage: String?
 
     var body: some View {
-        EditorPictographLabel(title: title, systemImage: systemImage)
+        EditorPictographLabel(title: title, systemImage: systemImage,
+            showsCaption: EditorActionPictograph.resolve(title: title, systemImage: systemImage)?.hybridCaption != nil,
+            caption: EditorActionPictograph.resolve(title: title, systemImage: systemImage)?.hybridCaption == nil ? nil : title)
     }
 }
 
@@ -319,7 +321,8 @@ private struct EditorToolActionButton: View {
             ? Color.red
             : Color(red: 0.16, green: 0.38, blue: 0.82)
 
-        let expandsActionLabel = fillsAvailableWidth || sizingLabel != nil
+        let hasCaption = EditorActionPictograph.resolve(title: title, systemImage: systemImage)?.hybridCaption != nil
+        let expandsActionLabel = fillsAvailableWidth || sizingLabel != nil || hasCaption
         return IChartTapFeedbackButton(isRaised: true, action: action) {
             ZStack {
                 if let sizingLabel {
@@ -337,7 +340,7 @@ private struct EditorToolActionButton: View {
             .frame(
                 minWidth: EditorCommandLayoutPolicy.minimumTapTarget,
                 maxWidth: expandsActionLabel ? .infinity : nil,
-                minHeight: EditorCommandLayoutPolicy.minimumTapTarget
+                minHeight: hasCaption ? 62 : EditorCommandLayoutPolicy.minimumTapTarget
             )
             .foregroundStyle(
                 isSelected
@@ -425,7 +428,7 @@ enum IChartEditorGuidedTourStep: String, Identifiable {
         case .renderChords:
             "Double-tap a rendered chord with Apple Pencil to edit it. Use Fix Writing if handwriting needs attention. Choose Manual in Rendering to check previews, then use Render Chords or Review & Render. In Review Chords, check each recognition guess."
         case .shapeForm:
-            "Tap Measures. Select a measure, then choose Add One After or a row action. Try one change, or continue."
+            "Tap Measures. Select a measure, then choose Add bar after or a row action. Try one change, or continue."
         case .addCue:
             "Tap Add Text in Quick Actions, tap where the cue should start, then choose Above or Below. Choose Keyboard to type, or choose Scribble and tap the field with Apple Pencil before writing. Tap Add."
         case .review:
@@ -446,7 +449,7 @@ enum IChartEditorGuidedTourStep: String, Identifiable {
         case .renderChords:
             "Check notation • review remaining ink"
         case .shapeForm:
-            "Measures • Add One After / Row Actions"
+            "Measures • Add bar after / Row Actions"
         case .addCue:
             "Add Text"
         case .review:
@@ -1308,6 +1311,7 @@ struct EditorView: View {
                     Group {
                         pageToolMenuContent
                     }
+                    .environment(\.editorToolMenuUsesReadableCommands, true)
                     .disabled(
                         !EditorCommandLayoutPolicy.canActivate(
                             .documentSettings,
@@ -2519,9 +2523,26 @@ struct EditorView: View {
     }
 
     private func measureInsertionActions(compact: Bool) -> some View {
-        let repeatEnd = closingRepeatForMeasureInsertion
+        Group {
+            if compact {
+                FlowLayout(spacing: 5, rowSpacing: 5, centersRows: true) {
+                    measureInsertionItems(compact: true)
+                }
+            } else {
+                HStack(spacing: 5) {
+                    measureInsertionItems(compact: false)
+                }
+            }
+        }
+        // Keep the chart and range action slots steady while choosing a range.
+        .opacity(isMeasureDeleteContinuationActive ? 0 : 1)
+        .accessibilityHidden(isMeasureDeleteContinuationActive)
+    }
 
-        return HStack(spacing: 5) {
+    @ViewBuilder
+    private func measureInsertionItems(compact: Bool) -> some View {
+        let repeatEnd = closingRepeatForMeasureInsertion
+        Group {
             if let repeatEnd {
                 measureInsertionButton("Add Inside Repeat", symbol: "repeat", compact: compact) {
                     handleAddMeasureAfterSelected(barlineAfter: .single, extendingRepeat: repeatEnd.id)
@@ -2531,19 +2552,16 @@ struct EditorView: View {
                     action: handleAddMeasureAfterSelected)
                     .accessibilityHint("Insert one measure immediately after the repeat ends.")
             } else {
-                measureInsertionButton("Add One After", symbol: "plus.square", compact: compact,
+                measureInsertionButton("Add bar after", symbol: "plus.square", compact: compact,
                     action: handleAddMeasureAfterSelected)
             }
-            measureInsertionButton(repeatEnd == nil ? "Add Multiple After…" : "Add Multiple…",
+            measureInsertionButton("Add bar stack",
                 symbol: "square.stack.3d.up", compact: compact, action: handleAddMeasureStackAfterSelectedRequested)
-            measureInsertionButton("Add at Beginning", symbol: "backward.end", compact: compact,
+            measureInsertionButton("Add opening bar", symbol: "backward.end", compact: compact,
                 action: handleAddMeasureAtBeginning)
-            measureInsertionButton("Add Double Barline", symbol: "pause", compact: compact,
+            measureInsertionButton("Double barline", symbol: "pause", compact: compact,
                 action: handleAddDoubleBarlineMeasure)
         }
-        // Keep the chart and the two range action positions steady.
-        .opacity(isMeasureDeleteContinuationActive ? 0 : 1)
-        .accessibilityHidden(isMeasureDeleteContinuationActive)
     }
 
     private func measureInsertionButton(
@@ -2560,6 +2578,7 @@ struct EditorView: View {
             fillsAvailableWidth: true,
             action: action
         )
+        .frame(width: compact ? 96 : 110)
     }
 
     private func measureDeleteActions(compact: Bool) -> some View {

@@ -33,6 +33,21 @@ final class EditorPictographicSurfaceTests: XCTestCase {
             XCTAssertTrue(try XCTUnwrap(masks[first]) != XCTUnwrap(masks[second]),
                 "These actions must have different artwork: \(first), \(second)")
         }
+        let measureRoles: [EditorActionPictograph] = [.measures, .repeats, .repeatMeasure, .startRepeat, .endRepeat,
+            .addMeasureAfter, .addInsideRepeat, .addAfterRepeat, .addMultipleMeasures, .addMeasureAtBeginning,
+            .addDoubleBarline, .deleteMeasure, .deleteMeasureRange, .confirmDeleteRange, .resetBarline,
+            .startNewRow, .joinRowAbove, .moveToRowBelow, .evenSystemMeasures, .fillRow, .mergeMeasures,
+            .applyMeasureCount, .applyToNextTimeSignature, .applyToEnd]
+        for role in measureRoles {
+            XCTAssertFalse(try hasClosedMeasureEnclosure(raster(role)),
+                "Measure artwork must use open vertical barlines, not a closed box: \(role)")
+        }
+        let closedControl = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 40)).image { context in
+            UIColor.white.setFill(); context.fill(CGRect(x: 0, y: 0, width: 64, height: 40))
+            UIColor.black.setStroke()
+            let box = UIBezierPath(rect: CGRect(x: 8, y: 8, width: 48, height: 25)); box.lineWidth = 2; box.stroke()
+        }
+        XCTAssertTrue(try hasClosedMeasureEnclosure(closedControl), "The topology check must reject an actual closed-box control")
         let columns = 8
         let cell = CGSize(width: 92, height: 72)
         let size = CGSize(width: CGFloat(columns) * cell.width,
@@ -68,6 +83,22 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         }
         attach(image, name: "Key instrument font and meter data remain text")
         await mounted.close()
+        let hybrids = try await mount(HybridCaptionReferenceSurface(), width: 420)
+        let hybridImage = await screenshot(hybrids.window)
+        for index in HybridCaptionReferenceSurface.entries.indices {
+            let captioned = try await node(identifier: "hybrid-caption-\(index)", in: hybrids)
+            let iconOnly = try await node(identifier: "hybrid-icon-\(index)", in: hybrids)
+            let actual = captioned.frame(in: hybrids.window)
+            let reference = iconOnly.frame(in: hybrids.window)
+            let actualBand = CGRect(x: actual.minX, y: actual.minY + 33, width: actual.width, height: 20)
+            let iconBand = CGRect(x: reference.minX, y: reference.minY + 33, width: reference.width, height: 20)
+            XCTAssertGreaterThan(try darkCount(pixels(crop(hybridImage, to: actualBand))), 20,
+                "A measure caption must visibly paint below its pictograph")
+            XCTAssertLessThan(try darkCount(pixels(crop(hybridImage, to: iconBand))), 5,
+                "The comparison band must not mistake pictograph strokes for a caption")
+        }
+        attach(hybridImage, name: "Visible measure captions compared with icon-only controls")
+        await hybrids.close()
     }
 
     func testPrimaryAndSidebarActionsKeepReachableBoxesAcrossBothStylesAndWidths() async throws {
@@ -165,6 +196,19 @@ final class EditorPictographicSurfaceTests: XCTestCase {
             for width: CGFloat in [regularWidth, 320] {
                 let mounted = try await mountEditor(style: style, width: width)
                 let ids = mounted.binding.wrappedValue.measures.map(\.id)
+                let originalChords = mounted.binding.wrappedValue.measures.flatMap(\.chordEvents)
+                try await activate(try await button(label: "Measures", in: mounted))
+                try await wait(mounted) { mounted.canvas?.interactionMode == .measureEdit }
+                try await selectMeasure(ids[0], in: mounted)
+                for title in ["Add bar after", "Add bar stack", "Add opening bar", "Double barline"] {
+                    assertBox(try await button(label: title, in: mounted), in: mounted)
+                }
+                try await activate(try await button(label: "Add bar after", in: mounted))
+                try await wait(mounted) { mounted.binding.wrappedValue.measures.count == ids.count + 1 }
+                XCTAssertEqual(mounted.binding.wrappedValue.measures.flatMap(\.chordEvents), originalChords)
+                if width == 320 {
+                    attach(await screenshot(mounted.window), name: "\(style.rawValue) ordinary hybrid measure insertion")
+                }
                 try await activate(try await button(label: "Repeats", in: mounted))
                 try await wait(mounted) { mounted.canvas?.interactionMode == .repeatEdit }
                 try await selectMeasure(ids[0], in: mounted)
@@ -190,8 +234,8 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 try await wait(mounted) { mounted.canvas?.interactionMode == .measureEdit }
                 try await selectMeasure(ids[1], in: mounted)
                 XCTAssertEqual(mounted.canvas?.interactionMode, .measureEdit)
-                let insertionLabels = ["Add Inside Repeat", "Add After Repeat", "Add Multiple…",
-                    "Add at Beginning", "Add Double Barline"]
+                let insertionLabels = ["Add Inside Repeat", "Add After Repeat", "Add bar stack",
+                    "Add opening bar", "Double barline"]
                 for label in insertionLabels { _ = try await button(label: label, in: mounted) }
                 // Inspect one settled layout, so revealing an offscreen item
                 // cannot masquerade as all five fitting simultaneously.
@@ -205,8 +249,13 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                         "Insertion pictographs must have independent boxes in the same layout")
                     insertionFrames.append(frame)
                 }
+                let insertionImage = await screenshot(mounted.window)
+                for label in insertionLabels {
+                    let action = try XCTUnwrap(snapshot.first { $0.isButton && $0.element.accessibilityLabel == label })
+                    try assertBottomCaptionPaint(action, in: mounted, image: insertionImage)
+                }
                 if width == 320 {
-                    attach(await screenshot(mounted.window), name: "\(style.rawValue) all five narrow repeat insertion actions")
+                    attach(insertionImage, name: "\(style.rawValue) all five narrow hybrid repeat insertion actions")
                 }
                 XCTAssertEqual(mounted.binding.wrappedValue, saved)
                 await mounted.close()
@@ -260,6 +309,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 try await selectMeasure(original.measures[0].id, in: mounted)
                 let join = try await node(identifier: "measure-layout-action-joinRowAbove", in: mounted)
                 assertBox(join, in: mounted)
+                try assertWordPaint(join, in: mounted, image: await screenshot(mounted.window), textStart: 44)
                 XCTAssertFalse(join.isEnabled, "A first-row measure has no row above")
                 _ = join.element.accessibilityActivate()
                 XCTAssertEqual(mounted.binding.wrappedValue, original)
@@ -295,14 +345,25 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 let mounted = try await mountEditor(style: style, width: width)
                 let original = mounted.binding.wrappedValue
                 try await activate(try await node(identifier: "editor-document-settings", in: mounted))
+                let headerCommand = try await menuRow("document-settings-header", in: mounted)
+                try assertWordPaint(headerCommand, in: mounted, image: await screenshot(mounted.window))
                 if width == 320 && style == .simpleChordSheet {
                     _ = try await menuRow("document-settings-key", in: mounted)
                     _ = try await menuRow("document-settings-instrument", in: mounted)
                     attach(await screenshot(mounted.window),
                         name: "Narrow root menu key \(original.displayedDocumentKey.compactDisplayText) instrument \(original.defaultTranspositionView.displayText)")
                 }
+                try await activate(headerCommand)
+                let handwritten = try await menuRow("document-settings-header-handwritten", in: mounted)
+                try assertWordPaint(handwritten, in: mounted, image: await screenshot(mounted.window))
+                if width == 320 && style == .simpleChordSheet {
+                    attach(await screenshot(mounted.window), name: "Worded document header submenu with familiar icons")
+                }
+                try await activate(try await menuRow("document-settings-back", in: mounted))
                 try await activate(try await menuRow("document-settings-key", in: mounted))
-                try await activate(try await menuRow("document-settings-chart-key", in: mounted))
+                let keyCommand = try await menuRow("document-settings-chart-key", in: mounted)
+                try assertWordPaint(keyCommand, in: mounted, image: await screenshot(mounted.window))
+                try await activate(keyCommand)
                 let currentKey = try await menuRow("document-settings-key-\(original.displayedDocumentKey.id)", in: mounted)
                 XCTAssertTrue(currentKey.element.accessibilityTraits.contains(.selected))
                 XCTAssertEqual(currentKey.element.accessibilityLabel, original.displayedDocumentKey.titleDisplayText)
@@ -398,7 +459,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         for (index, id) in ids.enumerated() {
             let text = ["C7", "Dm7", "G7", "Cmaj7"][index]
             XCTAssertNotNil(chart.appendRecognizedChordEvent(try ChordSymbolParser.parse(text), rawInput: text,
-                to: id, atFraction: 0.2))
+                to: id, atFraction: 0))
         }
         XCTAssertNotNil(chart.addCueText("Strings\nenter softly", anchorMeasureID: ids[0], position: .above, atFraction: 0.5))
         let store = ChartLibraryStore(charts: [chart], selectedChartID: chart.id,
@@ -624,6 +685,79 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         return count
     }
 
+    private func captionInkCount(_ bytes: [UInt8]) -> Int {
+        var count = 0
+        for index in stride(from: 0, to: bytes.count, by: 4) {
+            let total = Int(bytes[index]) + Int(bytes[index + 1]) + Int(bytes[index + 2])
+            if bytes[index + 3] > 40 && total < 690 { count += 1 }
+        }
+        return count
+    }
+
+    private func assertBottomCaptionPaint(_ node: NativeAccessibilityLookup.Node, in mounted: Mounted,
+        image: UIImage, file: StaticString = #filePath, line: UInt = #line) throws {
+        let frame = node.frame(in: mounted.window)
+        let band = CGRect(x: frame.minX + 8, y: frame.maxY - 16, width: frame.width - 16, height: 13)
+        XCTAssertGreaterThan(captionInkCount(try pixels(crop(image, to: band))), 20,
+            "The actual measure button must paint its caption below the picture: \(node.element.accessibilityLabel ?? "unknown")",
+            file: file, line: line)
+    }
+
+    private func assertWordPaint(_ node: NativeAccessibilityLookup.Node, in mounted: Mounted,
+        image: UIImage, textStart: CGFloat = 72, file: StaticString = #filePath, line: UInt = #line) throws {
+        let frame = node.frame(in: mounted.window)
+        let region = CGRect(x: frame.minX + textStart, y: frame.minY + 8,
+            width: max(1, frame.width - textStart - 24), height: max(1, frame.height - 16))
+        XCTAssertGreaterThan(captionInkCount(try pixels(crop(image, to: region))), 12,
+            "Words must be visibly painted beyond the small icon, not only supplied to accessibility: \(node.element.accessibilityLabel ?? "unknown")",
+            file: file, line: line)
+    }
+
+    private func hasClosedMeasureEnclosure(_ image: UIImage) throws -> Bool {
+        let width = 64, height = 40
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let size = CGSize(width: CGFloat(width), height: CGFloat(height))
+        let normalized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        let bytes = try pixels(normalized)
+        func isInk(_ x: Int, _ y: Int) -> Bool {
+            guard x >= 0, x < width, y >= 0, y < height else { return false }
+            let index = (y * width + x) * 4
+            let total = Int(bytes[index]) + Int(bytes[index + 1]) + Int(bytes[index + 2])
+            return bytes[index + 3] > 40 && total < 600
+        }
+        var runs: [(x: Int, first: Int, last: Int)] = []
+        for x in 0..<width {
+            var y = 0
+            while y < height {
+                if !isInk(x, y) { y += 1; continue }
+                let first = y
+                while y < height && isInk(x, y) { y += 1 }
+                if y - first >= 7 { runs.append((x, first, y - 1)) }
+            }
+        }
+        func connectedRow(near y: Int, from firstX: Int, to lastX: Int) -> Bool {
+            for row in (y - 1)...(y + 1) {
+                var painted = 0
+                for x in firstX...lastX where isInk(x, row) { painted += 1 }
+                if Double(painted) / Double(lastX - firstX + 1) > 0.86 { return true }
+            }
+            return false
+        }
+        for (index, left) in runs.enumerated() {
+            for right in runs.dropFirst(index + 1) {
+                guard right.x - left.x >= 20,
+                    abs(right.first - left.first) <= 2, abs(right.last - left.last) <= 2 else { continue }
+                let top = (left.first + right.first) / 2
+                let bottom = (left.last + right.last) / 2
+                if connectedRow(near: top, from: left.x, to: right.x)
+                    && connectedRow(near: bottom, from: left.x, to: right.x) { return true }
+            }
+        }
+        return false
+    }
+
     private func attach(_ image: UIImage, name: String) {
         let attachment = XCTAttachment(image: image); attachment.name = name; attachment.lifetime = .keepAlways
         add(attachment)
@@ -681,6 +815,33 @@ private struct ValueReferenceSurface: View {
         }
         .font(.system(size: 14)).foregroundStyle(Color.black).background(Color.white)
         .frame(width: 400)
+    }
+}
+
+@MainActor
+private struct HybridCaptionReferenceSurface: View {
+    static let entries: [(String, EditorActionPictograph)] = [
+        ("Add bar after", .addMeasureAfter), ("Add Inside Repeat", .addInsideRepeat),
+        ("Add After Repeat", .addAfterRepeat), ("Add bar stack", .addMultipleMeasures),
+        ("Add opening bar", .addMeasureAtBeginning), ("Double barline", .addDoubleBarline),
+        ("Delete Measure", .deleteMeasure)
+    ]
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Self.entries.indices, id: \.self) { index in
+                HStack(spacing: 0) {
+                    EditorPictographLabel(title: Self.entries[index].0, pictograph: Self.entries[index].1,
+                        showsCaption: true, caption: Self.entries[index].0)
+                        .frame(width: 200, height: 64, alignment: .top)
+                        .accessibilityIdentifier("hybrid-caption-\(index)")
+                    EditorPictographLabel(title: Self.entries[index].0, pictograph: Self.entries[index].1)
+                        .frame(width: 200, height: 64, alignment: .top)
+                        .accessibilityIdentifier("hybrid-icon-\(index)")
+                }
+            }
+        }
+        .environment(\.dynamicTypeSize, .large)
+        .foregroundStyle(Color.black).background(Color.white).frame(width: 400)
     }
 }
 

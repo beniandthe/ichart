@@ -2,7 +2,7 @@
 
 FIX-047/API recognition is parked at the user's direction. The dedicated chat is `iChart API Recognition — Parked` (`01a22cb6-3d62-7643-b8cd-00518f7586b8`), branch `codex/park/api-recognition-20261130`, frozen parking head `91daa34e27557ebc3ec82d9993e2e8fcad8f4851`. Preserve its source bundles, deployed218server snapshot, model results and source-recovery notes. Do not run further API experiments from this docket.
 
-Active app work uses `codex/fix056-pictographic-editor-20261130` in `.build/offline-readiness-20261130/source`, continuing verified Build219 (`5fb386d50fa9ee0c0864404d59c8a8066f771558`) and the restored offline checkpoint. The app factory supplies no cloud reader in Debug or Release. API work remains parked; no backend rollout or paid activation is part of these fixes.
+Active app work uses `codex/fix056-hybrid-controls-20261130` in `.build/offline-readiness-20261130/source`, continuing verified Build219 (`5fb386d50fa9ee0c0864404d59c8a8066f771558`) and the restored offline checkpoint. The app factory supplies no cloud reader in Debug or Release. API work remains parked; no backend rollout or paid activation is part of these fixes.
 
 The full temporary216–218app-source checkout is unavailable; surviving deltas and evidence are preserved, so do not call that source fully recovered. This does not block native app fixes on the recovered complete checkpoint. No app-store/release readiness claim is made from the source change alone.
 
@@ -10,7 +10,7 @@ The full temporary216–218app-source checkout is unavailable; surviving deltas 
 
 Current app checkpoint: **Build 222 installed** from `e4e52fbd9519e06cd16dba677ea2f92b9c456089`; 1,050 selected native checks pass. Fresh stopped backups and five direct preservation checks retain 35 charts, 856 ink archives, 41 PDFs, one project and three setlists. The user replied “ok great” and requested the next UI pass; no new individual saved-state check is inferred from that acknowledgment.
 
-- **FIX-056 · P2 · Pictographic chart editor.** User chose the whole chart editor first: toolbar, Quick Actions, selected-object controls and editor actions. Replace command words with recognizable shared objects/symbols; move uses separate horizontal arrows, lengthen a connected double-ended arrow, and height opposing vertical arrows. Preserve data/choice names, accessible semantics, 44-point full-box targets, raised tap feedback, action/gesture behavior, fixed staff layout and uninterrupted Write & Render. Existing Guide/How To explain the new artwork. No Library/account/billing/API rollout belongs to this pass. Implementation and native/visual verification in progress on `codex/fix056-pictographic-editor-20261130`; target Build 223.
+- **FIX-056 · P2 · Pictographic chart editor — hybrid refinement.** Build 223 was installed with exact saved-content preservation. The user accepted the direction and requested less icon-only presentation: readable measure action captions beside pictures, measure drawings without enclosing top/bottom lines, and restored wording in the chart-title settings menu. Build 224 pairs main tool names with pictures, adds concise measure action labels and keeps direct ending arrows. The opening-bar label accurately means the start of the chart. Current work is implementation and native/visual verification in both styles and narrow windows; physical 224 acceptance remains pending.
 
 Earlier follow-up after installed Build221 (both styles; no new writing stops):
 
