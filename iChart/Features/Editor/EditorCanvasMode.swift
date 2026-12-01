@@ -225,19 +225,25 @@ enum EditorCanvasMode: Hashable {
         usesPaperMeasureLayout: Bool = false
     ) -> EditorToolGuidance {
         if self == .chordEntry, usesPaperMeasureLayout {
-            return paperWritingGuidance(manualRenderWithPreview: manualRenderWithPreview)
+            return paperWritingGuidance(layoutStyle: layoutStyle, manualRenderWithPreview: manualRenderWithPreview)
         }
         switch self {
         case .browse:
             var details = [EditorToolGuidanceSection(
-                title: "Chords and cues",
-                text: "Drag a chord with Apple Pencil, then lift to place it. Snap to beat 1 at the first guide, or keep dragging toward the left barline for tighter spacing. Cross the barline to move into the previous measure in the row. Tap a chord to show its side handles. Drag a side handle to resize that chord or tap the red X to delete it. Double-tap a chord to correct it. Tap a cue to see its actions."
+                title: "Chords",
+                text: "Drag a chord with Apple Pencil, then lift to place it. Snap to beat 1 at the first guide, or keep dragging toward the left barline for tighter spacing. Cross the barline to move into the previous measure in the row. Tap a chord to show its side handles. Drag a side handle to resize that chord or tap the red X to delete it. Double-tap a chord to correct it, or select it and choose Correct. After resizing, Reset Width restores its natural width without moving it."
             ), .init(
                 title: "Moving text cues",
-                text: Self.cueMoveGuidance
+                text: "Tap a cue to show Aa (Edit), − (Smaller), + (Larger), and the red X (Delete). Edit changes the whole cue's wording, size, Bold, Italic, or alignment; Apply saves the changes and Cancel keeps the cue unchanged. " + Self.cueMoveGuidance
             ), .init(
                 title: "Space endings and form marks",
-                text: "Tap the item, then drag the opposing vertical arrows to adjust its height. Reset Position restores automatic height. For endings, the separate horizontal arrows (Move) shift the range; the connected horizontal arrow (Lengthen) changes the last measure. These edits keep staff systems and spacing fixed; use System Spacing to change staff spacing."
+                text: "Tap the item, then drag the opposing vertical arrows to adjust its height. After a height change, Reset Position restores automatic height. For endings, the separate horizontal arrows (Move) shift the range; the connected horizontal arrow (Lengthen) changes the last measure. These edits keep staff systems and spacing fixed; use System Spacing to change staff spacing."
+            ), .init(
+                title: "Edit an ending",
+                text: "Tap an ending bracket once to show its handles. Tap the selected bracket again to edit its label, measure range, or open or closed right edge. Apply saves the changes; Cancel keeps the chart unchanged. To remove the ending, use Delete Ending in that panel and confirm."
+            ), .init(
+                title: "Form markers",
+                text: "Tap a form marker, then drag its body left or right. Drag the vertical arrows to change its height. Use Larger, Smaller, or Delete for the selected marker."
             ), Self.layoutPlacementGuide]
             if layoutStyle == .simpleChordSheet || layoutStyle == .rhythmSectionSheet {
                 details.append(Self.measureRowActionsGuide(layoutStyle: layoutStyle))
@@ -249,7 +255,9 @@ enum EditorCanvasMode: Hashable {
                     title: "Move a measure",
                     text: "Tap a measure, then drag its grab handle or an empty part of the selected measure with Apple Pencil. Lift to place it within the system. Chords and attached ink follow. Drag an edge handle to resize. Moving across other measures changes their order. When measures reorder, the dashed outline shows where yours will land."
                 ))
-                if layoutStyle == .rhythmSectionSheet {
+                if usesPaperMeasureLayout {
+                    details.append(Self.paperMeasureResizeGuide)
+                } else if layoutStyle == .rhythmSectionSheet {
                     details.append(Self.rhythmMeasureResizeGuide)
                 }
                 if hasFreeInkArticulations {
@@ -270,7 +278,7 @@ enum EditorCanvasMode: Hashable {
             )
         case .measureEdit:
             var details: [EditorToolGuidanceSection] = [
-                .init(title: "Add measures", text: "Select a measure and tap Add bar after to insert one measure or Add bar stack to choose how many. Add opening bar inserts before the first measure. Double barline adds a double boundary."),
+                .init(title: "Add measures", text: "Select a measure and tap Add bar after to insert one measure or Add bar stack to choose how many. Add opening bar inserts a new measure before the chart's first measure. Add double bar inserts a new measure after the selection with a double right edge."),
                 Self.layoutPlacementGuide,
                 .init(title: "Delete one measure", text: usesPaperMeasureLayout
                     ? "Select the measure, tap Delete Measure…, and confirm the measure shown. The measure and its contents are removed, and the remaining measures close its space. Deleting the last written measure leaves a blank writing row."
@@ -280,12 +288,17 @@ enum EditorCanvasMode: Hashable {
             if layoutStyle == .simpleChordSheet || layoutStyle == .rhythmSectionSheet {
                 details.insert(Self.measureRowActionsGuide(layoutStyle: layoutStyle), at: 2)
             }
+            if usesPaperMeasureLayout {
+                details.insert(Self.paperMeasureResizeGuide, at: 1)
+            }
             if layoutStyle == .rhythmSectionSheet {
                 details[0] = .init(
                     title: "Add measures",
-                    text: "Adding one measure fits it in the row and evens the measure widths, including when the row is full. Add bar stack can extend the chart across rows. Add opening bar inserts before the first measure. Double barline adds a double boundary."
+                    text: "Add bar after inserts one measure and gives the row even widths, including when the row is full. Add bar stack chooses how many measures to insert. Add opening bar inserts a new measure before the chart's first measure. Add double bar inserts a new measure after the selection with a double right edge."
                 )
-                details.insert(Self.rhythmMeasureResizeGuide, at: 1)
+                if !usesPaperMeasureLayout {
+                    details.insert(Self.rhythmMeasureResizeGuide, at: 1)
+                }
             }
             details.insert(.init(
                 title: "Add at the end of a repeat",
@@ -305,7 +318,7 @@ enum EditorCanvasMode: Hashable {
                 steps: ["Tap a measure, then choose a repeat or ending action."],
                 detailsTitle: "Repeats and endings",
                 details: [
-                    .init(title: "Repeat a range", text: "Select the first measure and tap Start Repeat in Quick Actions or Repeats. The Quick Actions button shows its name beside the repeat picture and changes to End Repeat. Tap the last measure and check the highlight. Tap End Repeat where you started. If Quick Actions is hidden, finish with End Repeat in Repeats. Tap Cancel in Repeats to discard the range."),
+                    .init(title: "Repeat a range", text: "Select the first measure and tap Start Repeat in Quick Actions or Repeats. The Quick Actions button shows its name beside the repeat picture and changes to End Repeat. Tap the last measure and check the highlight. Keep that last measure selected, then tap End Repeat in the same controls. If Quick Actions is hidden, finish with End Repeat in Repeats. Tap Cancel in Repeats to discard the pending range without changing the chart."),
                     .init(title: "Repeat one measure", text: "Select a measure and choose Repeat This Measure to place repeat boundaries around it. This differs from a % chord-repeat symbol."),
                     .init(title: "Endings", text: "Use Add Ending to choose a 1st, 2nd, or custom ending. Choose the label and first and last measures, then check the right edge and preview before applying. For a range selected on the page, choose Start 1st Ending Here or Start 2nd Ending Here, then tap the last measure and finish the ending. In Select, drag the separate horizontal arrows to move the ending range, the connected horizontal arrow to change its length, or the opposing vertical arrows to change its height. Staff systems stay fixed."),
                     .init(title: "Remove a repeat", text: "Select the first or last measure of a repeat, then tap Remove Repeat. If repeats share the measure, choose the range to remove."),
@@ -318,8 +331,8 @@ enum EditorCanvasMode: Hashable {
                 steps: ["Tap the starting measure, then choose a time signature above the chart."],
                 detailsTitle: "Time signature guide",
                 details: [
-                    .init(title: "Choose a time signature", text: "Choose the stacked meter numbers, or the editable n/d icon (Custom) to set your own numerator and denominator."),
-                    .init(title: "Choose the scope", text: "The time-signature change starts at the selected measure. Check its scope before applying it.")
+                    .init(title: "Choose a time signature", text: "Choose the stacked meter numbers, or the editable n/d icon (Custom) to choose a numerator from 1 to 24 and a denominator of 2, 4, 8, or 16. Continue opens the scope choices; it does not change the chart yet."),
+                    .init(title: "Choose the scope", text: "The time-signature change starts at the selected measure. Apply Count changes that measure plus the number of Following measures; 0 changes only the selected measure. Missing following measures are added if needed. The previous meter resumes after that span unless another change is already there. To Next Meter preserves the next existing change. To End replaces later time-signature changes. Cancel leaves the chart unchanged.")
                 ]
             )
         case .rhythmicNotationEdit:
@@ -360,7 +373,7 @@ enum EditorCanvasMode: Hashable {
             case .rhythmSectionSheet:
                 details.append(.init(
                     title: "Marks that can convert",
-                    text: "Draw a fermata or accent anywhere, or a marcato (^) near a chord, note, or staff ink. Lift the Pencil and pause to convert. Use Select to move or delete converted marks."
+                    text: "Draw a fermata or accent anywhere. Near a chord, rhythm note, staff ink, or bare staff, the converted mark attaches; in open page space it floats. A marcato (^) needs a nearby chord, rhythm note, or staff ink and otherwise stays handwritten. Lift the Pencil and pause to convert. Use Select to move or delete converted marks."
                 ))
             case .leadSheet:
                 break
@@ -405,8 +418,10 @@ enum EditorCanvasMode: Hashable {
                 steps: ["Tap a measure, then choose a form marker. Moving or resizing a marker leaves staff positions and spacing fixed."],
                 detailsTitle: "Form Markers guide",
                 details: [
-                    .init(title: "Place and adjust", text: "Tap a marker button to add it to the selected measure and return to Select. In Select, drag the marker to move it, or use its controls to resize or delete it. Move the marker to avoid a clash; use System Spacing when you want to change staff spacing.")
-                ]
+                    .init(title: "Place and adjust", text: "Tap a marker button to add it to the selected measure and return to Select. Tap the marker to show its controls. Drag its body left or right, or drag the vertical arrows to change its height. Use Larger, Smaller, or Delete for the selected marker. Move the marker to avoid a clash; use System Spacing when you want to change staff spacing.")
+                ] + RoadmapType.navigationPointMarkerTypes.map {
+                    .init(title: $0.editorMenuDisplayText, text: $0.placementMeaning)
+                }
             )
         }
     }
@@ -420,7 +435,7 @@ enum EditorCanvasMode: Hashable {
 
     private static let layoutPlacementGuide = EditorToolGuidanceSection(
         title: "Layout actions",
-        text: "Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows. Tap the left-pointing chevron beside Quick Actions to give the chart more room. Tap the right-pointing chevron to show the controls again. Tap a measure in Select or Measures to see which actions are available."
+        text: "A system is one row of measures. Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows. Tap the left-pointing chevron beside Quick Actions to give the chart more room. Tap the right-pointing chevron to show the controls again. Tap a measure in Select or Measures to see which actions are available."
     )
 
     private static func measureRowActionsGuide(layoutStyle: ChartLayoutStyle) -> EditorToolGuidanceSection {
@@ -433,6 +448,11 @@ enum EditorCanvasMode: Hashable {
     private static let rhythmMeasureResizeGuide = EditorToolGuidanceSection(
         title: "Resize a Rhythm row",
         text: "Select a measure to show its arrow handles. With Apple Pencil, drag an inside handle to adjust the two neighboring widths. Drag the last measure’s right arrow left to shorten the row. When you release, a lone measure on the next row moves up if its full width fits. Manual row or page breaks and key changes keep their boundaries."
+    )
+
+    private static let paperMeasureResizeGuide = EditorToolGuidanceSection(
+        title: "Resize a written measure",
+        text: "In Select or Measures, tap a measure and drag its edge handles with Apple Pencil. Touching measures share that edge, so resizing adjusts their neighboring widths. A measure drawn away from the row's left edge keeps its placement. Use Join Row Above or Move to Row Below to move measures between rows."
     )
 
     private func chordEntryGuidance(
@@ -478,12 +498,12 @@ enum EditorCanvasMode: Hashable {
         details.append(.init(
             title: "Review prompts",
             text: manualRenderWithPreview
-                ? "Use Review & Render to check chord guesses, enter missing chords, or review an ending's label and measures."
-                : "Use Review Chord to check a chord guess, Fix Writing for unclear or unplaced writing, and Review Ending to check an ending's label and measures."
+                ? "Use Review & Render to check chord guesses, enter missing chords, or review an ending's label and measures. Use Rewrite This Chord, when offered, to clear just that chord's draft strokes and write it again."
+                : "Use Review Chord to check a chord guess, Fix Writing for unclear or unplaced writing, and Review Ending to check an ending's label and measures. Use Rewrite This Chord, when offered, to clear just that chord's draft strokes and write it again."
         ))
         details.append(.init(
             title: "Your source writing",
-            text: "Unplaced ink stays on the page. Rendering replaces only the writing used by the rendered notation. Original chord strokes stay saved with their chords. Clear Draft Ink removes all unrendered writing in Write & Render; rendered notation and Free Ink stay unchanged."
+            text: "Unplaced ink stays on the page. Rendering replaces only the writing used by the rendered notation. Original chord strokes stay saved with their chords. Clear Draft Ink asks for confirmation, then removes all unrendered writing in Write & Render; rendered notation and Free Ink stay unchanged. Use Erase to change only one mark."
         ))
         return .init(
             title: "Turn handwriting into chart notation",
@@ -499,11 +519,11 @@ enum EditorCanvasMode: Hashable {
         )
     }
 
-    private func paperWritingGuidance(manualRenderWithPreview: Bool) -> EditorToolGuidance {
+    private func paperWritingGuidance(layoutStyle: ChartLayoutStyle, manualRenderWithPreview: Bool) -> EditorToolGuidance {
         .init(
             title: "Write your chart",
             steps: [
-                "Write chords and barlines in a blue lane. Closing a measure adds its missing left edge.",
+                "Use Apple Pencil to write chords and barlines in a blue lane. Closing a measure adds its missing left edge.",
                 manualRenderWithPreview
                     ? "Check the previews, then tap Render Chords or Review & Render. Tap Done to finish the row."
                     : "Complete chords render as you continue writing. Pause to finish the last mark, then tap Done to finish the row."
@@ -513,7 +533,8 @@ enum EditorCanvasMode: Hashable {
             details: [
                 Self.onDeviceChordRecognitionGuide,
                 .init(title: "Start anywhere",
-                    text: "New charts have empty writing rows. A starting barline sets the left edge. You can also write a chord first and draw its closing barline; iChart adds a missing single left edge at the start of that measure. Two double barlines enclose one measure. Space enclosed between drawn boundaries is a measure you can select. Barlines can be shorter than the lane. Draw nearly vertical strokes upward or downward; they need not touch the lane edges. Leave a gap between chords and barlines."),
+                    text: "New charts have empty writing rows without printed end barlines. A starting barline sets the left edge. You can also write a chord first and draw its closing barline; iChart adds a missing single left edge at the start of that measure. Two double barlines enclose one measure. Space enclosed between drawn boundaries is a measure you can select. Barlines can be shorter than the lane. Draw nearly vertical strokes upward or downward; they need not touch the lane edges. Leave a gap between chords and barlines."
+                        + (layoutStyle == .rhythmSectionSheet ? " The Rhythm staff stays visible." : "")),
                 .init(title: "Finish the row",
                     text: "Tap Done to finish the row. Newly written measures begun near the left edge fit the available space. Measures drawn farther along, or already positioned in Select, keep their placement. In Select, tap a measure and drag its grab handle to move it, or drag an edge handle to resize. Touching measures share that edge, so resizing adjusts their neighboring widths."),
                 .init(title: "Keep writing",
@@ -522,12 +543,17 @@ enum EditorCanvasMode: Hashable {
                         : "Write chords and barlines in the same pass, including at the right end of a row. Keep suffixes close to their roots. Completed marks render while unfinished writing stays on the page. A lone chord in a newly formed measure sits on beat 1."),
                 .init(title: "Review writing",
                     text: manualRenderWithPreview
-                        ? "Use Review & Render to check chord guesses, correct a chord, or choose an ending's label and measures."
-                        : "Use Review Chord or Review Ending when offered. Your unfinished handwriting stays on the page."),
+                        ? "Use Review & Render to check chord guesses, enter a missing chord, or choose an ending's label and measures. Use Rewrite This Chord, when offered, to clear just that chord's draft strokes and write it again."
+                        : "Use Review Chord for a chord guess, Fix Writing for unclear or unplaced writing, and Review Ending for an ending's label and measures. Use Rewrite This Chord, when offered, to clear just that chord's draft strokes and write it again. Your unfinished handwriting stays on the page; keep writing elsewhere while completed marks render."),
+                .init(title: "Ending brackets",
+                    text: "Draw a long roof near the top of the blue lane across the intended measures, with a short downward hook at the left. Add a right hook for a closed ending, or leave that edge open. "
+                        + (manualRenderWithPreview
+                            ? "Use Review & Render to choose the label and check the measure range and right edge."
+                            : "Use Review Ending when offered to choose the label and check the measure range and right edge.")),
                 .init(title: "Repeats",
-                    text: "Use Repeats for measure and range repeats. Chord-repeat symbols (%) can be handwritten in the lane."),
+                    text: "Use Repeats for measure and range repeats. Chord-repeat symbols (%) can be handwritten in the lane. Drawn bar-and-dot repeat signs are not recognized."),
                 .init(title: "Your source writing",
-                    text: "Rendering replaces only the strokes used by that notation. Original chord strokes stay saved with their chords. Unfinished writing stays in the lane; Free Ink stays on the page.")
+                    text: "Rendering replaces only the strokes used by that notation. Original chord strokes stay saved with their chords. Unfinished writing stays in the lane; Free Ink stays on the page. Clear Draft Ink asks for confirmation, then removes all unrendered Write & Render ink; rendered notation and Free Ink stay unchanged. Use Erase to change only one mark.")
             ])
     }
 

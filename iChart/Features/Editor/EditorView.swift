@@ -439,11 +439,11 @@ enum IChartEditorGuidedTourStep: String, Identifiable {
         case .setup:
             "Choose the page settings, then create a blank page. You can write your own measure boundaries."
         case .writeChords:
-            "Tap Write & Render and use Apple Pencil to write C, F, G, C in a blue lane. Draw single or double barlines between measures. Leave space between chords; completed chords render as you move on. Pause to finish the last mark."
+            "Tap Write & Render. Write C | F | G | C | across a blue lane with Apple Pencil. Each nearly vertical barline closes a measure; iChart adds the first missing left edge. Leave space around chords and barlines. Complete chords render as you move on; pause to finish the last mark."
         case .renderChords:
             "Double-tap a rendered chord with Apple Pencil to edit it. Use Fix Writing if handwriting needs attention. Choose Manual in Rendering to check previews, then use Render Chords or Review & Render. In Review Chords, check each recognition guess."
         case .shapeForm:
-            "Tap Measures. Select a measure, then choose Add bar after or a row action. Try one change, or continue."
+            "Tap Measures, select one of your measures, then try Add bar after. The row layout buttons are in Quick Actions. Try one change, or continue."
         case .addCue:
             "Tap Add Text in Quick Actions, tap where the cue should start, then choose Above or Below. Choose Keyboard to type, or choose Scribble and tap the field with Apple Pencil before writing. Tap Add."
         case .review:
@@ -460,11 +460,11 @@ enum IChartEditorGuidedTourStep: String, Identifiable {
         case .setup:
             "Create Blank Page"
         case .writeChords:
-            "Write & Render • write C, F, G, C"
+            "Write & Render • C | F | G | C |"
         case .renderChords:
             "Check notation • review remaining ink"
         case .shapeForm:
-            "Measures • Add bar after / Row Actions"
+            "Measures • Add bar after"
         case .addCue:
             "Add Text"
         case .review:
@@ -1720,6 +1720,7 @@ struct EditorView: View {
                 identifier: "document-settings-spacing")
 
         case .header:
+            documentSettingsMenuNote("Choose Typed for the title, credit and style note, or Handwritten to write in the page header. Switching keeps both versions; Clear Handwritten Header removes the handwriting.")
             EditorToolMenuRow("Typed", isSelected: chart.headerInputMode == .typed,
                 identifier: "document-settings-header-typed") {
                 activateSelectTool(clearsMeasureSelection: true)
@@ -1737,7 +1738,7 @@ struct EditorView: View {
             }
 
         case .key:
-            documentSettingsMenuNote("Changes the key and chord pitches. Spellings follow the new key and harmony.")
+            documentSettingsMenuNote("Chart Key changes the key and chord pitches. For a change partway through the chart, first select its starting measure in Select, then choose Key Change at Selected Measure. Spellings follow the active key and harmony.")
             documentSettingsNavigationRow("Chart Key", systemImage: "key", page: .chartKey,
                 identifier: "document-settings-chart-key")
             documentSettingsNavigationRow("Key Change at Selected Measure", systemImage: "arrow.triangle.branch",
@@ -1756,6 +1757,7 @@ struct EditorView: View {
             }
 
         case .measureKey:
+            documentSettingsMenuNote("Starts at the selected measure and runs to the next key change or chart end. A new row starts here. On the first measure, this changes Chart Key.")
             keySelectionMenuItems(selectedKey: selectedMeasureDisplayedEffectiveKey, action: handleKeyChangeSelection)
 
         case .instrument:
@@ -1795,6 +1797,7 @@ struct EditorView: View {
             }
 
         case .style:
+            documentSettingsMenuNote("Change this chart's page style. The musical layout stays the same. Export again to save a PDF with the new appearance.")
             ForEach(StylePreset.sheetPresets(for: chart.layoutStyle), id: \.self) { preset in
                 EditorToolMenuRow(preset.sheetDisplayText(for: chart.layoutStyle), preservesValue: true, isSelected: chart.stylePreset == preset,
                     identifier: "document-settings-style-\(preset.rawValue)") {
@@ -1804,6 +1807,7 @@ struct EditorView: View {
             }
 
         case .engraving:
+            documentSettingsMenuNote("Choose notation spacing and stroke weight. Notation Readability adjusts repeat signs and other notation. Changes apply to this chart and future PDF exports.")
             ForEach(EngravingPreset.allCases, id: \.self) { preset in
                 EditorToolMenuRow(preset.displayText, preservesValue: true, isSelected: chart.engravingPreset == preset,
                     identifier: "document-settings-engraving-\(preset.rawValue)") {
@@ -1819,6 +1823,7 @@ struct EditorView: View {
             }
 
         case .spacing:
+            documentSettingsMenuNote("Change the gap between systems. Staff and text sizes stay the same; moving text or marks does not change this spacing.")
             ForEach(StaffSystemDensity.allCases, id: \.self) { density in
                 EditorToolMenuRow(density.displayText, preservesValue: true, isSelected: chart.staffSystemDensity == density,
                     identifier: "document-settings-spacing-\(density.rawValue)") {
@@ -2099,14 +2104,17 @@ struct EditorView: View {
 
     private var renderingModeMenu: some View {
         EditorToolActionMenu(menuIdentifier: "editor-rendering-mode-popover") {
-            EditorToolMenuRow("Automatic — render as you write", pictograph: .automaticRender, isSelected: !manualRenderWithPreview) {
+            EditorToolMenuRow("Automatic — render as you write", pictograph: .automaticRender,
+                valueText: "Automatic — render as you write", isSelected: !manualRenderWithPreview) {
                 manualRenderWithPreview = false
             }
-            EditorToolMenuRow("Manual — check previews, then render", pictograph: .manualRender, isSelected: manualRenderWithPreview) {
+            EditorToolMenuRow("Manual — check previews, then render", pictograph: .manualRender,
+                valueText: "Manual — check previews, then render", isSelected: manualRenderWithPreview) {
                 manualRenderWithPreview = true
             }
         } label: {
-            activeToolMenuLabel(title: manualRenderWithPreview ? "Manual" : "Automatic", systemImage: "slider.horizontal.3")
+            activeToolMenuLabel(title: manualRenderWithPreview ? "Manual" : "Automatic",
+                systemImage: "slider.horizontal.3", showsActionName: true)
         }
         .accessibilityLabel("Rendering: \(manualRenderWithPreview ? "Manual" : "Automatic")")
         .accessibilityHint("Choose automatic rendering between strokes as you move on, or manual previews and render actions")
@@ -2238,7 +2246,7 @@ struct EditorView: View {
         case .repeatEdit:
             if pendingRepeatStart != nil {
                 guidance = guidance.replacingNextAction(usesQuickActionsForRepeatEnd
-                    ? "Tap the last measure, then the closing repeat-bar icon in Quick Actions."
+                    ? "Tap the last measure, then End Repeat in Quick Actions."
                     : "Tap the last measure, then the closing repeat-bar icon (End Repeat).")
             } else if let pendingEndingType {
                 guidance = guidance.replacingNextAction("Tap the last measure, then the numbered ending bracket to finish \(endingToolTitle(for: pendingEndingType)).")
@@ -2574,7 +2582,7 @@ struct EditorView: View {
                 symbol: "square.stack.3d.up", compact: compact, action: handleAddMeasureStackAfterSelectedRequested)
             measureInsertionButton("Add opening bar", symbol: "backward.end", compact: compact,
                 action: handleAddMeasureAtBeginning)
-            measureInsertionButton("Double barline", symbol: "pause", compact: compact,
+            measureInsertionButton("Add double bar", symbol: "pause", compact: compact,
                 action: handleAddDoubleBarlineMeasure)
         }
     }
@@ -3195,13 +3203,30 @@ struct EditorView: View {
         isSelected: Bool = false,
         isDestructive: Bool = false,
         isTourHighlighted: Bool = false,
-        fillsAvailableWidth: Bool = false
+        fillsAvailableWidth: Bool = false,
+        showsActionName: Bool = false
     ) -> some View {
         let selectedBackgroundColor = isDestructive
             ? Color.red
             : Color(red: 0.16, green: 0.38, blue: 0.82)
 
-        return EditorActionLabel(title: title, systemImage: systemImage)
+        return Group {
+            if showsActionName, let picture = EditorActionPictograph.resolve(title: title, systemImage: systemImage) {
+                // Name the rendering mode without widening the writing strip:
+                // its existing 64-point picture slot also holds this caption.
+                VStack(spacing: 1) {
+                    Image(uiImage: picture.templateImage)
+                        .renderingMode(.template).resizable().scaledToFit()
+                        .frame(width: 32, height: 20).accessibilityHidden(true)
+                    Text(title).font(.caption2.weight(.semibold))
+                }
+                .frame(minWidth: 64)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(title)
+            } else {
+                EditorActionLabel(title: title, systemImage: systemImage)
+            }
+        }
             .font(.caption.weight(.semibold))
             .lineLimit(fillsAvailableWidth ? nil : 1)
             .multilineTextAlignment(.center)
@@ -8259,7 +8284,7 @@ private struct MeasureStackInsertionSheetView: View {
     }
 }
 
-private struct TimeSignatureScopeSheetView: View {
+struct TimeSignatureScopeSheetView: View {
     @Environment(\.dismiss) private var dismiss
     let meter: Meter
     var highlightsApplyActions = false
@@ -8269,20 +8294,32 @@ private struct TimeSignatureScopeSheetView: View {
 
     @State private var additionalMeasureCount = 0
 
+    init(meter: Meter, highlightsApplyActions: Bool = false,
+         onApplyCount: @escaping (Int) -> Void,
+         onApplyToEndOfPiece: @escaping () -> Void,
+         onApplyToNextTimeSignature: @escaping () -> Void) {
+        self.meter = meter
+        self.highlightsApplyActions = highlightsApplyActions
+        self.onApplyCount = onApplyCount
+        self.onApplyToEndOfPiece = onApplyToEndOfPiece
+        self.onApplyToNextTimeSignature = onApplyToNextTimeSignature
+    }
+
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 20) {
+            ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Add measures in this time signature?")
+                    Text("How far should this time signature apply?")
                         .font(.headline)
-                    Text("The new \(meter.displayText) starts on the selected measure.")
+                    Text("The new \(meter.displayText) starts on the selected measure. Include following measures below; 0 changes only this measure. Missing measures are added if needed.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
 
                 Stepper(value: $additionalMeasureCount, in: 0...32) {
                     HStack {
-                        Text("Additional measures")
+                        Text("Following measures")
                         Spacer()
                         Text("\(additionalMeasureCount)")
                             .monospacedDigit()
@@ -8294,7 +8331,7 @@ private struct TimeSignatureScopeSheetView: View {
                     onApplyCount(additionalMeasureCount)
                     dismiss()
                 } label: {
-                    EditorPictographLabel(title: "Apply Measure Count", pictograph: .applyMeasureCount)
+                    EditorPictographLabel(title: "Apply Measure Count", pictograph: .applyMeasureCount, showsCaption: true)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
@@ -8302,6 +8339,10 @@ private struct TimeSignatureScopeSheetView: View {
                     isActive: highlightsApplyActions,
                     cornerRadius: 10
                 )
+
+                Text("After a counted range, the earlier meter resumes unless another saved change starts there.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Or choose a span")
@@ -8321,29 +8362,33 @@ private struct TimeSignatureScopeSheetView: View {
                     }
                 }
 
-                Spacer(minLength: 0)
+                Text("To Next Meter keeps the next saved change. To End replaces later time-signature changes.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(24)
+            }
             .navigationTitle("Apply \(meter.displayText)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { dismiss() } label: {
+                    IChartTapFeedbackButton(isRaised: true) { dismiss() } label: {
                         EditorPictographLabel(title: "Cancel", systemImage: "xmark")
-                            .frame(minWidth: 44, minHeight: 44)
+                            .frame(minWidth: 52, minHeight: 48)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel("Cancel")
                 }
             }
         }
-        .presentationDetents([.height(320)])
+        .presentationDetents([.height(380), .large])
     }
 
     @ViewBuilder
     private func bubbleButton(title: String, pictograph: EditorActionPictograph,
                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            EditorPictographLabel(title: title, pictograph: pictograph)
+            EditorPictographLabel(title: title, pictograph: pictograph, showsCaption: true)
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)

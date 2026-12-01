@@ -39,7 +39,7 @@ struct ChartHeaderSheetView: View {
                 Section {
                     EditorSheetInstruction(title: "Set the chart’s heading", steps: [
                         "Tap the keyboard to type, or the pencil for Scribble. Tap the field with Apple Pencil before writing.",
-                        "The checkmark saves the heading; × keeps the existing heading."
+                        "The checkmark saves these fields; × leaves their text unchanged."
                     ])
                     .accessibilityIdentifier("header-sheet-instruction")
                 }

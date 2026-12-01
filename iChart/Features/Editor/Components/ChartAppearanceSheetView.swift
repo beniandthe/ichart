@@ -66,7 +66,7 @@ struct ChartAppearanceSheetView: View {
                 Section {
                     EditorSheetInstruction(title: panel.instructionTitle, steps: [
                         panel.instruction(for: chart.layoutStyle),
-                        "Changes apply immediately to this chart and its exported PDF."
+                        "Changes apply immediately to this chart and to future PDF exports."
                     ] + (panel == .notationFont && !canUsePremiumFonts ? [
                         "Petaluma, MuseJazz, and Finale Jazz require Pro to apply. Fonts already saved in a chart stay in use."
                     ] : []))

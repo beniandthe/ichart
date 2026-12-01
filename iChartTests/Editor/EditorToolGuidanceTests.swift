@@ -195,7 +195,7 @@ final class EditorToolGuidanceTests: XCTestCase {
             XCTAssertTrue(selectGuide.referenceText.contains("Tap a measure in Select or Measures to see which actions are available."))
             XCTAssertTrue(selectGuide.referenceText.contains("Even System Measures"))
             if style == .rhythmSectionSheet {
-                XCTAssertTrue(guidance.referenceText.contains("Adding one measure fits it in the row"))
+                XCTAssertTrue(guidance.referenceText.contains("Add bar after inserts one measure and gives the row even widths"))
                 XCTAssertTrue(guidance.referenceText.contains("When you release, a lone measure on the next row moves up if its full width fits."))
                 XCTAssertTrue(selectGuide.referenceText.contains("Manual row or page breaks and key changes keep their boundaries."))
                 XCTAssertFalse(selectGuide.referenceText.contains("Fill Row"))
@@ -238,9 +238,10 @@ final class EditorToolGuidanceTests: XCTestCase {
                 layoutStyle: style, manualRenderWithPreview: false)
             XCTAssertTrue(guide.referenceText.contains("tap Start Repeat in Quick Actions or Repeats"))
             XCTAssertTrue(guide.referenceText.contains("The Quick Actions button shows its name beside the repeat picture and changes to End Repeat."))
-            XCTAssertTrue(guide.referenceText.contains("Tap End Repeat where you started."))
+            XCTAssertTrue(guide.referenceText.contains("Keep that last measure selected, then tap End Repeat in the same controls."))
+            XCTAssertFalse(guide.referenceText.contains("where you started"))
             XCTAssertTrue(guide.referenceText.contains("If Quick Actions is hidden, finish with End Repeat in Repeats."))
-            XCTAssertTrue(guide.referenceText.contains("Tap Cancel in Repeats to discard the range."))
+            XCTAssertTrue(guide.referenceText.contains("Tap Cancel in Repeats to discard the pending range without changing the chart."))
         }
     }
 
@@ -308,8 +309,8 @@ final class EditorToolGuidanceTests: XCTestCase {
             let meter = EditorCanvasMode.timeSignatureEdit.toolGuidance(
                 layoutStyle: style, manualRenderWithPreview: false)
             XCTAssertTrue(meter.steps.contains("Tap the starting measure, then choose a time signature above the chart."))
-            XCTAssertTrue(meter.referenceText.contains("editable n/d icon (Custom) to set your own numerator and denominator."))
-            XCTAssertTrue(meter.referenceText.contains("Check its scope before applying it."))
+            XCTAssertTrue(meter.referenceText.contains("editable n/d icon (Custom)"))
+            XCTAssertTrue(meter.referenceText.contains("Continue opens the scope choices; it does not change the chart yet."))
         }
     }
 
@@ -328,6 +329,134 @@ final class EditorToolGuidanceTests: XCTestCase {
                 XCTAssertTrue(guidance.referenceText.contains(label), label)
             }
             XCTAssertFalse(guidance.referenceText.contains("Reset Position"))
+        }
+    }
+
+    func testPaperGuideTeachesDrawingRecoveryAndSourceInkWithoutAddingWritingSteps() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for manual in [false, true] {
+                let guide = EditorCanvasMode.chordEntry.toolGuidance(
+                    layoutStyle: style, manualRenderWithPreview: manual, usesPaperMeasureLayout: true)
+                XCTAssertEqual(guide.steps.count, 2)
+                XCTAssertTrue(guide.steps[0].contains("Apple Pencil"))
+                XCTAssertTrue(guide.referenceText.contains("without printed end barlines"))
+                XCTAssertTrue(guide.referenceText.contains("Two double barlines enclose one measure"))
+                XCTAssertEqual(guide.referenceText.contains("The Rhythm staff stays visible"),
+                               style == .rhythmSectionSheet)
+                let endings = try XCTUnwrap(guide.details.first { $0.title == "Ending brackets" })
+                XCTAssertTrue(endings.text.contains("long roof near the top of the blue lane"))
+                XCTAssertTrue(endings.text.contains("short downward hook at the left"))
+                XCTAssertTrue(endings.text.contains("right hook for a closed ending"))
+                XCTAssertTrue(endings.text.contains(manual ? "Review & Render" : "Review Ending"))
+                let recovery = try XCTUnwrap(guide.details.first { $0.title == "Review writing" })
+                XCTAssertTrue(recovery.text.contains("Rewrite This Chord, when offered"))
+                XCTAssertTrue(recovery.text.contains("just that chord's draft strokes"))
+                if manual {
+                    XCTAssertTrue(recovery.text.contains("Review & Render"))
+                    XCTAssertFalse(recovery.text.contains("Fix Writing"))
+                } else {
+                    XCTAssertTrue(recovery.text.contains("Fix Writing for unclear or unplaced writing"))
+                    XCTAssertTrue(recovery.text.contains("keep writing elsewhere"))
+                }
+                let source = try XCTUnwrap(guide.details.first { $0.title == "Your source writing" })
+                XCTAssertTrue(source.text.contains("Original chord strokes stay saved with their chords"))
+                XCTAssertTrue(source.text.contains("Clear Draft Ink asks for confirmation"))
+                XCTAssertTrue(source.text.contains("all unrendered Write & Render ink"))
+                XCTAssertTrue(source.text.contains("rendered notation and Free Ink stay unchanged"))
+                XCTAssertTrue(source.text.contains("Use Erase to change only one mark"))
+                XCTAssertTrue(guide.referenceText.contains("Drawn bar-and-dot repeat signs are not recognized"))
+                XCTAssertFalse(guide.accessibilitySummary.contains("Clear Draft Ink"),
+                               "Recovery detail belongs in Guide, not another required writing step")
+            }
+        }
+    }
+
+    func testMeasureInsertionGuideDistinguishesANewMeasureFromEditingItsBoundary() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for paper in [false, true] {
+                let guide = EditorCanvasMode.measureEdit.toolGuidance(
+                    layoutStyle: style, manualRenderWithPreview: false, usesPaperMeasureLayout: paper)
+                let insertion = try XCTUnwrap(guide.details.first { $0.title == "Add measures" })
+                XCTAssertTrue(insertion.text.contains("Add opening bar inserts a new measure before the chart's first measure"))
+                XCTAssertTrue(insertion.text.contains("Add double bar inserts a new measure after the selection with a double right edge"))
+                XCTAssertFalse(insertion.text.contains("Double barline adds a double boundary"))
+                XCTAssertTrue(guide.referenceText.contains("Add Inside Repeat includes the new measure in the loop"))
+                XCTAssertTrue(guide.referenceText.contains("Add After Repeat puts the new measure after the closing sign"))
+            }
+        }
+    }
+
+    func testWrittenMeasureResizeGuideDoesNotPromiseLegacyAutomaticRowMigration() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for mode in [EditorCanvasMode.browse, .measureEdit] {
+                let guide = mode.toolGuidance(layoutStyle: style, manualRenderWithPreview: false,
+                                              usesPaperMeasureLayout: true)
+                let resize = try XCTUnwrap(guide.details.first { $0.title == "Resize a written measure" })
+                XCTAssertTrue(resize.text.contains("Touching measures share that edge"))
+                XCTAssertTrue(resize.text.contains("Join Row Above or Move to Row Below"))
+                XCTAssertFalse(guide.referenceText.contains("a lone measure on the next row moves up"))
+                XCTAssertNil(guide.details.first { $0.title == "Resize a Rhythm row" })
+            }
+        }
+        let legacy = EditorCanvasMode.measureEdit.toolGuidance(
+            layoutStyle: .rhythmSectionSheet, manualRenderWithPreview: false)
+        XCTAssertTrue(legacy.referenceText.contains("a lone measure on the next row moves up if its full width fits"))
+    }
+
+    func testMeterGuideExplainsTheActualCustomValuesAndAllScopeEffects() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let guide = EditorCanvasMode.timeSignatureEdit.toolGuidance(
+                layoutStyle: style, manualRenderWithPreview: false)
+            XCTAssertEqual(guide.steps.count, 1)
+            let custom = try XCTUnwrap(guide.details.first { $0.title == "Choose a time signature" })
+            XCTAssertTrue(custom.text.contains("numerator from 1 to 24"))
+            XCTAssertTrue(custom.text.contains("denominator of 2, 4, 8, or 16"))
+            XCTAssertTrue(custom.text.contains("Continue opens the scope choices; it does not change the chart yet"))
+            let scope = try XCTUnwrap(guide.details.first { $0.title == "Choose the scope" })
+            XCTAssertTrue(scope.text.contains("Apply Count changes that measure plus the number of Following measures"))
+            XCTAssertTrue(scope.text.contains("0 changes only the selected measure"))
+            XCTAssertTrue(scope.text.contains("Missing following measures are added if needed"))
+            XCTAssertTrue(scope.text.contains("The previous meter resumes after that span unless another change is already there"))
+            XCTAssertTrue(scope.text.contains("To Next Meter preserves the next existing change"))
+            XCTAssertTrue(scope.text.contains("To End replaces later time-signature changes"))
+            XCTAssertTrue(scope.text.contains("Cancel leaves the chart unchanged"))
+        }
+    }
+
+    func testSelectGuideMapsSelectedArtifactSymbolsToTheirRealActions() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let guide = EditorCanvasMode.browse.toolGuidance(
+                layoutStyle: style, manualRenderWithPreview: false)
+            XCTAssertTrue(guide.referenceText.contains("select it and choose Correct"))
+            XCTAssertTrue(guide.referenceText.contains("After resizing, Reset Width restores its natural width without moving it"))
+            let cues = try XCTUnwrap(guide.details.first { $0.title == "Moving text cues" })
+            XCTAssertTrue(cues.text.contains("Aa (Edit), − (Smaller), + (Larger), and the red X (Delete)"))
+            XCTAssertTrue(cues.text.contains("Apply saves the changes and Cancel keeps the cue unchanged"))
+            let endings = try XCTUnwrap(guide.details.first { $0.title == "Edit an ending" })
+            XCTAssertTrue(endings.text.contains("Tap an ending bracket once to show its handles"))
+            XCTAssertTrue(endings.text.contains("Tap the selected bracket again to edit"))
+            XCTAssertTrue(endings.text.contains("Delete Ending in that panel and confirm"))
+            XCTAssertTrue(guide.referenceText.contains("After a height change, Reset Position restores automatic height"))
+            let markers = try XCTUnwrap(guide.details.first { $0.title == "Form markers" })
+            XCTAssertTrue(markers.text.contains("drag its body left or right"))
+            XCTAssertTrue(markers.text.contains("Larger, Smaller, or Delete"))
+            XCTAssertFalse(markers.text.contains("Edit"), "Form markers have no wording editor")
+            XCTAssertFalse(guide.referenceText.contains("dedicated Rhythm tool"))
+        }
+    }
+
+    func testFormGuideReusesEachAvailableMarkersMeaningAndRhythmMarkAnchorsStayPrecise() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let form = EditorCanvasMode.formMarkerEdit.toolGuidance(
+                layoutStyle: style, manualRenderWithPreview: false)
+            for marker in RoadmapType.navigationPointMarkerTypes {
+                let meaning = try XCTUnwrap(form.details.first { $0.title == marker.editorMenuDisplayText })
+                XCTAssertEqual(meaning.text, marker.placementMeaning)
+            }
+            let ink = EditorCanvasMode.freeHand.toolGuidance(
+                layoutStyle: style, manualRenderWithPreview: false)
+            XCTAssertEqual(ink.referenceText.contains("or bare staff"), style == .rhythmSectionSheet)
+            XCTAssertEqual(ink.referenceText.contains("otherwise stays handwritten"), style == .rhythmSectionSheet)
         }
     }
 

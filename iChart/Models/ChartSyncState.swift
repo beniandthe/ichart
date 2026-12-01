@@ -38,7 +38,7 @@ enum ChartSyncState: Equatable {
         case .signedOut:
             return "Charts stay local until you sign in."
         case .requiresPro:
-            return "Upgrade to Pro to back up and restore from cloud."
+            return "Open Settings → Plan to check Pro access for cloud backup and restore."
         case .offline:
             return "Reconnect to back up."
         case .idle:

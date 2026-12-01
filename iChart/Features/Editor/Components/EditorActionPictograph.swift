@@ -33,7 +33,7 @@ enum EditorActionPictograph: Hashable {
         case .addAfterRepeat: return "Add After Repeat"
         case .addMultipleMeasures: return "Add bar stack"
         case .addMeasureAtBeginning: return "Add opening bar"
-        case .addDoubleBarline: return "Double Barline"
+        case .addDoubleBarline: return "Add double bar"
         case .deleteMeasure: return "Delete Measure"
         case .deleteMeasureRange: return "Delete Range"
         case .confirmDeleteRange: return "Delete To"
@@ -82,7 +82,7 @@ enum EditorActionPictograph: Hashable {
         case "Add After Repeat": return .addAfterRepeat
         case "Add Multiple After…", "Add Multiple…", "Add bar stack": return .addMultipleMeasures
         case "Add at Beginning", "Add opening bar": return .addMeasureAtBeginning
-        case "Add Double Barline", "Double barline": return .addDoubleBarline
+        case "Add Double Barline", "Double barline", "Add double bar": return .addDoubleBarline
         case "Delete Measure", "Delete Measure…": return .deleteMeasure
         case "Delete Range…": return .deleteMeasureRange
         case "Delete To": return .confirmDeleteRange

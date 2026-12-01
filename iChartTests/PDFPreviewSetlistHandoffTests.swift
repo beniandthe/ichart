@@ -29,7 +29,7 @@ final class PDFPreviewSetlistHandoffTests: XCTestCase {
         defer { close(window) }
 
         let action = try await node("Add to Setlist", in: window, buttonsOnly: true)
-        let guidance = try await node("Read this saved PDF, Share it, or add it to a setlist.", in: window)
+        let guidance = try await node("Scroll to read this saved PDF. Choose Share to send a copy or Add to Setlist to organize it.", in: window)
         assertVisible(action, in: window)
         assertVisible(guidance, in: window)
         XCTAssertTrue(try NativeAccessibilityLookup.matching(saved.fileSizeText, in: window).isEmpty,
@@ -70,7 +70,7 @@ final class PDFPreviewSetlistHandoffTests: XCTestCase {
             .environment(\.accessibilityEnabled, true))
         let window = try mount(host)
         defer { close(window) }
-        _ = try await node("Check this reading copy, then Share it.", in: window)
+        _ = try await node("Scroll to check this PDF, then choose Share to send a copy.", in: window)
         XCTAssertTrue(try NativeAccessibilityLookup.matching("Add to Setlist", in: window,
             buttonsOnly: true).isEmpty)
         XCTAssertNotNil(try NativeAccessibilityLookup.matching("Share", in: window, buttonsOnly: true).first)

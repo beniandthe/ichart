@@ -8,7 +8,7 @@ final class ChartSyncStateTests: XCTestCase {
         XCTAssertEqual(state.displayText, "Cloud backup requires Pro")
         XCTAssertEqual(
             state.detailText,
-            "Upgrade to Pro to back up and restore from cloud."
+            "Open Settings → Plan to check Pro access for cloud backup and restore."
         )
         XCTAssertEqual(state.systemImageName, "lock.icloud")
         XCTAssertEqual(state.manualSyncTitle, "Requires Pro")

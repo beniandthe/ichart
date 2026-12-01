@@ -200,7 +200,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 try await activate(try await button(label: "Measures", in: mounted))
                 try await wait(mounted) { mounted.canvas?.interactionMode == .measureEdit }
                 try await selectMeasure(ids[0], in: mounted)
-                for title in ["Add bar after", "Add bar stack", "Add opening bar", "Double barline"] {
+                for title in ["Add bar after", "Add bar stack", "Add opening bar", "Add double bar"] {
                     assertBox(try await button(label: title, in: mounted), in: mounted)
                 }
                 try await activate(try await button(label: "Add bar after", in: mounted))
@@ -235,7 +235,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 try await selectMeasure(ids[1], in: mounted)
                 XCTAssertEqual(mounted.canvas?.interactionMode, .measureEdit)
                 let insertionLabels = ["Add Inside Repeat", "Add After Repeat", "Add bar stack",
-                    "Add opening bar", "Double barline"]
+                    "Add opening bar", "Add double bar"]
                 for label in insertionLabels { _ = try await button(label: label, in: mounted) }
                 // Inspect one settled layout, so revealing an offscreen item
                 // cannot masquerade as all five fitting simultaneously.
@@ -892,7 +892,7 @@ private struct HybridCaptionReferenceSurface: View {
     static let entries: [(String, EditorActionPictograph)] = [
         ("Add bar after", .addMeasureAfter), ("Add Inside Repeat", .addInsideRepeat),
         ("Add After Repeat", .addAfterRepeat), ("Add bar stack", .addMultipleMeasures),
-        ("Add opening bar", .addMeasureAtBeginning), ("Double barline", .addDoubleBarline),
+        ("Add opening bar", .addMeasureAtBeginning), ("Add double bar", .addDoubleBarline),
         ("Delete Measure", .deleteMeasure)
     ]
     var body: some View {

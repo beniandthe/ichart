@@ -97,10 +97,10 @@ struct PDFExportPreviewView: View {
     private var exportSummary: some View {
         VStack(alignment: .center, spacing: 10) {
             Text(canCreateEditableChart
-                ? "Read this PDF, Share it, add it to a setlist, or choose Create Editable Chart to review its chords."
+                ? "Scroll to read the PDF. Use Share or Add to Setlist, or choose Create Editable Chart to review its chords."
                 : pdfItemID == nil
-                    ? "Check this reading copy, then Share it."
-                    : "Read this saved PDF, Share it, or add it to a setlist.")
+                    ? "Scroll to check this PDF, then choose Share to send a copy."
+                    : "Scroll to read this saved PDF. Choose Share to send a copy or Add to Setlist to organize it.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -142,10 +142,10 @@ struct PDFExportPreviewView: View {
                 .tint(IChartInterfaceStyle.actionText)
                 .disabled(!canCreateEditableChart)
                 .accessibilityHint(editableChartConversionUnavailableMessage
-                    ?? "Review the chords and measures before saving a new Simple Chord Sheet.")
+                    ?? "Review the chords and measures, then choose Save as New Chart to create a Simple Chord Sheet.")
                 .accessibilityIdentifier("pdf.preview.create-editable-chart")
                 Text(editableChartConversionUnavailableMessage
-                    ?? "For printed chord grids and selectable chords above full-width staff rows in one column.")
+                    ?? "Use a text PDF with selectable chords and clear barlines: a printed chord grid or full-width staff rows in one column.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -205,6 +205,7 @@ struct PDFDocumentView: UIViewRepresentable {
     final class Coordinator {
         var previousURL: URL?
         var previousPageRequest: PageRequest?
+        weak var unavailableLabel: UILabel?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -217,13 +218,37 @@ struct PDFDocumentView: UIViewRepresentable {
         // The document display filter handles dark viewing; keep the original
         // paper/surround light so a dark UIKit trait is not inverted twice.
         pdfView.backgroundColor = UIColor(white: 0.96, alpha: 1)
+        let unavailableLabel = UILabel()
+        unavailableLabel.text = "This PDF couldn’t be opened. Return to PDFs and import a readable, unlocked copy."
+        unavailableLabel.font = .preferredFont(forTextStyle: .body)
+        unavailableLabel.adjustsFontForContentSizeCategory = true
+        unavailableLabel.textColor = .secondaryLabel
+        unavailableLabel.textAlignment = .center
+        unavailableLabel.numberOfLines = 0
+        unavailableLabel.isUserInteractionEnabled = false
+        unavailableLabel.isHidden = true
+        unavailableLabel.accessibilityIdentifier = "pdf.document.unavailable"
+        unavailableLabel.translatesAutoresizingMaskIntoConstraints = false
+        pdfView.addSubview(unavailableLabel)
+        NSLayoutConstraint.activate([
+            unavailableLabel.leadingAnchor.constraint(equalTo: pdfView.leadingAnchor, constant: 16),
+            unavailableLabel.trailingAnchor.constraint(equalTo: pdfView.trailingAnchor, constant: -16),
+            unavailableLabel.centerYAnchor.constraint(equalTo: pdfView.centerYAnchor)
+        ])
+        context.coordinator.unavailableLabel = unavailableLabel
         return pdfView
     }
 
     func updateUIView(_ pdfView: PDFView, context: Context) {
         let coordinator = context.coordinator
         if coordinator.previousURL != url {
-            pdfView.document = PDFDocument(url: url)
+            let document = PDFDocument(url: url)
+            let isReadable = document.map { !$0.isLocked && $0.pageCount > 0 } ?? false
+            pdfView.document = document
+            if let unavailableLabel = coordinator.unavailableLabel {
+                unavailableLabel.isHidden = isReadable
+                pdfView.bringSubviewToFront(unavailableLabel)
+            }
             coordinator.previousURL = url
             coordinator.previousPageRequest = nil
         }
