@@ -443,8 +443,14 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
         }
         .environmentObject(ChartLibraryStore(charts: [chart], selectedChartID: chart.id))
         .environmentObject(IChartPDFLibraryStore(baseDirectory: directory.appendingPathComponent("PDF Library")))
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive })
+        var activeScene: UIWindowScene?
+        for _ in 0..<40 {
+            activeScene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .first { $0.activationState == .foregroundActive }
+            if activeScene != nil { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let scene = try XCTUnwrap(activeScene)
         let previousWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds

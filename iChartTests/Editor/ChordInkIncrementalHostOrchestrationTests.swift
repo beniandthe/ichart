@@ -112,7 +112,7 @@ final class ChordInkIncrementalHostOrchestrationTests: XCTestCase {
         let fRendered = manual ? nil : expectation(description: "earlier chord rendered independently")
         let allRendered = expectation(description: "current later source rendered and cleared")
         let fixture = OriginHandoffTransport(onFirstG: { gStarted.fulfill() })
-        let host = try makeHost(ChordInkRecognizer(), style: style, manual: manual)
+        let host = try await makeHost(ChordInkRecognizer(), style: style, manual: manual)
         host.view.chordInkOnlineRecognizer = fixture
         defer {
             host.view.onChordInkDraftPreviewChanged = nil
@@ -244,7 +244,7 @@ final class ChordInkIncrementalHostOrchestrationTests: XCTestCase {
         let recognizer = HostOrchestrationBlockingRecognizer(blocks: .g, onBlocked: {
             gStarted.fulfill()
         })
-        let host = try makeHost(recognizer)
+        let host = try await makeHost(recognizer)
         defer {
             host.view.onChordInkDraftPreviewChanged = nil
             recognizer.release.signal()
@@ -305,7 +305,7 @@ final class ChordInkIncrementalHostOrchestrationTests: XCTestCase {
         let recognizer = HostOrchestrationBlockingRecognizer(blocks: .f, onBlocked: {
             fStarted.fulfill()
         })
-        let host = try makeHost(recognizer)
+        let host = try await makeHost(recognizer)
         defer {
             host.view.onChordInkDraftPreviewChanged = nil
             recognizer.release.signal()
@@ -375,8 +375,14 @@ final class ChordInkIncrementalHostOrchestrationTests: XCTestCase {
         let coordinator: ChordInkDraftRenderCoordinator
     }
 
+    private func nextMainTurn() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+
     private func makeHost(_ recognizer: any ChordInkRecognizing,
-        style: ChartLayoutStyle = .simpleChordSheet, manual: Bool = false) throws -> Host {
+        style: ChartLayoutStyle = .simpleChordSheet, manual: Bool = false) async throws -> Host {
         var chart = Chart.draft(title: "Incremental host orchestration", layoutStyle: style)
         chart.completeInitialSetup(title: chart.title, key: .cMajor,
             meter: Meter(numerator: 4, denominator: 4), staffStyle: .fiveLine, startingMeasureCount: 4)
@@ -395,6 +401,8 @@ final class ChordInkIncrementalHostOrchestrationTests: XCTestCase {
         view.setNeedsLayout()
         view.layoutIfNeeded()
         let canvas = try XCTUnwrap(view.subviews.compactMap { $0 as? PKCanvasView }.last)
+        // Canvas visibility and responder admission finish after the representable turn.
+        await nextMainTurn()
         XCTAssertFalse(canvas.isHidden)
         XCTAssertTrue(canvas.isUserInteractionEnabled)
         XCTAssertGreaterThan(canvas.bounds.width, 0)

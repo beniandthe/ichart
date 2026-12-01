@@ -13,7 +13,7 @@ final class ChordInkDraftLiveRenderTests: XCTestCase {
     func testCompleteLiveSourceIsConsumedAndReturnedChartContainsEventsInBothStyles() async throws {
         for style in styles {
             let chart = makeChart(style)
-            let host = try makeHost(chart)
+            let host = try await makeHost(chart)
             defer { host.window.isHidden = true }
             host.canvas.drawing = drawing()
             host.view.canvasViewDrawingDidChange(host.canvas)
@@ -43,7 +43,7 @@ final class ChordInkDraftLiveRenderTests: XCTestCase {
             let stored = try PKDrawing(data: XCTUnwrap(chart.pageHandwrittenChordData))
             let state = makeState(chart, drawing: stored, pageSize: pageSize)
             XCTAssertTrue(ChordInkDraftSourceCoveragePolicy.hasCompleteCoverage(chart: chart, state: state))
-            let host = try makeHost(chart)
+            let host = try await makeHost(chart)
             defer { host.window.isHidden = true }
             host.canvas.drawing = PKDrawing(strokes: stored.strokes + [stroke(90)])
             host.view.canvasViewDrawingDidChange(host.canvas)
@@ -66,7 +66,7 @@ final class ChordInkDraftLiveRenderTests: XCTestCase {
     func testActualDrawingClearsEvenWhenDelegateHasNotUpdatedCachedStrokeCount() async throws {
         for style in styles {
             let chart = makeChart(style)
-            let host = try makeHost(chart)
+            let host = try await makeHost(chart)
             defer { host.window.isHidden = true }
             XCTAssertTrue(host.canvas.drawing.strokes.isEmpty)
             let delegate = host.canvas.delegate
@@ -89,7 +89,7 @@ final class ChordInkDraftLiveRenderTests: XCTestCase {
     func testActiveToolRejectsRenderAndEndUsingToolAllowsCompleteSource() async throws {
         for style in styles {
             let chart = makeChart(style)
-            let host = try makeHost(chart)
+            let host = try await makeHost(chart)
             defer { host.window.isHidden = true }
             host.canvas.drawing = drawing()
             host.view.canvasViewDrawingDidChange(host.canvas)
@@ -111,7 +111,7 @@ final class ChordInkDraftLiveRenderTests: XCTestCase {
     func testWrongChartWrongScopeAndUnavailableResidentScopeNeverClearLiveInk() async throws {
         for style in styles {
             let chart = makeChart(style)
-            let host = try makeHost(chart)
+            let host = try await makeHost(chart)
             defer { host.window.isHidden = true }
             host.canvas.drawing = drawing()
             host.view.canvasViewDrawingDidChange(host.canvas)
@@ -155,7 +155,13 @@ final class ChordInkDraftLiveRenderTests: XCTestCase {
         let window: UIWindow
     }
 
-    private func makeHost(_ chart: Chart) throws -> Host {
+    private func nextMainTurn() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+
+    private func makeHost(_ chart: Chart) async throws -> Host {
         let view = LeadSheetCanvasUIKitView(frame: CGRect(origin: .zero, size: pageSize))
         view.recognizesChordInk = false
         view.chart = chart
@@ -170,6 +176,8 @@ final class ChordInkDraftLiveRenderTests: XCTestCase {
         let canvases = view.subviews.compactMap { $0 as? PKCanvasView }
         XCTAssertEqual(canvases.count, 3)
         let canvas = try XCTUnwrap(canvases.last)
+        // Canvas visibility and responder admission finish after the representable turn.
+        await nextMainTurn()
         XCTAssertFalse(canvas.isHidden, "The real chord authoring surface must be active")
         XCTAssertTrue(canvas.isUserInteractionEnabled)
         XCTAssertGreaterThan(canvas.bounds.width, 0)

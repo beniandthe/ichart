@@ -101,6 +101,11 @@ final class CanvasTapRoutingWithoutDecorationTests: XCTestCase {
             let host = mount(original)
             defer { host.close() }
             let canvas = host.canvas
+            let originalLayout = layout(canvas)
+            let expectedPageCoordinateSpace = try XCTUnwrap(
+                LeadSheetPersistentInkCoordinateSpacePolicy.pageCoordinateSpace(
+                    for: originalLayout,
+                    relativeTo: LeadSheetActiveInkScope.pageWritingFrame(for: originalLayout)))
             let emptyPoint = CGPoint(x: 5, y: canvas.bounds.maxY - 20)
             try sendSelectionAction(at: emptyPoint, in: canvas)
             assertNoCanvasTapDecoration(canvas)
@@ -121,13 +126,28 @@ final class CanvasTapRoutingWithoutDecorationTests: XCTestCase {
             let target = try measure(original.measures[1].id, in: canvas)
             try selectionTap(at: CGPoint(x: target.frame.midX, y: target.frame.midY), type: .pencil, in: canvas)
             assertNoCanvasTapDecoration(canvas)
+            XCTAssertEqual(canvas.chart, original,
+                "Ignored taps must preserve every chart field before the first empty Free Ink session")
             canvas.interactionMode = .freeHand
             let authoring = try XCTUnwrap(canvas.subviews.compactMap { $0 as? PKCanvasView }.last)
             canvas.canvasViewDidBeginUsingTool(authoring)
             assertNoCanvasTapDecoration(canvas)
             canvas.canvasViewDidEndUsingTool(authoring)
             assertNoCanvasTapDecoration(canvas)
+            // Leaving Free Ink synchronously commits the outgoing page metadata.
             canvas.interactionMode = .browse
+            let afterEmptySession = canvas.chart
+            XCTAssertNil(afterEmptySession.pageHandwrittenNotationData,
+                "An empty Free Ink session must not fabricate drawing bytes")
+            XCTAssertEqual(afterEmptySession.pageHandwrittenNotationCoordinateSpace,
+                expectedPageCoordinateSpace)
+            // The first empty Free Ink session retains fixed-paper geometry.
+            // Only that exact metadata and its update timestamp may change.
+            var expectedAfterEmptySession = original
+            expectedAfterEmptySession.pageHandwrittenNotationCoordinateSpace = expectedPageCoordinateSpace
+            expectedAfterEmptySession.updatedAt = afterEmptySession.updatedAt
+            XCTAssertEqual(afterEmptySession, expectedAfterEmptySession,
+                "Ignored input must preserve every other chart field and source archive")
             let glyph = try XCTUnwrap(layout(canvas).systems.flatMap(\.measures).flatMap(\.chordLayouts).first)
             let body = CGPoint(x: glyph.frame.midX, y: glyph.frame.midY)
             let overlayTap = try installedRenderedTap(canvas)
@@ -141,7 +161,8 @@ final class CanvasTapRoutingWithoutDecorationTests: XCTestCase {
             pan.simulatedState = .cancelled
             canvas.handleRenderedObjectMovePan(pan)
             assertNoCanvasTapDecoration(canvas)
-            XCTAssertEqual(canvas.chart, original)
+            XCTAssertEqual(canvas.chart, afterEmptySession,
+                "Cancelling the drag must preserve the complete established chart, including its timestamp")
         }
     }
 

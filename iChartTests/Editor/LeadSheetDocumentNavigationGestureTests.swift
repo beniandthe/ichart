@@ -11,8 +11,8 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
     private let documentSize = CGSize(width: 932, height: 2_400)
     private let viewportSize = CGSize(width: 820, height: 620)
 
-    func testInstalledNavigationRecognizersKeepSingleContactVerticalAndTwoFingerNativeNavigation() throws {
-        let host = try makeHost()
+    func testInstalledNavigationRecognizersKeepSingleContactVerticalAndTwoFingerNativeNavigation() async throws {
+        let host = try await makeHost()
         defer { host.window.isHidden = true }
         let vertical = try verticalPan(in: host.viewport)
         let nativePan = host.viewport.panGestureRecognizer
@@ -37,7 +37,7 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
             "Vertical navigation cannot simultaneously claim a PencilKit writing contact")
 
         for mode in [EditorCanvasMode.chordEntry, .freeHand, .headerEntry, .noteEdit, .browse] {
-            setMode(mode, on: host)
+            await setMode(mode, on: host)
             XCTAssertTrue(try verticalPan(in: host.viewport) === vertical,
                 "Tool changes must retain one installed vertical recognizer")
             XCTAssertTrue(nativePan.delegate === nativeDelegate,
@@ -55,8 +55,8 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
         }
     }
 
-    func testActiveVerticalDelegateAcceptsFingerOnPaperAndPencilMarginButRejectsPencilWriting() throws {
-        let host = try makeHost()
+    func testActiveVerticalDelegateAcceptsFingerOnPaperAndPencilMarginButRejectsPencilWriting() async throws {
+        let host = try await makeHost()
         defer { host.window.isHidden = true }
         let vertical = try verticalPan(in: host.viewport)
         let writing = try firstWritingPoint(in: host)
@@ -79,13 +79,13 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
         XCTAssertTrue(try receives(vertical, touchType: .direct, at: margin, in: host.canvas))
     }
 
-    func testModeChangesRouteAgainstTheCurrentFreeInkHeaderAndNoteSelectionRegions() throws {
-        let host = try makeHost()
+    func testModeChangesRouteAgainstTheCurrentFreeInkHeaderAndNoteSelectionRegions() async throws {
+        let host = try await makeHost()
         defer { host.window.isHidden = true }
         let vertical = try verticalPan(in: host.viewport)
 
         for mode in [EditorCanvasMode.freeHand, .headerEntry, .noteEdit, .chordEntry] {
-            setMode(mode, on: host)
+            await setMode(mode, on: host)
             let writing = try firstWritingPoint(in: host)
             let margin = CGPoint(x: 2, y: writing.y)
             XCTAssertFalse(try receives(vertical, touchType: .pencil, at: writing, in: host.canvas), mode.telemetryValue)
@@ -94,8 +94,8 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
         }
     }
 
-    func testVerticalActionChangesOnlyYOffsetAndPreservesExactInkAndChartWhileHonoringScrollLocks() throws {
-        let host = try makeHost()
+    func testVerticalActionChangesOnlyYOffsetAndPreservesExactInkAndChartWhileHonoringScrollLocks() async throws {
+        let host = try await makeHost()
         defer { host.window.isHidden = true }
         host.inkCanvas.drawing = sourceDrawing()
         let inkBefore = host.inkCanvas.drawing.dataRepresentation()
@@ -140,8 +140,8 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
             "Navigation must not consume or reclassify source ink")
     }
 
-    func testDeviceVerticalDelegateAllowsFingerOverChordsAndResizeHandles() throws {
-        let host = try makeHost(withRenderedChord: true, inputEnvironment: .device)
+    func testDeviceVerticalDelegateAllowsFingerOverChordsAndResizeHandles() async throws {
+        let host = try await makeHost(withRenderedChord: true, inputEnvironment: .device)
         defer { host.window.isHidden = true }
         let vertical = try verticalPan(in: host.viewport)
         let layout = self.layout(for: host)
@@ -152,7 +152,7 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
             "Finger navigation must work over a rendered chord")
 
         for mode in [EditorCanvasMode.browse, .measureEdit] {
-            setMode(mode, on: host)
+            await setMode(mode, on: host)
             host.canvas.selectedMeasureID = nil
             let modeLayout = self.layout(for: host)
             // An empty source measure can still contain a neighboring long
@@ -193,12 +193,12 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
         XCTAssertTrue(try receives(vertical, touchType: .direct, at: handlePoint, in: host.canvas))
     }
 
-    func testDeviceRoutesChordEditingToPencilAndFingerToScrollInBothStyles() throws {
+    func testDeviceRoutesChordEditingToPencilAndFingerToScrollInBothStyles() async throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
-            let host = try makeHost(withRenderedChord: true, renderedChordText: "C",
+            let host = try await makeHost(withRenderedChord: true, renderedChordText: "C",
                 style: style, inputEnvironment: .device)
             defer { host.window.isHidden = true }
-            setMode(.browse, on: host)
+            await setMode(.browse, on: host)
             let chartBefore = host.canvas.chart
             let layout = self.layout(for: host)
             let chord = try XCTUnwrap(layout.systems.flatMap(\.measures).flatMap(\.chordLayouts).first)
@@ -231,8 +231,8 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
         }
     }
 
-    func testSimulatorRenderedChordDoubleTapRoutesExactEventWithoutDrawingOrConsumingSource() throws {
-        let host = try makeHost(withRenderedChord: true, inputEnvironment: .simulator)
+    func testSimulatorRenderedChordDoubleTapRoutesExactEventWithoutDrawingOrConsumingSource() async throws {
+        let host = try await makeHost(withRenderedChord: true, inputEnvironment: .simulator)
         defer { host.window.isHidden = true }
         let overlay = try XCTUnwrap(host.canvas.subviews.compactMap { $0 as? RenderedEditHitOverlayView }.first)
         let doubleTap = try XCTUnwrap(overlay.gestureRecognizers?.compactMap { $0 as? UITapGestureRecognizer }
@@ -265,16 +265,16 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
         XCTAssertEqual(host.inkCanvas.drawing.dataRepresentation(), pendingInkBefore)
     }
 
-    func testNarrowCDoubleTapUsesVisibleGlyphInsteadOfPaddedDeleteOrResizeControls() throws {
-        try assertNarrowChordDoubleTap("C")
+    func testNarrowCDoubleTapUsesVisibleGlyphInsteadOfPaddedDeleteOrResizeControls() async throws {
+        try await assertNarrowChordDoubleTap("C")
     }
 
-    func testNarrowGDoubleTapUsesVisibleGlyphInsteadOfPaddedDeleteOrResizeControls() throws {
-        try assertNarrowChordDoubleTap("G")
+    func testNarrowGDoubleTapUsesVisibleGlyphInsteadOfPaddedDeleteOrResizeControls() async throws {
+        try await assertNarrowChordDoubleTap("G")
     }
 
-    private func assertNarrowChordDoubleTap(_ text: String) throws {
-        let host = try makeHost(withRenderedChord: true, renderedChordText: text, inputEnvironment: .simulator)
+    private func assertNarrowChordDoubleTap(_ text: String) async throws {
+        let host = try await makeHost(withRenderedChord: true, renderedChordText: text, inputEnvironment: .simulator)
         defer { host.window.isHidden = true }
         host.inkCanvas.drawing = sourceDrawing()
         let sourceBefore = host.canvas.chart.measures.flatMap(\.chordEvents).map(\.sourceInkData)
@@ -377,12 +377,18 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
         let inkCanvas: LeadSheetScopedInkCanvasView
     }
 
+    private func nextMainTurn() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+
     private func makeHost(
         withRenderedChord: Bool = false,
         renderedChordText: String = "Cmaj7/E",
         style: ChartLayoutStyle = .simpleChordSheet,
         inputEnvironment: LeadSheetLiveInkInputPolicy.RuntimeEnvironment = .device
-    ) throws -> Host {
+    ) async throws -> Host {
         var chart = Chart.draft(title: "Document navigation", layoutStyle: style)
         chart.completeInitialSetup(title: chart.title, key: .cMajor,
             meter: Meter(numerator: 4, denominator: 4), staffStyle: .fiveLine, startingMeasureCount: 32)
@@ -410,18 +416,21 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
         canvas.setNeedsLayout()
         canvas.layoutIfNeeded()
         let ink = try XCTUnwrap(canvas.subviews.compactMap { $0 as? LeadSheetScopedInkCanvasView }.first)
+        // Canvas visibility and responder admission finish after the representable turn.
+        await nextMainTurn()
         ink.drawingPolicy = .pencilOnly
         XCTAssertFalse(ink.isHidden)
         XCTAssertTrue(ink.isUserInteractionEnabled)
         return Host(window: window, viewport: viewport, canvas: canvas, inkCanvas: ink)
     }
 
-    private func setMode(_ mode: EditorCanvasMode, on host: Host) {
+    private func setMode(_ mode: EditorCanvasMode, on host: Host) async {
         host.canvas.interactionMode = mode
         host.viewport.update(documentID: host.canvas.chart.id, documentSize: documentSize, interactionMode: mode)
         host.viewport.layoutIfNeeded()
         host.canvas.setNeedsLayout()
         host.canvas.layoutIfNeeded()
+        await nextMainTurn()
         // The simulator deliberately permits finger ink. This fixture checks
         // the physical iPad's Pencil-only routing without changing that policy.
         host.inkCanvas.drawingPolicy = .pencilOnly

@@ -13,7 +13,7 @@ final class ChordInkAutomaticLiveRenderTests: XCTestCase {
     private let inputAt = Date(timeIntervalSinceReferenceDate: 100)
 
     func testActiveToolRejectsAutomaticConsumptionUntilFreshPenUp() async throws {
-        let host = try makeHost(chart())
+        let host = try await makeHost(chart())
         defer { host.window.isHidden = true }
         installDrawing(on: host)
         let state = state(host.view.chart, drawing: host.canvas.drawing)
@@ -37,7 +37,7 @@ final class ChordInkAutomaticLiveRenderTests: XCTestCase {
     }
 
     func testChangingWorkflowDisarmsOldDeadlineAndFreshInputCanRender() async throws {
-        let host = try makeHost(chart())
+        let host = try await makeHost(chart())
         defer { host.window.isHidden = true }
         installDrawing(on: host)
         let state = state(host.view.chart, drawing: host.canvas.drawing)
@@ -68,7 +68,7 @@ final class ChordInkAutomaticLiveRenderTests: XCTestCase {
         var savedChart = chart()
         _ = savedChart.setPageHandwrittenChordDrawing(drawing().dataRepresentation(),
             coordinateSpace: PersistentInkCoordinateSpace(size: pageSize))
-        let host = try makeHost(savedChart)
+        let host = try await makeHost(savedChart)
         defer { host.window.isHidden = true }
         XCTAssertFalse(host.canvas.drawing.strokes.isEmpty)
         let state = state(host.view.chart, drawing: host.canvas.drawing)
@@ -85,7 +85,7 @@ final class ChordInkAutomaticLiveRenderTests: XCTestCase {
     }
 
     func testSelectiveLiveConsumptionPreservesUnresolvedInkAndRejectsRepeatedOldCallback() async throws {
-        let host = try makeHost(chart())
+        let host = try await makeHost(chart())
         defer { host.window.isHidden = true }
         installDrawing(on: host)
         var state = state(host.view.chart, drawing: host.canvas.drawing)
@@ -119,7 +119,7 @@ final class ChordInkAutomaticLiveRenderTests: XCTestCase {
     }
 
     func testMissingCensusRefusesButUnchangedPrefixCommitsOnlyItsExactSource() async throws {
-        let host = try makeHost(chart())
+        let host = try await makeHost(chart())
         defer { host.window.isHidden = true }
         installDrawing(on: host)
         let firstState = state(host.view.chart, drawing: host.canvas.drawing)
@@ -185,7 +185,7 @@ final class ChordInkAutomaticLiveRenderTests: XCTestCase {
     }
 
     func testCurrentCensusLetsTrustedFRenderImmediatelyWhileGIsStillCollecting() async throws {
-        let host = try makeHost(chart())
+        let host = try await makeHost(chart())
         defer { host.window.isHidden = true }
         installDrawing(on: host)
         var state = state(host.view.chart, drawing: host.canvas.drawing, texts: ["F", "G"])
@@ -220,7 +220,7 @@ final class ChordInkAutomaticLiveRenderTests: XCTestCase {
     }
 
     func testEditingEarlierSourceInvalidatesPrefixPermissionAtBothCompletionTimes() async throws {
-        let host = try makeHost(chart())
+        let host = try await makeHost(chart())
         defer { host.window.isHidden = true }
         installDrawing(on: host)
         let before = state(host.view.chart, drawing: host.canvas.drawing, texts: ["F", "G"])
@@ -244,7 +244,7 @@ final class ChordInkAutomaticLiveRenderTests: XCTestCase {
     }
 
     func testUnchangedFPrefixConsumesOnlyFWhileNewGSourceAwaitsCurrentCensus() async throws {
-        let host = try makeHost(chart())
+        let host = try await makeHost(chart())
         defer { host.window.isHidden = true }
         installDrawing(on: host)
         var before = state(host.view.chart, drawing: host.canvas.drawing, texts: ["F", "G"])
@@ -316,7 +316,7 @@ final class ChordInkAutomaticLiveRenderTests: XCTestCase {
                 await telemetry.service.consentDidChange()
             }
             for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
-                let automatic = try makeHost(chart(style), recognizer: AutomaticLiveRenderNoReadRecognizer())
+                let automatic = try await makeHost(chart(style), recognizer: AutomaticLiveRenderNoReadRecognizer())
                 windows.append(automatic.window)
                 automatic.view.canvasViewDidBeginUsingTool(automatic.canvas)
                 installDrawing(on: automatic)
@@ -340,7 +340,7 @@ final class ChordInkAutomaticLiveRenderTests: XCTestCase {
                     expected: PKDrawing(strokes: [source.strokes[0]]),
                     current: try PKDrawing(data: XCTUnwrap(committed.sourceInkData))))
 
-                let reviewed = try makeHost(chart(style), recognizer: AutomaticLiveRenderNoReadRecognizer())
+                let reviewed = try await makeHost(chart(style), recognizer: AutomaticLiveRenderNoReadRecognizer())
                 windows.append(reviewed.window)
                 installDrawing(on: reviewed)
                 let reviewedSource = reviewed.canvas.drawing
@@ -356,7 +356,7 @@ final class ChordInkAutomaticLiveRenderTests: XCTestCase {
                 XCTAssertTrue(ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(
                     expected: reviewedSource, current: PKDrawing(strokes: archives)))
 
-                let refused = try makeHost(chart(style), recognizer: AutomaticLiveRenderNoReadRecognizer())
+                let refused = try await makeHost(chart(style), recognizer: AutomaticLiveRenderNoReadRecognizer())
                 windows.append(refused.window)
                 installDrawing(on: refused)
                 var unfinished = state(refused.view.chart, drawing: refused.canvas.drawing)
@@ -444,7 +444,13 @@ final class ChordInkAutomaticLiveRenderTests: XCTestCase {
         let coordinator: ChordInkDraftRenderCoordinator
     }
 
-    private func makeHost(_ chart: Chart, recognizer: (any ChordInkRecognizing)? = nil) throws -> Host {
+    private func nextMainTurn() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+
+    private func makeHost(_ chart: Chart, recognizer: (any ChordInkRecognizing)? = nil) async throws -> Host {
         let view: LeadSheetCanvasUIKitView
         if let recognizer {
             view = LeadSheetCanvasUIKitView(frame: CGRect(origin: .zero, size: pageSize),
@@ -466,6 +472,8 @@ final class ChordInkAutomaticLiveRenderTests: XCTestCase {
         view.setNeedsLayout()
         view.layoutIfNeeded()
         let canvas = try XCTUnwrap(view.subviews.compactMap { $0 as? PKCanvasView }.last)
+        // Canvas visibility and responder admission finish after the representable turn.
+        await nextMainTurn()
         XCTAssertFalse(canvas.isHidden)
         XCTAssertTrue(canvas.isUserInteractionEnabled)
         XCTAssertGreaterThan(canvas.bounds.width, 0)

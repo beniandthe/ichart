@@ -121,8 +121,18 @@ final class AnnotationFormattingVisualTests: XCTestCase {
         .environmentObject(store)
         .environmentObject(IChartPDFLibraryStore(baseDirectory: directory.appendingPathComponent("PDF Library")))
         .environment(\.accessibilityEnabled, true)
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive })
+        // Hosted XCTest can start while its existing app scene is still
+        // foregroundInactive. Attach only after that real scene is ready;
+        // appearance and control-reachability deadlines below stay unchanged.
+        var activeScene: UIWindowScene?
+        for _ in 0..<40 {
+            activeScene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .first { $0.activationState == .foregroundActive }
+            if activeScene != nil { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let scene = try XCTUnwrap(activeScene,
+            "The hosted app must have an active scene before mounting annotation formatting")
         let previousKey = scene.windows.first(where: \.isKeyWindow)
         let host = FormattingVisualHostingController(rootView: root.frame(width: width)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading))

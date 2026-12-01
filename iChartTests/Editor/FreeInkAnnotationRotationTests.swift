@@ -100,12 +100,12 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
         assertSameGeometry(second, PKDrawing(strokes: Array(rotated.strokes.suffix(2))))
     }
 
-    func testDirtyFreeInkRotationSaveAndReopenKeepsPhraseGeometryAcrossV1Styles() throws {
+    func testDirtyFreeInkRotationSaveAndReopenKeepsPhraseGeometryAcrossV1Styles() async throws {
         let portrait = CGSize(width: 800, height: 1_400)
         let landscape = CGSize(width: 1_200, height: 1_200)
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet, .leadSheet] {
             for (sourceSize, targetSize) in [(landscape, portrait), (portrait, landscape)] {
-                let host = try makeHost(chart: makeChart(style), pageSize: sourceSize, mode: .freeHand)
+                let host = try await makeHost(chart: makeChart(style), pageSize: sourceSize, mode: .freeHand)
                 defer { host.window.isHidden = true }
                 let original = phrase(x: 220, y: 700)
                 host.authoring.drawing = original
@@ -131,7 +131,7 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
 
                 let decoded = try ChartPersistenceCoders.decoder.decode(Chart.self,
                     from: ChartPersistenceCoders.encoder.encode(savedChart))
-                let reopened = try makeHost(chart: decoded, pageSize: targetSize, mode: .freeHand)
+                let reopened = try await makeHost(chart: decoded, pageSize: targetSize, mode: .freeHand)
                 defer { reopened.window.isHidden = true }
                 assertSameGeometry(visible, reopened.authoring.drawing)
                 XCTAssertEqual(decoded.measures, savedChart.measures,
@@ -141,11 +141,11 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
         }
     }
 
-    func testOverwidePhraseKeepsOriginalPositionAndSizeOnFirstRotationAndReopen() throws {
+    func testOverwidePhraseKeepsOriginalPositionAndSizeOnFirstRotationAndReopen() async throws {
         let landscape = CGSize(width: 1_200, height: 1_200)
         let portrait = CGSize(width: 800, height: 1_400)
         let originalChart = makeChart(.simpleChordSheet)
-        let host = try makeHost(chart: originalChart, pageSize: landscape, mode: .freeHand)
+        let host = try await makeHost(chart: originalChart, pageSize: landscape, mode: .freeHand)
         defer { host.window.isHidden = true }
         let original = phrase(x: 30, y: 700, count: 32)
         XCTAssertLessThan(original.bounds.maxX, host.authoring.bounds.width,
@@ -170,12 +170,12 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
         let savedChart = host.view.chart
         let decoded = try ChartPersistenceCoders.decoder.decode(Chart.self,
             from: ChartPersistenceCoders.encoder.encode(savedChart))
-        let reopened = try makeHost(chart: decoded, pageSize: landscape, mode: .freeHand)
+        let reopened = try await makeHost(chart: decoded, pageSize: landscape, mode: .freeHand)
         defer { reopened.window.isHidden = true }
         assertSameGeometry(original, reopened.authoring.drawing)
     }
 
-    func testNeighboringAnnotationsStayAtTheirOriginalPositionsThroughoutRotation() throws {
+    func testNeighboringAnnotationsStayAtTheirOriginalPositionsThroughoutRotation() async throws {
         let landscape = CGSize(width: 1_200, height: 1_200)
         let portrait = CGSize(width: 800, height: 1_400)
         let chart = makeChart(.simpleChordSheet)
@@ -189,7 +189,7 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
         let first = phrase(x: firstFrame.minX + 10, y: firstFrame.minY - 25)
         let second = phrase(x: secondFrame.minX + 10, y: secondFrame.minY - 25)
         let original = PKDrawing(strokes: first.strokes + second.strokes)
-        let host = try makeHost(chart: chart, pageSize: landscape, mode: .freeHand)
+        let host = try await makeHost(chart: chart, pageSize: landscape, mode: .freeHand)
         defer { host.window.isHidden = true }
         host.authoring.drawing = original
         host.view.canvasViewDrawingDidChange(host.authoring)
@@ -216,15 +216,15 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
         let savedChart = host.view.chart
         let decoded = try ChartPersistenceCoders.decoder.decode(Chart.self,
             from: ChartPersistenceCoders.encoder.encode(savedChart))
-        let reopened = try makeHost(chart: decoded, pageSize: landscape, mode: .freeHand)
+        let reopened = try await makeHost(chart: decoded, pageSize: landscape, mode: .freeHand)
         defer { reopened.window.isHidden = true }
         assertSameGeometry(original, reopened.authoring.drawing)
     }
 
-    func testErasingAndAppendingAfterRotationPersistsTheActualEditWithoutResurrectingInk() throws {
+    func testErasingAndAppendingAfterRotationPersistsTheActualEditWithoutResurrectingInk() async throws {
         let landscape = CGSize(width: 1_200, height: 1_200)
         let portrait = CGSize(width: 800, height: 1_400)
-        let host = try makeHost(chart: makeChart(.simpleChordSheet), pageSize: landscape, mode: .freeHand)
+        let host = try await makeHost(chart: makeChart(.simpleChordSheet), pageSize: landscape, mode: .freeHand)
         defer { host.window.isHidden = true }
         let original = phrase(x: 30, y: 700, count: 32)
         host.authoring.drawing = original
@@ -255,7 +255,7 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
             "The retained pre-rotation source must never replace actual drawing edits.")
         let decoded = try ChartPersistenceCoders.decoder.decode(Chart.self,
             from: ChartPersistenceCoders.encoder.encode(savedChart))
-        let reopened = try makeHost(chart: decoded, pageSize: portrait, mode: .freeHand)
+        let reopened = try await makeHost(chart: decoded, pageSize: portrait, mode: .freeHand)
         defer { reopened.window.isHidden = true }
         assertSameGeometry(editedVisibleDrawing, reopened.authoring.drawing)
 
@@ -270,7 +270,7 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
         assertSameGeometry(editedVisibleDrawing, reopened.authoring.drawing)
     }
 
-    func testSavedPassiveInkAndExportRendererAgreeAfterRotationWithoutRewritingSource() throws {
+    func testSavedPassiveInkAndExportRendererAgreeAfterRotationWithoutRewritingSource() async throws {
         let sourceSize = CGSize(width: 1_200, height: 1_200)
         let targetSize = CGSize(width: 800, height: 1_400)
         var chart = makeChart(.simpleChordSheet)
@@ -282,7 +282,7 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
         chart.pageHandwrittenNotationCoordinateSpace = LeadSheetPersistentInkCoordinateSpacePolicy.pageCoordinateSpace(
             for: sourceLayout, relativeTo: sourceFrame)
 
-        let host = try makeHost(chart: chart, pageSize: targetSize, mode: .browse)
+        let host = try await makeHost(chart: chart, pageSize: targetSize, mode: .browse)
         defer { host.window.isHidden = true }
         XCTAssertTrue(waitForMainRunLoop {
             !host.passive.isHidden && host.passive.drawing.strokes.count == original.strokes.count
@@ -316,7 +316,7 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
         add(rotatedPreview)
     }
 
-    func testOptionalCurrentLibraryAffectedChartKeepsSourceInkAcrossRotationAndReopen() throws {
+    func testOptionalCurrentLibraryAffectedChartKeepsSourceInkAcrossRotationAndReopen() async throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let fixtureURL = root.appendingPathComponent(
@@ -335,7 +335,7 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
         XCTAssertFalse(sourceDrawing.strokes.isEmpty)
         let portrait = CGSize(width: 800, height: 1_400)
         let landscape = CGSize(width: 1_200, height: 1_200)
-        let portraitHost = try makeHost(chart: chart, pageSize: portrait, mode: .freeHand)
+        let portraitHost = try await makeHost(chart: chart, pageSize: portrait, mode: .freeHand)
         defer { portraitHost.window.isHidden = true }
         let portraitDrawing = portraitHost.authoring.drawing
         XCTAssertEqual(portraitDrawing.strokes.count, sourceDrawing.strokes.count)
@@ -349,7 +349,7 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
 
         let reopenedChart = try ChartPersistenceCoders.decoder.decode(Chart.self,
             from: ChartPersistenceCoders.encoder.encode(savedChart))
-        let reopened = try makeHost(chart: reopenedChart, pageSize: landscape, mode: .freeHand)
+        let reopened = try await makeHost(chart: reopenedChart, pageSize: landscape, mode: .freeHand)
         defer { reopened.window.isHidden = true }
         let landscapeDrawing = reopened.authoring.drawing
         XCTAssertEqual(landscapeDrawing.strokes.count, sourceDrawing.strokes.count)
@@ -500,7 +500,13 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
         let window: UIWindow
     }
 
-    private func makeHost(chart: Chart, pageSize: CGSize, mode: EditorCanvasMode) throws -> Host {
+    private func nextMainTurn() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+
+    private func makeHost(chart: Chart, pageSize: CGSize, mode: EditorCanvasMode) async throws -> Host {
         let view = LeadSheetCanvasUIKitView(frame: CGRect(origin: .zero, size: pageSize))
         view.recognizesChordInk = false
         view.chart = chart
@@ -516,6 +522,8 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
         XCTAssertEqual(canvases.count, 3)
         let authoring = try XCTUnwrap(canvases.last)
         let passive = try XCTUnwrap(canvases.dropFirst().first)
+        // Canvas visibility and responder admission finish after the representable turn.
+        await nextMainTurn()
         if mode == .freeHand {
             XCTAssertFalse(authoring.isHidden)
             XCTAssertGreaterThan(authoring.bounds.width, 0)
