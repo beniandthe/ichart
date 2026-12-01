@@ -224,7 +224,7 @@ final class EditorToolGuidanceTests: XCTestCase {
                 layoutStyle: style, manualRenderWithPreview: false, isClosingRepeatSelected: true)
 
             XCTAssertFalse(ordinary.accessibilitySummary.contains("Add Inside Repeat"))
-            XCTAssertEqual(closingRepeat.steps, ["Choose Add Inside Repeat or Add After Repeat."])
+            XCTAssertEqual(closingRepeat.steps, ["Choose the + inside or outside the closing repeat bar."])
             XCTAssertTrue(closingRepeat.referenceText.contains("Add Inside Repeat includes the new measure in the loop"))
             XCTAssertTrue(closingRepeat.referenceText.contains("Add After Repeat puts the new measure after the closing sign."))
             XCTAssertTrue(closingRepeat.referenceText.contains("adding inside extends the outermost repeat."))
@@ -307,7 +307,7 @@ final class EditorToolGuidanceTests: XCTestCase {
             let meter = EditorCanvasMode.timeSignatureEdit.toolGuidance(
                 layoutStyle: style, manualRenderWithPreview: false)
             XCTAssertTrue(meter.steps.contains("Tap the starting measure, then choose a time signature above the chart."))
-            XCTAssertTrue(meter.referenceText.contains("tap Custom… to set the numerator and denominator."))
+            XCTAssertTrue(meter.referenceText.contains("editable n/d icon (Custom) to set your own numerator and denominator."))
             XCTAssertTrue(meter.referenceText.contains("Check its scope before applying it."))
         }
     }
@@ -316,7 +316,8 @@ final class EditorToolGuidanceTests: XCTestCase {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             let guidance = EditorCanvasMode.textEdit.toolGuidance(layoutStyle: style,
                 manualRenderWithPreview: false)
-            XCTAssertTrue(guidance.steps.contains("Tap where the cue should start, then choose Above or Below."))
+            XCTAssertTrue(guidance.steps.contains("Tap where the cue should start, then choose Aa above or below the measure line."))
+            XCTAssertTrue(guidance.steps.contains("Choose the keyboard or Scribble pencil. For Scribble, tap the field before writing. Use + to Add or the checkmark to Apply."))
             XCTAssertTrue(guidance.referenceText.contains("The blue marker shows the cue’s beat."))
             XCTAssertTrue(guidance.referenceText.contains("Press and hold the cue, then drag it in any direction"))
             XCTAssertTrue(guidance.referenceText.contains("blue line stays at the center of its measure until you cross a barline"))

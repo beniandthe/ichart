@@ -1490,7 +1490,7 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(editorText.contains("Text(chart.title)"))
         XCTAssertTrue(editorText.contains(".accessibilityLabel(\"Document settings for \\(chart.title)\")"))
         XCTAssertFalse(editorText.contains("title: \"Page\""))
-        XCTAssertTrue(editorText.contains("Label(\"Add Page\", systemImage: \"doc.badge.plus\")"))
+        XCTAssertTrue(editorText.contains("EditorActionLabel(title: \"Add Page\", systemImage: \"doc.badge.plus\")"))
         XCTAssertTrue(editorText.contains("handleAddPageTapped()"))
         XCTAssertTrue(editorText.contains("runEditorOperation(\"Adding page...\")"))
         XCTAssertTrue(chartEditingText.contains("mutating func appendPage() -> UUID?"))
@@ -1538,7 +1538,8 @@ final class ProjectConfigurationTests: XCTestCase {
         let formMarkerToolText = try String(contentsOf: projectRoot.appendingPathComponent(
             "iChart/Features/Editor/Components/FormMarkerPlacementSheet.swift"))
         XCTAssertTrue(formMarkerToolText.contains("ForEach(RoadmapType.navigationPointMarkerTypes"))
-        XCTAssertTrue(formMarkerToolText.contains("Text(type.editorMenuDisplayText)"))
+        XCTAssertTrue(formMarkerToolText.contains("EditorPictographLabel(title: type.editorMenuDisplayText, pictograph: .formMarker(type)"))
+        XCTAssertTrue(formMarkerToolText.contains("preservesValue: ![RoadmapType.codaMarker, .toCoda, .segno].contains(type)"))
         XCTAssertFalse(editorText.contains("roadmapMarkerActiveToolActions"))
         XCTAssertFalse(editorText.contains("pendingRoadmapMarkerMoveID"))
         XCTAssertFalse(editorText.contains("Remove Roadmap Marker at Selected Measure"))

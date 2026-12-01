@@ -8,11 +8,21 @@ import XCTest
 final class EditorModalPictographTests: XCTestCase {
     func testNativeCommandsUseArtworkWhileCandidateValuesAndActionsStayIntact() async throws {
         let model = ModalPictographModel()
-        let window = mount(NativeActionHarness(model: model))
+        let window = try mount(NativeActionHarness(model: model))
         defer { window.isHidden = true }
-        await nextMainTurn()
-        let buttons = descendants(window).compactMap { $0 as? PencilOnlyUIButton }
-        let save = try XCTUnwrap(buttons.first { $0.accessibilityIdentifier == "modal-icon-save" })
+        var buttons: [PencilOnlyUIButton] = []
+        let mounted = await eventually {
+            window.layoutIfNeeded()
+            window.rootViewController?.view.layoutIfNeeded()
+            buttons = self.descendants(window).compactMap { $0 as? PencilOnlyUIButton }
+                .filter { $0.window === window && !$0.isHidden && !$0.bounds.isEmpty }
+            return buttons.count == 3 && window.isKeyWindow
+        }
+        XCTAssertTrue(mounted, "All three real native buttons must finish mounting in the active scene")
+        // The representable explicitly sets native accessibility labels.
+        // SwiftUI identifiers may belong to its accessibility wrapper instead
+        // of being copied onto the embedded UIButton.
+        let save = try XCTUnwrap(buttons.first { $0.accessibilityLabel == "Save" })
         XCTAssertNil(save.configuration?.title)
         let image = try XCTUnwrap(save.configuration?.image)
         XCTAssertLessThanOrEqual(image.size.width, 40)
@@ -24,10 +34,10 @@ final class EditorModalPictographTests: XCTestCase {
         save.sendActions(for: .touchUpInside)
         XCTAssertEqual(model.saves, 1, "The visual label must keep its original action")
 
-        let candidate = try XCTUnwrap(buttons.first { $0.accessibilityIdentifier == "modal-value-chord" })
+        let candidate = try XCTUnwrap(buttons.first { $0.accessibilityLabel == "C△7" })
         XCTAssertEqual(candidate.configuration?.title, "C△7")
         XCTAssertNil(candidate.configuration?.image)
-        let collision = try XCTUnwrap(buttons.first { $0.accessibilityIdentifier == "modal-value-save" })
+        let collision = try XCTUnwrap(buttons.first { $0.accessibilityLabel == "Preserved Save value" })
         XCTAssertEqual(collision.configuration?.title, "Save",
             "An explicitly preserved value cannot be replaced by action-title matching")
         XCTAssertNil(collision.configuration?.image)
@@ -35,7 +45,7 @@ final class EditorModalPictographTests: XCTestCase {
 
     func testEditorFieldIconModesKeepFirstPencilTapAndSwitchingGeometryStable() async throws {
         let model = ModalPictographModel()
-        let window = mount(EditorFieldHarness(model: model))
+        let window = try mount(EditorFieldHarness(model: model))
         defer { window.isHidden = true }
         await nextMainTurn()
         window.layoutIfNeeded()
@@ -86,7 +96,7 @@ final class EditorModalPictographTests: XCTestCase {
 
     func testEditorTextViewOptInLeavesLibraryStyleFieldsAndSizingUnchanged() async throws {
         let model = ModalPictographModel()
-        let window = mount(MixedInputHarness(model: model))
+        let window = try mount(MixedInputHarness(model: model))
         defer { window.isHidden = true }
         await nextMainTurn()
         window.layoutIfNeeded()
@@ -116,11 +126,21 @@ final class EditorModalPictographTests: XCTestCase {
         XCTAssertEqual(field.keyboardModeButton.currentTitle, "Keyboard")
     }
 
-    private func mount<Content: View>(_ content: Content) -> UIWindow {
-        let window = UIWindow(frame: .init(x: 0, y: 0, width: 820, height: 1_180))
+    private func mount<Content: View>(_ content: Content) throws -> UIWindow {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
         window.rootViewController = UIHostingController(rootView: content)
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
+        addTeardownBlock { @MainActor in
+            window.endEditing(true)
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
         return window
     }
     private func descendants(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(descendants) }
@@ -169,7 +189,8 @@ private struct NativeActionHarness: View {
                 .frame(width: 120, height: 44).accessibilityIdentifier("modal-icon-save")
             PencilOnlyActionButton(title: "C△7", usesPictographs: false, acceptsDirectTouches: true) {}
                 .frame(width: 120, height: 44).accessibilityIdentifier("modal-value-chord")
-            PencilOnlyActionButton(title: "Save", usesPictographs: false, acceptsDirectTouches: true) {}
+            PencilOnlyActionButton(title: "Save", accessibilityLabel: "Preserved Save value",
+                usesPictographs: false, acceptsDirectTouches: true) {}
                 .frame(width: 120, height: 44).accessibilityIdentifier("modal-value-save")
         }
     }
