@@ -424,7 +424,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 try await activate(try await menuRow("document-settings-back", in: mounted))
                 try await activate(try await menuRow("document-settings-fonts", in: mounted))
                 let font = original.typography.matchedSet.releaseSafeTextFamily
-                let fontRow = try await node(identifier: "font-matched-\(font.rawValue)", in: mounted)
+                let fontRow = try await revealFontChoice(identifier: "font-matched-\(font.rawValue)", in: mounted)
                 XCTAssertTrue((fontRow.element.accessibilityLabel ?? "").contains(font.displayText))
                 assertBox(fontRow, in: mounted)
                 if width == 320 && style == .simpleChordSheet {
@@ -567,6 +567,33 @@ final class EditorPictographicSurfaceTests: XCTestCase {
     private func pageLayout(_ mounted: Mounted) -> LeadSheetPageLayout {
         LeadSheetPageLayoutEngine.pageLayout(for: mounted.binding.wrappedValue,
             pageSize: mounted.canvas?.bounds.size ?? CGSize(width: 900, height: 1400))
+    }
+
+    /// Font samples are in a lazy List. Scroll the presented list like a user
+    /// until the saved font's row is materialized; an AX lookup cannot reveal
+    /// a row that has not been created yet.
+    private func revealFontChoice(identifier: String, in mounted: Mounted) async throws -> NativeAccessibilityLookup.Node {
+        for _ in 0..<40 {
+            mounted.window.layoutIfNeeded()
+            if let row = try NativeAccessibilityLookup.nodes(in: mounted.window).first(where: { $0.identifier == identifier }) {
+                reveal(row, in: mounted)
+                await settleDisplay(mounted.window)
+                return try await node(identifier: identifier, in: mounted)
+            }
+            if let panel = presentedController(in: mounted.host)?.view,
+               let scroll = descendants(panel).compactMap({ $0 as? UIScrollView }).first(where: {
+                   $0.contentSize.height > $0.bounds.height + 1
+               }) {
+                let minimum = -scroll.adjustedContentInset.top
+                let maximum = max(minimum, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+                let next = min(maximum, scroll.contentOffset.y + max(44, scroll.bounds.height * 0.6))
+                scroll.setContentOffset(CGPoint(x: 0, y: next), animated: false)
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        attach(await screenshot(mounted.window), name: "Missing font sample \(identifier)")
+        XCTFail("Font choice \(identifier) could not be reached by scrolling the presented list")
+        throw SurfaceFailure.missingControl
     }
 
     private func node(identifier: String, in mounted: Mounted) async throws -> NativeAccessibilityLookup.Node {
