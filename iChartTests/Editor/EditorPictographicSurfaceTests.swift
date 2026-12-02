@@ -215,6 +215,12 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 (regularWidth, .accessibility5), (320, .accessibility5)
             ] {
                 let mounted = try await mountEditor(style: style, width: width, dynamicTypeSize: textSize)
+                let compactScroll = try compactControlsScroll(in: mounted)
+                if width == 320 && textSize.isAccessibilitySize {
+                    XCTAssertNotNil(compactScroll, "Compact accessibility tools must expose their bounded native scroll")
+                } else {
+                    XCTAssertNil(compactScroll, "Normal and wide tool layouts retain their existing structure")
+                }
                 let ids = mounted.binding.wrappedValue.measures.map(\.id)
                 let originalChords = mounted.binding.wrappedValue.measures.flatMap(\.chordEvents)
                 try await activate(try await button(label: "Measures", in: mounted))
@@ -235,7 +241,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 let start = try await node(identifier: "editor-repeat-top-boundary", in: mounted)
                 assertBox(start, in: mounted)
                 XCTAssertEqual(start.element.accessibilityLabel, "Start Repeat")
-                let startFrame = start.frame(in: mounted.window)
+                let startFrame = try stableControlFrame(start, in: mounted)
                 for label in ["Start Repeat", "Repeat This Measure", "Remove Repeat", "Add Ending",
                               "Edit Ending…", "Remove Ending"] {
                     let action: NativeAccessibilityLookup.Node
@@ -245,14 +251,14 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                     try assertBottomCaptionPaint(action, in: mounted,
                         image: await screenshot(mounted.window), textSize: textSize)
                 }
-                try await activate(start)
+                try await activate(try await node(identifier: "editor-repeat-top-boundary", in: mounted))
                 let topGuidance = try await node(identifier: "editor-guidance-step-1", in: mounted)
                 XCTAssertEqual(topGuidance.element.accessibilityLabel,
                     "Tap the last measure, then End Repeat in Repeats.")
                 let end = try await node(identifier: "editor-repeat-top-boundary", in: mounted)
                 XCTAssertEqual(end.element.accessibilityLabel, "End Repeat")
                 assertBox(end, in: mounted)
-                assertStableQuickBox(end.frame(in: mounted.window), comparedWith: startFrame)
+                assertStableQuickBox(try stableControlFrame(end, in: mounted), comparedWith: startFrame)
                 assertFullEndRepeatCaptionFits(end, textSize: textSize, in: mounted)
                 let endImage = await screenshot(mounted.window)
                 let endContext = "\(style.rawValue) Repeats End Repeat \(textSize) width \(Int(width))"
@@ -305,37 +311,42 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 try await activate(try await button(label: "Repeats", in: mounted))
                 try await wait(mounted) { mounted.canvas?.interactionMode == .repeatEdit }
                 try await selectMeasure(ids[2], in: mounted)
+                let beforeQuickScroll = try compactPreservationState(in: mounted)
                 let quickStart = try await node(identifier: "editor-sidebar-repeat", in: mounted)
                 XCTAssertEqual(quickStart.element.accessibilityLabel, "Start Repeat")
                 assertBox(quickStart, in: mounted)
-                let quickStartFrame = quickStart.frame(in: mounted.window)
+                let quickStartFrame = try stableControlFrame(quickStart, in: mounted)
                 let quickStartImage = await screenshot(mounted.window)
+                if let beforeQuickScroll { assertCompactCanvasUnchanged(beforeQuickScroll, in: mounted) }
                 try assertQuickRepeatWords(quickStart, in: mounted, image: quickStartImage)
                 let adjacentStart = try await node(identifier: "editor-sidebar-text", in: mounted).frame(in: mounted.window)
-                XCTAssertFalse(quickStartFrame.insetBy(dx: 1, dy: 1).intersects(adjacentStart.insetBy(dx: 1, dy: 1)))
+                XCTAssertFalse(quickStart.frame(in: mounted.window).insetBy(dx: 1, dy: 1).intersects(adjacentStart.insetBy(dx: 1, dy: 1)))
                 attach(quickStartImage, name: "\(style.rawValue) Quick Actions Start Repeat width \(Int(width))")
                 try await activate(quickStart)
                 let quickGuidance = try await node(identifier: "editor-guidance-step-1", in: mounted)
                 XCTAssertEqual(quickGuidance.element.accessibilityLabel,
                     "Tap the last measure, then End Repeat in Quick Actions.")
                 let pendingChart = mounted.binding.wrappedValue
+                let beforeCollapse = try compactPreservationState(in: mounted)
                 try await activate(try await node(identifier: "editor-quick-actions-toggle", in: mounted))
                 let hiddenQuickGuidance = try await node(identifier: "editor-guidance-step-1", in: mounted)
                 XCTAssertEqual(hiddenQuickGuidance.element.accessibilityLabel,
                     "Tap the last measure, then End Repeat in Repeats.")
                 assertBox(try await node(identifier: "editor-repeat-top-boundary", in: mounted), in: mounted)
+                if let beforeCollapse { assertCompactCanvasUnchanged(beforeCollapse, in: mounted) }
                 try await activate(try await node(identifier: "editor-quick-actions-toggle", in: mounted))
                 let reopenedQuickGuidance = try await node(identifier: "editor-guidance-step-1", in: mounted)
                 XCTAssertEqual(reopenedQuickGuidance.element.accessibilityLabel,
                     "Tap the last measure, then End Repeat in Quick Actions.")
                 XCTAssertEqual(mounted.binding.wrappedValue, pendingChart,
                     "Changing where the pending repeat is finished cannot alter saved chart content.")
+                if let beforeCollapse { assertCompactCanvasUnchanged(beforeCollapse, in: mounted) }
                 try await selectMeasure(ids[3], in: mounted)
                 let quickEnd = try await node(identifier: "editor-sidebar-repeat", in: mounted)
                 XCTAssertEqual(quickEnd.element.accessibilityLabel, "End Repeat")
                 XCTAssertTrue(quickEnd.element.accessibilityTraits.contains(.selected))
                 assertBox(quickEnd, in: mounted)
-                assertStableQuickBox(quickEnd.frame(in: mounted.window), comparedWith: quickStartFrame)
+                assertStableQuickBox(try stableControlFrame(quickEnd, in: mounted), comparedWith: quickStartFrame)
                 let quickEndImage = await screenshot(mounted.window)
                 try assertQuickRepeatWords(quickEnd, in: mounted, image: quickEndImage)
                 let adjacentEnd = try await node(identifier: "editor-sidebar-text", in: mounted).frame(in: mounted.window)
@@ -350,13 +361,13 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 let quickSaved = mounted.binding.wrappedValue
                 let returnedStart = try await node(identifier: "editor-sidebar-repeat", in: mounted)
                 XCTAssertEqual(returnedStart.element.accessibilityLabel, "Start Repeat")
-                assertStableQuickBox(returnedStart.frame(in: mounted.window), comparedWith: quickStartFrame)
+                assertStableQuickBox(try stableControlFrame(returnedStart, in: mounted), comparedWith: quickStartFrame)
                 try await activate(returnedStart)
                 try await activate(try await button(label: "Cancel", in: mounted))
                 let cancelledStart = try await node(identifier: "editor-sidebar-repeat", in: mounted)
                 XCTAssertEqual(cancelledStart.element.accessibilityLabel, "Start Repeat")
                 assertBox(cancelledStart, in: mounted)
-                assertStableQuickBox(cancelledStart.frame(in: mounted.window), comparedWith: quickStartFrame)
+                assertStableQuickBox(try stableControlFrame(cancelledStart, in: mounted), comparedWith: quickStartFrame)
                 XCTAssertEqual(mounted.binding.wrappedValue, quickSaved, "Sidebar Cancel cannot change saved repeats")
                 XCTAssertEqual(mounted.binding.wrappedValue.measures.flatMap(\.chordEvents), originalChords)
                 await mounted.close()
@@ -777,9 +788,41 @@ final class EditorPictographicSurfaceTests: XCTestCase {
 
     private func find(in mounted: Mounted, description: String,
         matching predicate: (NativeAccessibilityLookup.Node) -> Bool) async throws -> NativeAccessibilityLookup.Node {
+        var scrollDirection: CGFloat = 1
+        var preservedCanvas: CompactCanvasState?
+        defer {
+            if let preservedCanvas { assertCompactCanvasUnchanged(preservedCanvas, in: mounted) }
+        }
         for _ in 0..<60 {
             mounted.window.layoutIfNeeded()
-            if let node = try NativeAccessibilityLookup.nodes(in: mounted.window).first(where: predicate) {
+            if let scroll = try compactControlsScroll(in: mounted) {
+                let scoped = try NativeAccessibilityLookup.nodes(in: scroll)
+                if let target = scoped.first(where: predicate) {
+                    if preservedCanvas == nil { preservedCanvas = try compactCanvasState(in: mounted) }
+                    scroll.scrollRectToVisible(mounted.window.convert(target.frame(in: mounted.window), to: scroll)
+                        .insetBy(dx: 0, dy: -2), animated: false)
+                    mounted.window.layoutIfNeeded()
+                    if let refreshed = try NativeAccessibilityLookup.nodes(in: scroll).first(where: predicate),
+                       compactControlsViewport(scroll, in: mounted).insetBy(dx: -0.5, dy: -0.5)
+                        .contains(refreshed.frame(in: mounted.window)) { return refreshed }
+                } else if let target = try NativeAccessibilityLookup.nodes(in: mounted.window).first(where: predicate),
+                          !belongsToCompactControls(target, scroll: scroll, in: mounted),
+                          mounted.window.bounds.insetBy(dx: -0.5, dy: -0.5).contains(target.frame(in: mounted.window)),
+                          target.frame(in: mounted.window).maxY <= compactControlsViewport(scroll, in: mounted).minY + 0.5 {
+                    // Only the fixed primary strip is outside this scroll. Never move a canvas scroll.
+                    return target
+                } else {
+                    if preservedCanvas == nil { preservedCanvas = try compactCanvasState(in: mounted) }
+                    let minimum = -scroll.adjustedContentInset.top
+                    let maximum = max(minimum, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+                    let current = min(maximum, max(minimum, scroll.contentOffset.y))
+                    let step = max(44, scroll.bounds.height * 0.55)
+                    if scrollDirection > 0 && current >= maximum - 0.5 { scrollDirection = -1 }
+                    if scrollDirection < 0 && current <= minimum + 0.5 { scrollDirection = 0 }
+                    let next = min(maximum, max(minimum, current + step * scrollDirection))
+                    scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: next), animated: false)
+                }
+            } else if let node = try NativeAccessibilityLookup.nodes(in: mounted.window).first(where: predicate) {
                 reveal(node, in: mounted)
                 mounted.window.layoutIfNeeded()
                 if let refreshed = try NativeAccessibilityLookup.nodes(in: mounted.window).first(where: predicate) { return refreshed }
@@ -796,6 +839,128 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         attach(await screenshot(mounted.window), name: "Missing pictographic surface control \(description)")
         XCTFail("Missing rendered control: \(description)")
         throw SurfaceFailure.missingControl
+    }
+
+    /// Resolve the actual bounded controls scroll, never the paper viewport or its PKCanvasView.
+    private func compactControlsScroll(in mounted: Mounted) throws -> UIScrollView? {
+        guard presentedController(in: mounted.host) == nil else { return nil }
+        let markers = try NativeAccessibilityLookup.nodes(in: mounted.window)
+            .filter { $0.identifier == "editor-compact-controls-scroll" }
+        guard !markers.isEmpty else { return nil }
+        var candidates: [ObjectIdentifier: UIScrollView] = [:]
+        for marker in markers {
+            var roots = [marker.owner]
+            if let view = marker.element as? UIView { roots.append(view) }
+            if let container = (marker.element as? UIAccessibilityElement)?.accessibilityContainer as? UIView {
+                roots.append(container)
+            }
+            for root in roots {
+                var views = [root] + descendants(root)
+                var ancestor = root.superview
+                while let view = ancestor { views.append(view); ancestor = view.superview }
+                for scroll in views.compactMap({ $0 as? UIScrollView }) {
+                    guard scroll.window === mounted.window else { continue }
+                    if let canvas = mounted.canvas,
+                       scroll === canvas || canvas.isDescendant(of: scroll) || scroll.isDescendant(of: canvas) { continue }
+                    let frame = scroll.convert(scroll.bounds, to: mounted.window)
+                    let expected = marker.frame(in: mounted.window)
+                    guard abs(frame.minX - expected.minX) <= 1, abs(frame.minY - expected.minY) <= 1,
+                          abs(frame.width - expected.width) <= 1, abs(frame.height - expected.height) <= 1 else { continue }
+                    candidates[ObjectIdentifier(scroll)] = scroll
+                }
+            }
+        }
+        guard candidates.count == 1, let scroll = candidates.values.first else {
+            let details = markers.map { "marker owner=\(type(of: $0.owner)) frame=\($0.frame(in: mounted.window))" }
+                + candidates.values.map { "native=\(type(of: $0)) frame=\($0.convert($0.bounds, to: mounted.window)) content=\($0.contentSize)" }
+            let attachment = XCTAttachment(string: details.joined(separator: "\n"))
+            attachment.name = "Compact controls native scroll resolution"; attachment.lifetime = .keepAlways; add(attachment)
+            XCTFail("Exactly one native UIScrollView must match editor-compact-controls-scroll; found \(candidates.count)")
+            throw SurfaceFailure.missingControl
+        }
+        XCTAssertTrue(scroll.isScrollEnabled, "The bounded tool region must support normal scrolling")
+        XCTAssertGreaterThan(scroll.bounds.height, 44)
+        return scroll
+    }
+
+    private func compactControlsViewport(_ scroll: UIScrollView, in mounted: Mounted) -> CGRect {
+        var viewport = scroll.convert(scroll.bounds, to: mounted.window).intersection(mounted.window.bounds)
+        var ancestor = scroll.superview
+        while let view = ancestor {
+            if view.clipsToBounds { viewport = viewport.intersection(view.convert(view.bounds, to: mounted.window)) }
+            ancestor = view.superview
+        }
+        return viewport
+    }
+
+    private func belongsToCompactControls(_ node: NativeAccessibilityLookup.Node,
+        scroll: UIScrollView, in mounted: Mounted) -> Bool {
+        if node.owner === scroll || node.owner.isDescendant(of: scroll) { return true }
+        return (try? NativeAccessibilityLookup.nodes(in: scroll).contains {
+            if $0.element === node.element { return true }
+            if let identifier = node.identifier { return $0.identifier == identifier }
+            return $0.element.accessibilityLabel == node.element.accessibilityLabel && $0.isButton == node.isButton
+                && $0.frame(in: mounted.window) == node.frame(in: mounted.window)
+        }) == true
+    }
+
+    private func compactPreservationState(in mounted: Mounted) throws -> CompactCanvasState? {
+        guard try compactControlsScroll(in: mounted) != nil else { return nil }
+        return try compactCanvasState(in: mounted)
+    }
+
+    /// Normalize only the user's control-scroll translation; sizes and layout positions remain strict.
+    private func stableControlFrame(_ node: NativeAccessibilityLookup.Node, in mounted: Mounted) throws -> CGRect {
+        let frame = node.frame(in: mounted.window)
+        guard let scroll = try compactControlsScroll(in: mounted),
+              belongsToCompactControls(node, scroll: scroll, in: mounted) else { return frame }
+        return frame.offsetBy(dx: 0, dy: scroll.contentOffset.y)
+    }
+
+    private struct CompactCanvasState {
+        let chart: Chart
+        let canvas: LeadSheetCanvasUIKitView
+        let viewport: LeadSheetDocumentViewport
+        let canvasFrame: CGRect
+        let viewportFrame: CGRect
+        let contentOffset: CGPoint
+        let zoomScale: CGFloat
+    }
+
+    private func compactCanvasState(in mounted: Mounted) throws -> CompactCanvasState {
+        let canvases = descendants(mounted.host.view).compactMap { $0 as? LeadSheetCanvasUIKitView }
+        XCTAssertEqual(canvases.count, 1, "The editor must retain one structural canvas")
+        let canvas = try XCTUnwrap(canvases.first)
+        var view: UIView? = canvas
+        var viewport: LeadSheetDocumentViewport?
+        while let current = view {
+            if let candidate = current as? LeadSheetDocumentViewport { viewport = candidate; break }
+            view = current.superview
+        }
+        let actualViewport = try XCTUnwrap(viewport)
+        return .init(chart: mounted.binding.wrappedValue, canvas: canvas, viewport: actualViewport,
+            canvasFrame: canvas.convert(canvas.bounds, to: mounted.window),
+            viewportFrame: actualViewport.convert(actualViewport.bounds, to: mounted.window),
+            contentOffset: actualViewport.contentOffset, zoomScale: actualViewport.zoomScale)
+    }
+
+    private func assertCompactCanvasUnchanged(_ original: CompactCanvasState, in mounted: Mounted,
+        file: StaticString = #filePath, line: UInt = #line) {
+        guard let current = try? compactCanvasState(in: mounted) else {
+            XCTFail("The canvas and document viewport must remain mounted", file: file, line: line); return
+        }
+        XCTAssertTrue(current.canvas === original.canvas, file: file, line: line)
+        XCTAssertTrue(current.viewport === original.viewport, file: file, line: line)
+        for (actual, expected) in [(current.canvasFrame, original.canvasFrame), (current.viewportFrame, original.viewportFrame)] {
+            XCTAssertEqual(actual.minX, expected.minX, accuracy: 0.5, file: file, line: line)
+            XCTAssertEqual(actual.minY, expected.minY, accuracy: 0.5, file: file, line: line)
+            XCTAssertEqual(actual.width, expected.width, accuracy: 0.5, file: file, line: line)
+            XCTAssertEqual(actual.height, expected.height, accuracy: 0.5, file: file, line: line)
+        }
+        XCTAssertEqual(current.contentOffset.x, original.contentOffset.x, accuracy: 0.5, file: file, line: line)
+        XCTAssertEqual(current.contentOffset.y, original.contentOffset.y, accuracy: 0.5, file: file, line: line)
+        XCTAssertEqual(current.zoomScale, original.zoomScale, accuracy: 0.001, file: file, line: line)
+        XCTAssertEqual(current.chart, original.chart, "Tool scrolling cannot change saved chart content", file: file, line: line)
     }
 
     private func menuRow(_ identifier: String, in mounted: Mounted) async throws -> NativeAccessibilityLookup.Node {
@@ -845,6 +1010,12 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(frame.height, 43.9, file: file, line: line)
         XCTAssertTrue(mounted.window.bounds.insetBy(dx: -1, dy: -1).contains(frame),
             "Action is outside the reachable window: \(node.identifier ?? node.element.accessibilityLabel ?? "unknown") \(frame)", file: file, line: line)
+        do {
+            if let scroll = try compactControlsScroll(in: mounted), belongsToCompactControls(node, scroll: scroll, in: mounted) {
+                XCTAssertTrue(compactControlsViewport(scroll, in: mounted).insetBy(dx: -0.5, dy: -0.5).contains(frame),
+                    "The complete action must be inside the clipped tools viewport", file: file, line: line)
+            }
+        } catch { XCTFail("The compact controls scroll must resolve uniquely", file: file, line: line) }
         for point in [CGPoint(x: frame.minX + 3, y: frame.minY + 3), CGPoint(x: frame.maxX - 3, y: frame.maxY - 3),
                       CGPoint(x: frame.midX, y: frame.midY)] {
             XCTAssertNotNil(mounted.window.hitTest(point, with: nil), file: file, line: line)

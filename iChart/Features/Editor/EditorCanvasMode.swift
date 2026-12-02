@@ -435,7 +435,7 @@ enum EditorCanvasMode: Hashable {
 
     private static let layoutPlacementGuide = EditorToolGuidanceSection(
         title: "Layout actions",
-        text: "A system is one row of measures. Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows. Tap the left-pointing chevron beside Quick Actions to give the chart more room. Tap the right-pointing chevron to show the controls again. Tap a measure in Select or Measures to see which actions are available."
+        text: "A system is one row of measures. Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows. Tap the left-pointing chevron beside Quick Actions to hide its controls, then the right-pointing chevron to show them again. Hiding the controls gives the chart more room, except at accessibility text sizes in a narrow window, where the tools scroll in their own area and the chart keeps its space. Tap a measure in Select or Measures to see which actions are available."
     )
 
     private static func measureRowActionsGuide(layoutStyle: ChartLayoutStyle) -> EditorToolGuidanceSection {

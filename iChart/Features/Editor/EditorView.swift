@@ -1477,38 +1477,68 @@ struct EditorView: View {
         let quickActionsWidth: CGFloat = 120
         let canvasSpacing: CGFloat = 8
         let canvasLeadingInset = showsQuickActionsInLeftMargin ? quickActionsWidth + canvasSpacing : 0
+        let usesScrollableCompactControls = contentSize.width < 600 && dynamicTypeSize.isAccessibilitySize
 
         VStack(spacing: 0) {
-            editorToolChrome(minWidth: contentSize.width, canvasLeadingInset: canvasLeadingInset)
-                .padding(.horizontal, horizontalPadding)
-                .padding(.top, 10)
-                .padding(.bottom, 12)
-
-            if hasQuickActions && !showsQuickActionsInLeftMargin {
-                VStack(alignment: .leading, spacing: 5) {
-                    quickActionsHeader
-                    if isQuickActionsOpen {
-                        measureLayoutActions(pageSize: documentSize, inLeftMargin: false)
-                    }
-                }
-                .padding(.horizontal, horizontalPadding)
-                .padding(.bottom, 8)
+            if usesScrollableCompactControls {
+                toolStrip(minWidth: contentSize.width)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.top, 10)
+                    .padding(.bottom, 8)
             }
 
-            HStack(alignment: .top, spacing: canvasSpacing) {
-                if showsQuickActionsInLeftMargin {
-                    VStack(alignment: .leading, spacing: 5) {
-                        quickActionsHeader
-                        measureLayoutActions(pageSize: documentSize, inLeftMargin: true)
-                    }
-                    .frame(width: quickActionsWidth)
-                }
+            // Keep one structural canvas below the controls across window and
+            // text-size changes. Only the compact controls use the residual
+            // viewport height; document coordinates remain independent of it.
+            GeometryReader { remaining in
+                VStack(spacing: 0) {
+                    if usesScrollableCompactControls {
+                        ScrollView(.vertical, showsIndicators: true) {
+                            VStack(spacing: 0) {
+                                editorToolContext(minWidth: contentSize.width, canvasLeadingInset: 0)
+                                    .padding(.horizontal, horizontalPadding)
+                                    .padding(.bottom, 12)
+                                if hasQuickActions {
+                                    compactQuickActions(pageSize: documentSize, preservesCanvasHeight: true)
+                                        .padding(.horizontal, horizontalPadding)
+                                        .padding(.bottom, 8)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .frame(height: max(1, (remaining.size.height - verticalPadding) / 2))
+                        .accessibilityIdentifier("editor-compact-controls-scroll")
+                        .accessibilityHint("Scroll the tools area for more controls. The chart stays below it.")
+                    } else {
+                        editorToolChrome(minWidth: contentSize.width, canvasLeadingInset: canvasLeadingInset)
+                            .padding(.horizontal, horizontalPadding)
+                            .padding(.top, 10)
+                            .padding(.bottom, 12)
 
-                canvasView(documentSize: documentSize)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if hasQuickActions && !showsQuickActionsInLeftMargin {
+                            compactQuickActions(pageSize: documentSize)
+                                .padding(.horizontal, horizontalPadding)
+                                .padding(.bottom, 8)
+                        }
+                    }
+
+                    HStack(alignment: .top, spacing: canvasSpacing) {
+                        if showsQuickActionsInLeftMargin {
+                            VStack(alignment: .leading, spacing: 5) {
+                                quickActionsHeader()
+                                measureLayoutActions(pageSize: documentSize, inLeftMargin: true)
+                            }
+                            .frame(width: quickActionsWidth)
+                        }
+
+                        canvasView(documentSize: documentSize)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.bottom, verticalPadding)
+                }
             }
-            .padding(.horizontal, horizontalPadding)
-            .padding(.bottom, verticalPadding)
         }
         .onAppear {
             latestEditorContentSize = documentSize
@@ -1521,8 +1551,17 @@ struct EditorView: View {
         }
     }
 
+    private func compactQuickActions(pageSize: CGSize, preservesCanvasHeight: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            quickActionsHeader(preservesCanvasHeight: preservesCanvasHeight)
+            if isQuickActionsOpen {
+                measureLayoutActions(pageSize: pageSize, inLeftMargin: false)
+            }
+        }
+    }
+
     @ViewBuilder
-    private var quickActionsHeader: some View {
+    private func quickActionsHeader(preservesCanvasHeight: Bool = false) -> some View {
         if isQuickActionsOpen {
             let tapTarget = EditorCommandLayoutPolicy.minimumTapTarget
             ViewThatFits(in: .horizontal) {
@@ -1531,17 +1570,18 @@ struct EditorView: View {
                     .padding(.horizontal, tapTarget)
                     .frame(maxWidth: .infinity, minHeight: tapTarget)
                     .overlay(alignment: .trailing) {
-                        quickActionsToggle
+                        quickActionsToggle(preservesCanvasHeight: preservesCanvasHeight)
                     }
 
                 VStack(spacing: 0) {
-                    quickActionsToggle.frame(maxWidth: .infinity, alignment: .trailing)
+                    quickActionsToggle(preservesCanvasHeight: preservesCanvasHeight)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                     quickActionsTitle.frame(maxWidth: .infinity)
                 }
             }
         } else {
             HStack(spacing: 0) {
-                quickActionsToggle
+                quickActionsToggle(preservesCanvasHeight: preservesCanvasHeight)
                 quickActionsTitle
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1557,7 +1597,7 @@ struct EditorView: View {
             .accessibilityIdentifier("editor-quick-actions-title")
     }
 
-    private var quickActionsToggle: some View {
+    private func quickActionsToggle(preservesCanvasHeight: Bool = false) -> some View {
         let tapTarget = EditorCommandLayoutPolicy.minimumTapTarget
         return IChartTapFeedbackButton {
             isQuickActionsOpen.toggle()
@@ -1570,7 +1610,7 @@ struct EditorView: View {
         .accessibilityLabel(isQuickActionsOpen ? "Collapse Quick Actions" : "Open Quick Actions")
         .accessibilityValue(isQuickActionsOpen ? "Open" : "Hidden")
         .accessibilityHint(isQuickActionsOpen
-            ? "Hide Quick Actions and give the chart more room."
+            ? (preservesCanvasHeight ? "Hide Quick Actions." : "Hide Quick Actions and give the chart more room.")
             : "Show Quick Actions.")
         .accessibilityIdentifier("editor-quick-actions-toggle")
     }
@@ -1588,6 +1628,12 @@ struct EditorView: View {
             toolStrip(minWidth: minWidth)
                 .frame(maxWidth: .infinity, alignment: .center)
 
+            editorToolContext(minWidth: minWidth, canvasLeadingInset: canvasLeadingInset)
+        }
+    }
+
+    private func editorToolContext(minWidth: CGFloat, canvasLeadingInset: CGFloat) -> some View {
+        VStack(alignment: .center, spacing: 8) {
             if chart.hasCompletedInitialSetup {
                 EditorToolGuidanceView(
                     guidance: activeToolGuidance,
