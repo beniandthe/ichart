@@ -283,26 +283,44 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 let insertionLabels = ["Add Inside Repeat", "Add After Repeat", "Add bar stack",
                     "Add opening bar", "Add double bar"]
                 for label in insertionLabels { _ = try await button(label: label, in: mounted) }
-                // Inspect one settled layout, so revealing an offscreen item
-                // cannot masquerade as all five fitting simultaneously.
+                // Compare one settled content layout. At accessibility sizes,
+                // the bounded tools scroll need not show every row at once;
+                // each complete action must still be reachable by scrolling.
                 let snapshot = try NativeAccessibilityLookup.nodes(in: mounted.window)
                 var insertionFrames: [CGRect] = []
                 for label in insertionLabels {
                     let action = try XCTUnwrap(snapshot.first { $0.isButton && $0.element.accessibilityLabel == label })
-                    XCTAssertTrue(action.isEnabled); assertBox(action, in: mounted)
-                    let frame = action.frame(in: mounted.window)
+                    XCTAssertTrue(action.isEnabled)
+                    if compactScroll == nil { assertBox(action, in: mounted) }
+                    let frame = try stableControlFrame(action, in: mounted)
+                    XCTAssertGreaterThanOrEqual(frame.width, 43.9)
+                    XCTAssertGreaterThanOrEqual(frame.height, 43.9)
                     XCTAssertTrue(insertionFrames.allSatisfy { !frame.insetBy(dx: 1, dy: 1).intersects($0.insetBy(dx: 1, dy: 1)) },
                         "Insertion pictographs must have independent boxes in the same layout")
                     insertionFrames.append(frame)
                 }
-                let insertionImage = await screenshot(mounted.window)
-                for label in insertionLabels {
-                    let action = try XCTUnwrap(snapshot.first { $0.isButton && $0.element.accessibilityLabel == label })
-                    try assertBottomCaptionPaint(action, in: mounted,
-                        image: insertionImage, textSize: textSize)
-                }
-                if width == 320 {
-                    attach(insertionImage, name: "\(style.rawValue) all five narrow hybrid repeat insertion actions")
+                if compactScroll != nil {
+                    let beforeInsertionScroll = try compactCanvasState(in: mounted)
+                    for label in insertionLabels {
+                        let action = try await button(label: label, in: mounted)
+                        assertBox(action, in: mounted)
+                        let image = await screenshot(mounted.window)
+                        let context = "\(style.rawValue) reachable \(label) \(textSize) width \(Int(width))"
+                        try assertBottomCaptionPaint(action, in: mounted,
+                            image: image, textSize: textSize, context: context)
+                        attach(image, name: context)
+                        assertCompactCanvasUnchanged(beforeInsertionScroll, in: mounted)
+                    }
+                } else {
+                    let insertionImage = await screenshot(mounted.window)
+                    for label in insertionLabels {
+                        let action = try XCTUnwrap(snapshot.first { $0.isButton && $0.element.accessibilityLabel == label })
+                        try assertBottomCaptionPaint(action, in: mounted,
+                            image: insertionImage, textSize: textSize)
+                    }
+                    if width == 320 {
+                        attach(insertionImage, name: "\(style.rawValue) all five narrow hybrid repeat insertion actions")
+                    }
                 }
                 XCTAssertEqual(mounted.binding.wrappedValue, saved)
 
@@ -1012,8 +1030,9 @@ final class EditorPictographicSurfaceTests: XCTestCase {
             "Action is outside the reachable window: \(node.identifier ?? node.element.accessibilityLabel ?? "unknown") \(frame)", file: file, line: line)
         do {
             if let scroll = try compactControlsScroll(in: mounted), belongsToCompactControls(node, scroll: scroll, in: mounted) {
-                XCTAssertTrue(compactControlsViewport(scroll, in: mounted).insetBy(dx: -0.5, dy: -0.5).contains(frame),
-                    "The complete action must be inside the clipped tools viewport", file: file, line: line)
+                let viewport = compactControlsViewport(scroll, in: mounted)
+                XCTAssertTrue(viewport.insetBy(dx: -0.5, dy: -0.5).contains(frame),
+                    "The complete action must be inside the clipped tools viewport: \(node.element.accessibilityLabel ?? "unknown") frame=\(frame) viewport=\(viewport)", file: file, line: line)
             }
         } catch { XCTFail("The compact controls scroll must resolve uniquely", file: file, line: line) }
         for point in [CGPoint(x: frame.minX + 3, y: frame.minY + 3), CGPoint(x: frame.maxX - 3, y: frame.maxY - 3),
