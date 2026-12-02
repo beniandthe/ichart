@@ -1507,7 +1507,9 @@ struct EditorView: View {
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .frame(height: max(1, (remaining.size.height - verticalPadding) / 2))
+                        // Leave a stable 40% for the paper while the largest
+                        // wrapped action group fits in the controls viewport.
+                        .frame(height: max(1, (remaining.size.height - verticalPadding) * 0.6))
                         .accessibilityIdentifier("editor-compact-controls-scroll")
                         .accessibilityHint("Scroll the tools area for more controls. The chart stays below it.")
                     } else {
