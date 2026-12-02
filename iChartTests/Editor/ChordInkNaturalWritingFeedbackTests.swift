@@ -109,7 +109,7 @@ final class ChordInkNaturalWritingFeedbackTests: XCTestCase {
             XCTAssertTrue(automatic.referenceText.contains("Write chords and barlines in the same pass"))
             XCTAssertTrue(automatic.referenceText.contains("unfinished writing stays on the page"))
             XCTAssertFalse(automatic.referenceText.contains("barlines on their own"))
-            XCTAssertTrue(manual.steps[1].contains("Render Chords or Review & Render"))
+            XCTAssertTrue(manual.steps[1].contains("Render or Review & Render"))
             XCTAssertFalse(manual.referenceText.contains("Completed marks render while"))
             XCTAssertTrue(manual.referenceText.contains("Check the previews before rendering"))
         }

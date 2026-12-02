@@ -94,6 +94,55 @@ final class EditorModalPictographTests: XCTestCase {
         XCTAssertNotNil(done.image)
     }
 
+    func testWrittenEditorInputModesKeepWordsAndTheSamePencilSession() async throws {
+        let model = ModalPictographModel()
+        let window = try mount(WrittenEditorInputHarness(model: model))
+        defer { window.isHidden = true }
+        await nextMainTurn()
+        window.layoutIfNeeded()
+        let field = try XCTUnwrap(descendants(window).compactMap { $0 as? IChartTypedUITextField }.first)
+        let scribble = try XCTUnwrap(field.interactions.compactMap { $0 as? UIScribbleInteraction }.first)
+        let buttons = [field.keyboardModeButton, field.scribbleModeButton]
+        let frames = modeFrames(keyboard: buttons[0], scribble: buttons[1], in: field)
+        XCTAssertEqual(buttons.map(\.currentTitle), ["Keyboard", "Scribble"])
+        XCTAssertTrue(buttons.allSatisfy { $0.currentImage == nil })
+        XCTAssertEqual(field.inputModeControls.intrinsicContentSize, CGSize(width: 140, height: 44))
+        for frame in frames {
+            XCTAssertEqual(frame.width, 70, accuracy: 1)
+            XCTAssertEqual(frame.height, 44, accuracy: 1)
+        }
+        XCTAssertEqual(frames[0].maxX, frames[1].minX, accuracy: 1)
+        let originalFrame = field.convert(field.bounds, to: window)
+        let probe = ModalInputSessionProbe(input: field)
+        let point = CGPoint(x: 16, y: field.bounds.midY)
+        buttons[1].sendActions(for: .touchUpInside)
+        XCTAssertFalse(field.isFirstResponder, "Choosing the written Scribble control still waits for a Pencil tap")
+        XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: point), false)
+        let tap = try XCTUnwrap(field.gestureRecognizers?.first { $0 is UITapGestureRecognizer && $0.delegate === field })
+        XCTAssertNotEqual(tap.delegate?.gestureRecognizer?(tap,
+            shouldReceive: ModalPencilTouch(point: point, input: field)), false)
+        field.prepareScribble(at: point)
+        let focused = await eventually { field.isFirstResponder }
+        XCTAssertTrue(focused)
+        XCTAssertNotNil(field.inputView)
+        XCTAssertEqual(model.text, "", "The initiating Pencil tap cannot insert a dot")
+        XCTAssertTrue(buttons[1].accessibilityTraits.contains(.selected))
+        XCTAssertFalse(buttons[0].accessibilityTraits.contains(.selected))
+        buttons[0].sendActions(for: .touchUpInside)
+        await nextMainTurn()
+        window.layoutIfNeeded()
+        XCTAssertTrue(field.isFirstResponder)
+        XCTAssertNil(field.inputView)
+        XCTAssertEqual(probe.began, 1)
+        XCTAssertEqual(probe.ended, 0)
+        XCTAssertEqual(model.text, "")
+        XCTAssertEqual(field.convert(field.bounds, to: window), originalFrame)
+        XCTAssertEqual(modeFrames(keyboard: buttons[0], scribble: buttons[1], in: field), frames)
+        XCTAssertEqual(buttons.map(\.currentTitle), ["Keyboard", "Scribble"])
+        XCTAssertTrue(buttons[0].accessibilityTraits.contains(.selected))
+        XCTAssertFalse(buttons[1].accessibilityTraits.contains(.selected))
+    }
+
     func testEditorTextViewOptInLeavesLibraryStyleFieldsAndSizingUnchanged() async throws {
         let model = ModalPictographModel()
         let window = try mount(MixedInputHarness(model: model))
@@ -200,6 +249,17 @@ private struct EditorFieldHarness: View {
     var body: some View {
         VStack {
             IChartTypedTextField(placeholder: "Heading", text: $model.text, usesEditorPictographs: true)
+                .frame(width: 520, height: 56)
+            Spacer()
+        }
+        .padding(.top, 80)
+    }
+}
+private struct WrittenEditorInputHarness: View {
+    @ObservedObject var model: ModalPictographModel
+    var body: some View {
+        VStack {
+            IChartTypedTextField(placeholder: "Heading", text: $model.text, usesEditorPictographs: false)
                 .frame(width: 520, height: 56)
             Spacer()
         }

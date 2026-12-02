@@ -133,8 +133,9 @@ jobs:
   ios-simulator:
     name: iOS simulator tests
     runs-on: macos-26
-    # Keep the Xcode step bounded and reserve time for result validation/artifacts.
-    timeout-minutes: 65
+    # Keep the native step bounded and reserve 15 minutes for setup,
+    # result validation, cleanup and artifact handling.
+    timeout-minutes: 85
 
     steps:
       - name: Check out repository
@@ -226,7 +227,7 @@ jobs:
 
       - name: Run iChart Xcode tests
         if: steps.app_changes.outputs.run_tests == 'true'
-        timeout-minutes: 55
+        timeout-minutes: 70
         run: |
           bash .github/scripts/with-simulator-accessibility.sh "$SIMULATOR_DESTINATION" -- xcodebuild test \
             -project iChart.xcodeproj \

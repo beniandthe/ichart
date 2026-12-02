@@ -10,14 +10,18 @@ import XCTest
 /// handwriting accuracy test or physical Cancel/Confirm acceptance.
 @MainActor
 final class FinalClearDraftAvailabilityTests: XCTestCase {
-    func testNoInkAndNoPreviewDoesNotOfferClearDraftInk() async throws {
+    func testNoInkAndNoPreviewKeepsClearDraftInkVisibleButDisabled() async throws {
         let mounted = try await mountEditor(with: makeChart())
         defer { mounted.close() }
         XCTAssertNil(mounted.model.chart.pageHandwrittenChordData)
         XCTAssertTrue(mounted.canvas.chordPreviewState.isEmpty)
         XCTAssertFalse(try NativeAccessibilityLookup.matching("Write & Render", in: mounted.window,
             buttonsOnly: true).isEmpty, "The negative control requires a discoverable editor toolbar.")
-        XCTAssertTrue(try clearElements(in: mounted.window).isEmpty)
+        let clear = try clearElements(in: mounted.window)
+        XCTAssertFalse(clear.isEmpty,
+            "Delete stays discoverable when no draft ink or preview is present.")
+        XCTAssertTrue(clear.allSatisfy { !$0.isEnabled },
+            "No Clear Draft Ink action may be enabled without retained ink or a preview.")
     }
 
     func testStoredValidDrawingWithoutPreviewStillOffersEnabledClearDraftInk() async throws {

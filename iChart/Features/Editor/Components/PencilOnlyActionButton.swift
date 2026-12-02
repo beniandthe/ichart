@@ -74,6 +74,10 @@ struct PencilOnlyActionButton: UIViewRepresentable {
         configuration.title = pictograph == nil ? title : nil
         configuration.image = pictograph.map(PencilOnlyActionPictographImages.image)
             ?? systemImageName.flatMap(UIImage.init(systemName:))
+        if pictograph?.compactActionSymbolName != nil {
+            configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
+                pointSize: EditorActionPictograph.compactActionSymbolPointSize, weight: .semibold, scale: .medium)
+        }
         configuration.imagePadding = pictograph != nil || systemImageName == nil ? 0 : 6
         configuration.contentInsets = NSDirectionalEdgeInsets(
             top: style == .plain ? 6 : 8,
@@ -100,13 +104,14 @@ struct PencilOnlyActionButton: UIViewRepresentable {
     }
 }
 
-/// Rasterize each native-sized template once; repeated SwiftUI updates do not
-/// resize artwork or change the existing 44-point button layout.
+/// Keep action symbols native and cache other artwork at its display size.
+/// Repeated SwiftUI updates keep the existing 44-point button layout stable.
 @MainActor
 private enum PencilOnlyActionPictographImages {
     private static var images: [EditorActionPictograph: UIImage] = [:]
 
     static func image(_ pictograph: EditorActionPictograph) -> UIImage {
+        if pictograph.compactActionSymbolName != nil { return pictograph.templateImage }
         if let cached = images[pictograph] { return cached }
         let source = pictograph.templateImage
         let scale = min(1, 40 / max(1, source.size.width), 24 / max(1, source.size.height))
@@ -123,6 +128,16 @@ private enum PencilOnlyActionPictographImages {
 
 final class PencilOnlyUIButton: IChartFeedbackUIButton {
     var acceptsDirectTouches = false
+    override var intrinsicContentSize: CGSize {
+        let size = super.intrinsicContentSize
+        return CGSize(width: max(44, size.width), height: max(44, size.height))
+    }
+
+    override func sizeThatFits(_ size: CGSize) -> CGSize {
+        let fitted = super.sizeThatFits(size)
+        return CGSize(width: max(44, fitted.width), height: max(44, fitted.height))
+    }
+
     var usesRaisedToolFace = false {
         didSet {
             if usesRaisedToolFace {

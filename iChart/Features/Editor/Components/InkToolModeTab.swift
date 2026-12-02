@@ -2,6 +2,7 @@ import SwiftUI
 
 struct InkToolModeTab: View {
     @Binding var mode: EditorInkToolMode
+    var usesWords = false
     var onModeSelected: (EditorInkToolMode) -> Void = { _ in }
 
     var body: some View {
@@ -11,8 +12,14 @@ struct InkToolModeTab: View {
                     mode = toolMode
                     onModeSelected(toolMode)
                 } label: {
-                    Label(toolMode.accessibilityLabel, systemImage: toolMode.systemImageName)
-                        .labelStyle(.iconOnly)
+                    Group {
+                        if usesWords {
+                            Text(toolMode.accessibilityLabel)
+                        } else {
+                            Label(toolMode.accessibilityLabel, systemImage: toolMode.systemImageName)
+                                .labelStyle(.iconOnly)
+                        }
+                    }
                         .font(.system(size: 17, weight: .semibold))
                         .frame(
                             minWidth: EditorCommandLayoutPolicy.minimumTapTarget,

@@ -30,16 +30,22 @@ struct TimeSignatureToolControls<Done: View>: View {
                     .accessibilityIdentifier("editor-time-signature-\(meter.numerator)-\(meter.denominator)")
             }
 
-            action("Custom…", pictograph: .customTimeSignature, onPress: onCustom)
+            action("Custom", onPress: onCustom)
                 .accessibilityHint("Choose your own numerator and denominator.")
                 .accessibilityIdentifier("editor-time-signature-custom")
             done()
         }
     }
 
-    private func action(_ title: String, pictograph: EditorActionPictograph, onPress: @escaping () -> Void) -> some View {
+    private func action(_ title: String, pictograph: EditorActionPictograph? = nil, onPress: @escaping () -> Void) -> some View {
         IChartTapFeedbackButton(isRaised: true, action: onPress) {
-            EditorPictographLabel(title: title, pictograph: pictograph)
+            Group {
+                if let pictograph {
+                    EditorPictographLabel(title: title, pictograph: pictograph)
+                } else {
+                    Text(title)
+                }
+            }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(hasTarget ? Color.primary : Color.secondary)
                 .multilineTextAlignment(.center)

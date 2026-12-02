@@ -411,25 +411,67 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
     }
 
     func testManualWorkflowKeepsItsReviewControlsAndHidesAutomaticStatusButtons() async throws {
-        let mounted = try await mount(manual: true)
-        let canvasTop = mounted.canvas.convert(mounted.canvas.bounds, to: mounted.window).minY
+        // This host uses the real foreground scene. Arbitrary narrow widths
+        // are covered by EditorPictographicSurfaceTests' idle matrix.
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            var chart = Chart.draft(title: "Disposable Manual preview alignment", layoutStyle: style)
+            chart.completeInitialSetup(title: chart.title, key: .cMajor,
+                meter: Meter(numerator: 4, denominator: 4), staffStyle: .fiveLine, startingMeasureCount: 1)
+            _ = chart.setPageHandwrittenChordDrawing(drawing().dataRepresentation())
+            let mounted = try await mount(manual: true, initialChart: chart)
+            let viewport = try XCTUnwrap(ancestorScrollView(of: mounted.canvas))
+            let before = viewport.convert(viewport.bounds, to: mounted.window)
+            let source = try PKDrawing(data: XCTUnwrap(mounted.model.chart.pageHandwrittenChordData))
 
-        try await injectUncertainPair(into: mounted)
-        let review = try await waitForNode(in: mounted.window) { node in
-            node.isButton && node.element.accessibilityLabel == "Review & Render"
+            try await injectUncertainPair(into: mounted)
+            let review = try await waitForNode(in: mounted.window) { node in
+                node.isButton && node.element.accessibilityLabel == "Review & Render"
+            }
+            XCTAssertTrue(review.isEnabled)
+            let after = viewport.convert(viewport.bounds, to: mounted.window)
+            XCTAssertEqual(after.minX, before.minX, accuracy: 0.5)
+            XCTAssertEqual(after.minY, before.minY, accuracy: 0.5)
+            XCTAssertEqual(after.width, before.width, accuracy: 0.5)
+            XCTAssertEqual(after.height, before.height, accuracy: 0.5,
+                "Publishing real source-backed previews must preserve the writing viewport")
+            let commandBottom = review.frame(in: mounted.window).maxY
+            // The visible status chip is 50 points tall; SwiftUI can keep
+            // its native viewport at that intrinsic height inside the reserved
+            // 60-point outer row. Empty rows need no native scroll object.
+            let scrollDiagnostics = descendants(mounted.window).compactMap { $0 as? UIScrollView }.map {
+                "\(String(reflecting: type(of: $0))) frame=\($0.convert($0.bounds, to: mounted.window)) hidden=\($0.isHidden)"
+            }.joined(separator: "\n")
+            let diagnostic = XCTAttachment(string: scrollDiagnostics)
+            diagnostic.name = "Actual populated Manual scroll geometry \(style.rawValue)"
+            diagnostic.lifetime = .keepAlways
+            add(diagnostic)
+            let previews = descendants(mounted.window).compactMap { $0 as? UIScrollView }.filter { scroll in
+                guard scroll.window === mounted.window, !scroll.isHidden else { return false }
+                let frame = scroll.convert(scroll.bounds, to: mounted.window)
+                return frame.height >= 49.5 && frame.height <= 60.5
+                    && frame.minY >= commandBottom - 0.5 && frame.maxY <= after.minY + 0.5
+            }
+            XCTAssertEqual(previews.count, 1, "The populated Manual preview must have one actual 50–60pt horizontal viewport")
+            let preview = try XCTUnwrap(previews.first)
+            let previewFrame = preview.convert(preview.bounds, to: mounted.window)
+            XCTAssertGreaterThanOrEqual(previewFrame.height, 50)
+            XCTAssertEqual(previewFrame.minX, after.minX, accuracy: 1)
+            XCTAssertEqual(previewFrame.maxX, after.maxX, accuracy: 1)
+            XCTAssertTrue(mounted.window.bounds.contains(previewFrame))
+            XCTAssertLessThanOrEqual(commandBottom, previewFrame.minY + 1)
+            attach(mounted.window, name: "\(style.rawValue) source-backed Manual preview aligned above canvas")
+            let nodes = try NativeAccessibilityLookup.nodes(in: mounted.window)
+            XCTAssertFalse(nodes.contains {
+                guard $0.isButton, let label = $0.element.accessibilityLabel else { return false }
+                return label.hasPrefix("Rendering ") || label == "No supported read. Fix writing"
+                    || label == "Reading chord" || label == "Writing chord"
+                    || label.hasPrefix("Saved chord ink.") || label.hasPrefix("Still reading chord.")
+            })
+            let retained = try PKDrawing(data: XCTUnwrap(mounted.model.chart.pageHandwrittenChordData))
+            XCTAssertTrue(ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(expected: source, current: retained))
+            XCTAssertTrue(mounted.model.chart.measures.allSatisfy(\.chordEvents.isEmpty))
+            await mounted.close()
         }
-        XCTAssertTrue(review.isEnabled)
-        XCTAssertEqual(mounted.canvas.convert(mounted.canvas.bounds, to: mounted.window).minY, canvasTop, accuracy: 1)
-        attach(mounted.window, name: "RHY-003 manual Write and Render helper")
-        let nodes = try NativeAccessibilityLookup.nodes(in: mounted.window)
-        XCTAssertFalse(nodes.contains {
-            guard $0.isButton, let label = $0.element.accessibilityLabel else { return false }
-            return label.hasPrefix("Rendering ") || label == "No supported read. Fix writing"
-                || label == "Reading chord" || label == "Writing chord"
-                || label.hasPrefix("Saved chord ink.") || label.hasPrefix("Still reading chord.")
-        })
-        XCTAssertNotNil(mounted.model.chart.pageHandwrittenChordData)
-        XCTAssertTrue(mounted.model.chart.measures.allSatisfy(\.chordEvents.isEmpty))
     }
 
     func testManualRenderSaveFailureKeepsChordInkAndRetrySavesTheRenderedBatchOnce() async throws {

@@ -1,0 +1,41 @@
+# FIX-058 through FIX-063 — Readable tools and writing controls
+
+Scope authorized December 2, 2026 by the user: implement all six queued tickets. Owner: iChart Fix Docket. Base: queued docket 6e904c2b0e670702664f80953daa07162a82de85, application source 9d855f4e6247715b66498ce830acd23978e7bb36. Source: `.build/ui-refinements-20261202/source`, branch `codex/fix058-063-tool-refinements-20261202`. Target development build 2.0 (228). Implemented and installed for user retest. The verified scope and remaining limitations are recorded below; this is not public-release certification.
+
+## Implemented behavior and matching guidance
+
+- Header uses written field actions and Keyboard/Scribble controls; its active tool uses Header, Typed, Handwritten, Write/Erase and Done words. Existing draft and input behavior stays intact.
+- Text entry uses plain Aa. Selected-cue and placement actions are words; duplicate toolbar Larger/Smaller and panel size controls are removed while the attached canvas controls remain. Bold/Italic and alignment are written. Text Preview is removed. The panel is opaque with a border/shadow; native field identity and callbacks are retained. The existing panel was extracted into its own component.
+- The custom time-signature action says Custom; preset values and scope callbacks are retained.
+- Checkmark/X SF Symbols have a shared 18-point native rendering policy, including circle variants, with an explicit Medium symbol scale. The original button/artwork slots and touch targets remain; these symbols avoid bitmap enlargement in both SwiftUI and UIKit.
+- Repeat pictures have short captions Start, Stop, 1 bar, Delete, Add Ending, Edit Ending, Delete Ending. The accessible action meanings and existing start/end/Cancel callbacks remain. Quick Actions retains Start Repeat / End Repeat words. Pending endings retain precise End 1st / End 2nd captions.
+- Write & Render commands are centered over the chart column. Automatic removes the idle Ready for chords box while retaining active feedback. Wide layouts balance feedback and an equal opposite slot; narrow layouts put feedback on its own reserved row. Manual aligns commands and its retained preview row, with written Render/Delete and review. Stable reservations prevent incoming feedback from changing canvas geometry. Delete still requests the existing confirmation for all unrendered Write & Render ink; it does not delete rendered notation or Free Ink.
+
+The helpers, Guides, symbol reference, Quick Start, settings and How To were updated with the reachable labels and current recovery/draft scope. No reader, recognition timer, source-consumption policy, data model, backend, paid policy or API behavior is changed.
+
+## Native verification
+
+The application implementation is frozen at `9d7aca42444f53495e609504ea033ee40b509f9f`. Subsequent source changes through `f5b44b1abe125d0fd66f168958fa03bae4aa268b` only repair test discovery/measurement and extend the existing Manual preview fixture. The signed app files and all application/build inputs remain byte-identical across those commits. Final documentation is a later documentation-only delivery commit.
+
+- Combined R5 executed **192 cases: 187 passed, five failed**, with all 714 Swift inputs unchanged and every selected class actually executing. This original result is retained.
+- The writing matrix subsequently passed in both styles, Automatic/Manual and regular/320-point widths. It measures the complete visible command footprint with a one-point center tolerance, verifies full button targets, idle Manual reservation and stable canvas geometry when Automatic feedback appears.
+- The expanded source-backed Manual workflow passed in both styles. Actual populated preview viewports are measured at the chip's intrinsic 50-point content height inside the reserved 60-point row; edges, reachability, source retention, unchanged viewport dimensions and no unintended chord commit are checked.
+- The final aggregate is **188 distinct passed cases**. It includes Header/Custom, text formatting and save/reopen, narrow and largest-text component checks, Keyboard/Scribble focus and panel isolation, Review edits, tap feedback, Repeat operations, menus/guidance, live-source boundaries, normal chord/barline cadence and clearing.
+- Four broader landscape Review checks remain **environment-limited and unverified**. The host delivers only a 44-point hardware-keyboard accessory frame, not the required full software keyboard of at least 180 points. The existing repository wrapper and an isolated Simulator reboot did not satisfy that prerequisite. Original failed receipts remain; no assertion or app input behavior was weakened. These checks require a suitable Simulator host or physical iPad retest.
+- The optional private exact-B-flat fixture was explicitly excluded because that private fixture was not supplied to this gate. This is not a new recognition-accuracy claim.
+
+Test refinements did not disguise the actual UI findings: the idle Automatic feedback branch initially collapsed its left reservation, and UIKit inherited Large scale for compact symbols. Those production issues were fixed. Container identifiers added during this work also masked child identifiers and were removed. Test-only fixes resolve native controls rather than SwiftUI wrapper nodes, measure anti-aliased caption contrast with a blank-background negative, include the segmented ink control's visible padding, and distinguish empty layout reservations from real populated scroll views.
+
+Exact receipts and per-case results: `.build/ui-refinements-20261202/qa/validation-final.json`. Full results/logs and build caches are under `/private/tmp/ichart-ui-refinements-20261202`, including R5, R8, R9 and signed-device-R4. Signed app file-set digest (SHA-256): `ffa9d528b46e920f22cdb3fcbf3edc712c4193b9494b37ca653db66cb1ec81e7`. Strict signature, existing development profile and connected-iPad provisioning checks passed.
+
+## iPad update and saved-content verification
+
+The user explicitly authorized a fresh backup and Build 228 installation. iChart reopened after the first verified backups, so installation paused and a renewed saved-work confirmation was obtained. The first snapshots were preserved; a new independent stopped pair was acquired and matched byte-for-byte, with separate all-namespace, reference, archive-encoding and non-hard-link checks.
+
+Build **2.0 (228)** is installed and left running after normal, empty-argument launch. Two independent prelaunch and two independent post-launch readbacks preserve all **36 charts, 866 saved ink archives, 41 PDFs, one project and three setlists** across all three saved-data namespaces. Complete chart/original-ink JSON, project membership, PDF bytes and setlist references match. Both empty staging namespaces remain intact.
+
+The original strict full-file post-launch comparison reported two unclassified housekeeping files. A separate supplement reused the existing root verifier for the public telemetry queue and the exact typed `SKTransactionUpdatesLastChecked` preference, while retaining all original receipts. The only library changes were startup selection resolution and deletion-tombstone ordering. No musical-content or arbitrary preference exception was added; unclassified content changes are zero. Full-container byte equality is claimed for the stopped backup pair, not for the launched app's OS caches or housekeeping state.
+
+The first launch command was rejected locally due to CoreDevice option ordering before any app launch. Options were moved before the bundle identifier and normal launch/readback continued. No QA arguments, child environment, data restore, source conversion or provider changes were injected.
+
+Aggregate installation summary: `.build/ui-refinements-20261202/qa/device-preservation-summary.json`. Private backups and detailed device receipts remain in the dedicated ignored device-backup directory. Actual physical Pencil gestures, visual acceptance and the broader landscape software-keyboard checks remain for user retest. The source, mixed original checkout, accepted 226 snapshot and submitted 227 source remain preserved. API work stays parked; no push, merge, Apple delivery, backend rollout or paid-policy activation occurred in this task.

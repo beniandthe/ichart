@@ -295,10 +295,14 @@ private struct EditorActionLabel: View {
     let title: String
     let systemImage: String?
     var showsActionName = false
+    var usesPictographs = true
+    var displayTitle: String? = nil
 
     var body: some View {
         Group {
-            if showsActionName {
+            if !usesPictographs {
+                Text(displayTitle ?? title)
+            } else if showsActionName {
                 HStack(spacing: 5) {
                     EditorPictographLabel(title: title, systemImage: systemImage)
                         .scaleEffect(0.6)
@@ -309,9 +313,33 @@ private struct EditorActionLabel: View {
                 }
             } else {
                 EditorPictographLabel(title: title, systemImage: systemImage,
-                    showsCaption: EditorActionPictograph.resolve(title: title, systemImage: systemImage)?.hybridCaption != nil,
-                    caption: EditorActionPictograph.resolve(title: title, systemImage: systemImage)?.hybridCaption == nil ? nil : title)
+                    showsCaption: EditorActionPictograph.resolve(title: title, systemImage: systemImage)?.hybridCaption != nil)
             }
+        }
+    }
+}
+
+/// Resolve both labels at the same real content width before reserving height.
+/// The hidden alternate keeps state changes from resizing the action's face.
+private struct EditorToolLabelOverlayLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width: CGFloat
+        if let proposed = proposal.width, proposed.isFinite {
+            width = max(0, proposed)
+        } else {
+            width = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        }
+        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+        return CGSize(width: max(width, sizes.map(\.width).max() ?? 0),
+            height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
+        subviews: Subviews, cache: inout ()) {
+        for subview in subviews {
+            let size = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            subview.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
+                proposal: ProposedViewSize(width: bounds.width, height: size.height))
         }
     }
 }
@@ -329,6 +357,8 @@ private struct EditorToolActionButton: View {
     var sizingLabel: (title: String, systemImage: String?)?
     var fillsAvailableWidth = false
     var showsActionName = false
+    var usesPictographs = true
+    var displayTitle: String? = nil
     let action: () -> Void
 
     var body: some View {
@@ -336,27 +366,27 @@ private struct EditorToolActionButton: View {
             ? Color.red
             : Color(red: 0.16, green: 0.38, blue: 0.82)
 
-        let hasCaption = EditorActionPictograph.resolve(title: title, systemImage: systemImage)?.hybridCaption != nil
-        let expandsActionLabel = fillsAvailableWidth || sizingLabel != nil || hasCaption
+        let hasCaption = usesPictographs && EditorActionPictograph.resolve(title: title, systemImage: systemImage)?.hybridCaption != nil
+        let expandsActionLabel = fillsAvailableWidth || sizingLabel != nil || hasCaption || !usesPictographs
         return IChartTapFeedbackButton(isRaised: true, action: action) {
-            ZStack {
+            EditorToolLabelOverlayLayout {
                 if let sizingLabel {
-                    EditorActionLabel(title: sizingLabel.title, systemImage: sizingLabel.systemImage, showsActionName: showsActionName)
+                    EditorActionLabel(title: sizingLabel.title, systemImage: sizingLabel.systemImage, showsActionName: showsActionName, usesPictographs: usesPictographs)
                         .hidden()
                         .accessibilityHidden(true)
                 }
-                EditorActionLabel(title: title, systemImage: systemImage, showsActionName: showsActionName)
+                EditorActionLabel(title: title, systemImage: systemImage, showsActionName: showsActionName, usesPictographs: usesPictographs, displayTitle: displayTitle)
             }
             .font(.caption.weight(.semibold))
             .lineLimit(expandsActionLabel ? nil : 1)
             .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: expandsActionLabel)
             .padding(.horizontal, 8)
             .frame(
                 minWidth: EditorCommandLayoutPolicy.minimumTapTarget,
                 maxWidth: expandsActionLabel ? .infinity : nil,
                 minHeight: hasCaption ? 62 : EditorCommandLayoutPolicy.minimumTapTarget
             )
+            .fixedSize(horizontal: false, vertical: expandsActionLabel)
             .foregroundStyle(
                 isSelected
                 ? Color.white
@@ -441,7 +471,7 @@ enum IChartEditorGuidedTourStep: String, Identifiable {
         case .writeChords:
             "Tap Write & Render. Write C | F | G | C | across a blue lane with Apple Pencil. Each nearly vertical barline closes a measure; iChart adds the first missing left edge. Leave space around chords and barlines. Complete chords render as you move on; pause to finish the last mark."
         case .renderChords:
-            "Double-tap a rendered chord with Apple Pencil to edit it. Use Fix Writing if handwriting needs attention. Choose Manual in Rendering to check previews, then use Render Chords or Review & Render. In Review Chords, check each recognition guess."
+            "Double-tap a rendered chord with Apple Pencil to edit it. Use Fix Writing if handwriting needs attention. Choose Manual in Rendering to check previews, then use Render or Review & Render. In Review Chords, check each recognition guess."
         case .shapeForm:
             "Tap Measures, select one of your measures, then try Add bar after. The row layout buttons are in Quick Actions. Try one change, or continue."
         case .addCue:
@@ -1447,38 +1477,70 @@ struct EditorView: View {
         let quickActionsWidth: CGFloat = 120
         let canvasSpacing: CGFloat = 8
         let canvasLeadingInset = showsQuickActionsInLeftMargin ? quickActionsWidth + canvasSpacing : 0
+        let usesScrollableCompactControls = contentSize.width < 600 && dynamicTypeSize.isAccessibilitySize
 
         VStack(spacing: 0) {
-            editorToolChrome(minWidth: contentSize.width, canvasLeadingInset: canvasLeadingInset)
-                .padding(.horizontal, horizontalPadding)
-                .padding(.top, 10)
-                .padding(.bottom, 12)
-
-            if hasQuickActions && !showsQuickActionsInLeftMargin {
-                VStack(alignment: .leading, spacing: 5) {
-                    quickActionsHeader
-                    if isQuickActionsOpen {
-                        measureLayoutActions(pageSize: documentSize, inLeftMargin: false)
-                    }
-                }
-                .padding(.horizontal, horizontalPadding)
-                .padding(.bottom, 8)
+            if usesScrollableCompactControls {
+                toolStrip(minWidth: contentSize.width)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.top, 10)
+                    .padding(.bottom, 8)
             }
 
-            HStack(alignment: .top, spacing: canvasSpacing) {
-                if showsQuickActionsInLeftMargin {
-                    VStack(alignment: .leading, spacing: 5) {
-                        quickActionsHeader
-                        measureLayoutActions(pageSize: documentSize, inLeftMargin: true)
-                    }
-                    .frame(width: quickActionsWidth)
-                }
+            // Keep one structural canvas below the controls across window and
+            // text-size changes. Only the compact controls use the residual
+            // viewport height; document coordinates remain independent of it.
+            GeometryReader { remaining in
+                VStack(spacing: 0) {
+                    if usesScrollableCompactControls {
+                        ScrollView(.vertical, showsIndicators: true) {
+                            VStack(spacing: 0) {
+                                editorToolContext(minWidth: contentSize.width, canvasLeadingInset: 0)
+                                    .padding(.horizontal, horizontalPadding)
+                                    .padding(.bottom, 12)
+                                if hasQuickActions {
+                                    compactQuickActions(pageSize: documentSize, preservesCanvasHeight: true)
+                                        .padding(.horizontal, horizontalPadding)
+                                        .padding(.bottom, 8)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        // Leave a stable 40% for the paper while the largest
+                        // wrapped action group fits in the controls viewport.
+                        .frame(height: max(1, (remaining.size.height - verticalPadding) * 0.6))
+                        .accessibilityIdentifier("editor-compact-controls-scroll")
+                        .accessibilityHint("Scroll the tools area for more controls. The chart stays below it.")
+                    } else {
+                        editorToolChrome(minWidth: contentSize.width, canvasLeadingInset: canvasLeadingInset)
+                            .padding(.horizontal, horizontalPadding)
+                            .padding(.top, 10)
+                            .padding(.bottom, 12)
 
-                canvasView(documentSize: documentSize)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if hasQuickActions && !showsQuickActionsInLeftMargin {
+                            compactQuickActions(pageSize: documentSize)
+                                .padding(.horizontal, horizontalPadding)
+                                .padding(.bottom, 8)
+                        }
+                    }
+
+                    HStack(alignment: .top, spacing: canvasSpacing) {
+                        if showsQuickActionsInLeftMargin {
+                            VStack(alignment: .leading, spacing: 5) {
+                                quickActionsHeader()
+                                measureLayoutActions(pageSize: documentSize, inLeftMargin: true)
+                            }
+                            .frame(width: quickActionsWidth)
+                        }
+
+                        canvasView(documentSize: documentSize)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.bottom, verticalPadding)
+                }
             }
-            .padding(.horizontal, horizontalPadding)
-            .padding(.bottom, verticalPadding)
         }
         .onAppear {
             latestEditorContentSize = documentSize
@@ -1491,8 +1553,17 @@ struct EditorView: View {
         }
     }
 
+    private func compactQuickActions(pageSize: CGSize, preservesCanvasHeight: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            quickActionsHeader(preservesCanvasHeight: preservesCanvasHeight)
+            if isQuickActionsOpen {
+                measureLayoutActions(pageSize: pageSize, inLeftMargin: false)
+            }
+        }
+    }
+
     @ViewBuilder
-    private var quickActionsHeader: some View {
+    private func quickActionsHeader(preservesCanvasHeight: Bool = false) -> some View {
         if isQuickActionsOpen {
             let tapTarget = EditorCommandLayoutPolicy.minimumTapTarget
             ViewThatFits(in: .horizontal) {
@@ -1501,17 +1572,18 @@ struct EditorView: View {
                     .padding(.horizontal, tapTarget)
                     .frame(maxWidth: .infinity, minHeight: tapTarget)
                     .overlay(alignment: .trailing) {
-                        quickActionsToggle
+                        quickActionsToggle(preservesCanvasHeight: preservesCanvasHeight)
                     }
 
                 VStack(spacing: 0) {
-                    quickActionsToggle.frame(maxWidth: .infinity, alignment: .trailing)
+                    quickActionsToggle(preservesCanvasHeight: preservesCanvasHeight)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                     quickActionsTitle.frame(maxWidth: .infinity)
                 }
             }
         } else {
             HStack(spacing: 0) {
-                quickActionsToggle
+                quickActionsToggle(preservesCanvasHeight: preservesCanvasHeight)
                 quickActionsTitle
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1527,7 +1599,7 @@ struct EditorView: View {
             .accessibilityIdentifier("editor-quick-actions-title")
     }
 
-    private var quickActionsToggle: some View {
+    private func quickActionsToggle(preservesCanvasHeight: Bool = false) -> some View {
         let tapTarget = EditorCommandLayoutPolicy.minimumTapTarget
         return IChartTapFeedbackButton {
             isQuickActionsOpen.toggle()
@@ -1540,7 +1612,7 @@ struct EditorView: View {
         .accessibilityLabel(isQuickActionsOpen ? "Collapse Quick Actions" : "Open Quick Actions")
         .accessibilityValue(isQuickActionsOpen ? "Open" : "Hidden")
         .accessibilityHint(isQuickActionsOpen
-            ? "Hide Quick Actions and give the chart more room."
+            ? (preservesCanvasHeight ? "Hide Quick Actions." : "Hide Quick Actions and give the chart more room.")
             : "Show Quick Actions.")
         .accessibilityIdentifier("editor-quick-actions-toggle")
     }
@@ -1558,6 +1630,12 @@ struct EditorView: View {
             toolStrip(minWidth: minWidth)
                 .frame(maxWidth: .infinity, alignment: .center)
 
+            editorToolContext(minWidth: minWidth, canvasLeadingInset: canvasLeadingInset)
+        }
+    }
+
+    private func editorToolContext(minWidth: CGFloat, canvasLeadingInset: CGFloat) -> some View {
+        VStack(alignment: .center, spacing: 8) {
             if chart.hasCompletedInitialSetup {
                 EditorToolGuidanceView(
                     guidance: activeToolGuidance,
@@ -1999,9 +2077,22 @@ struct EditorView: View {
     @ViewBuilder
     private func activeToolControls(minWidth: CGFloat, canvasLeadingInset: CGFloat) -> some View {
         if canvasMode == .chordEntry, !manualRenderWithPreview {
-            automaticChordToolControls(minWidth: minWidth)
+            automaticChordToolControls(minWidth: max(1, minWidth - canvasLeadingInset))
+                .frame(width: max(1, minWidth - canvasLeadingInset))
+                .padding(.leading, canvasLeadingInset)
         } else if canvasMode == .chordEntry {
-            manualChordToolControls(minWidth: minWidth)
+            manualChordToolControls(minWidth: max(1, minWidth - canvasLeadingInset))
+                .frame(width: max(1, minWidth - canvasLeadingInset))
+                .padding(.leading, canvasLeadingInset)
+        } else if canvasMode == .headerEntry {
+            HeaderToolControls(inkToolMode: $inkToolMode, selectedMode: chart.headerInputMode,
+                onTyped: {
+                    chart.setHeaderInputMode(.typed)
+                    showingHeaderSheet = true
+                }, onHandwritten: activateHeaderWritingTool) {
+                    activeToolDoneButton
+                }
+                .frame(maxWidth: minWidth)
         } else if canvasMode == .repeatEdit {
             repeatToolControls
                 .frame(maxWidth: minWidth)
@@ -2040,66 +2131,94 @@ struct EditorView: View {
 
     private func manualChordToolControls(minWidth: CGFloat) -> some View {
         VStack(spacing: 6) {
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                InkToolModeTab(mode: $inkToolMode).fixedSize()
-                renderingModeMenu
-                Spacer(minLength: 0)
-                activeToolDoneButton
-            }
-            .frame(height: max(52, automaticFeedbackHeight))
-            HStack(spacing: 8) {
-                // Keep render/review actions first and outside the scrolling
-                // preview strip so they remain visible when a draft arrives.
-                chordDraftActiveToolActions
-                    .opacity(hasPendingChordDraftInk || hasAutomaticSourceInk ? 1 : 0)
-                    .allowsHitTesting(hasPendingChordDraftInk || hasAutomaticSourceInk)
-                    .accessibilityHidden(!hasPendingChordDraftInk && !hasAutomaticSourceInk)
-                    .layoutPriority(1)
-                ScrollView(.horizontal, showsIndicators: true) {
-                    if !chordPreviewState.isEmpty { chordDiagnosticStatusChip }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    writingModeControls
+                    chordDraftActiveToolActions
+                    activeToolDoneButton
                 }
-                .frame(maxWidth: .infinity)
+                .fixedSize(horizontal: true, vertical: false)
+                VStack(spacing: 6) {
+                    HStack(spacing: 8) {
+                        writingModeControls
+                        activeToolDoneButton
+                    }
+                    chordDraftActiveToolActions
+                }
             }
+            .frame(maxWidth: .infinity, minHeight: 52)
+            // One aligned preview area stays reserved as readings arrive.
+            // Its presence never depends on the number or certainty of marks.
+            ScrollView(.horizontal, showsIndicators: true) {
+                if !chordPreviewState.isEmpty { chordDiagnosticStatusChip }
+            }
+            .frame(maxWidth: .infinity)
             .frame(height: max(52, automaticFeedbackHeight))
+            .accessibilityIdentifier("editor-manual-preview-row")
         }
         .frame(maxWidth: minWidth)
     }
 
-    @ViewBuilder
+    private var writingModeControls: some View {
+        HStack(spacing: 8) {
+            InkToolModeTab(mode: $inkToolMode).fixedSize()
+            renderingModeMenu
+        }
+    }
+
     private func automaticChordToolControls(minWidth: CGFloat) -> some View {
-        if minWidth < 700 || dynamicTypeSize.isAccessibilitySize {
-            VStack(spacing: 6) {
-                automaticChordFeedbackControls.frame(height: automaticFeedbackHeight)
-                automaticChordCommandControls
-            }
-            .frame(height: automaticFeedbackHeight + 62)
-            .frame(maxWidth: minWidth)
-        } else {
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                automaticChordFeedbackControls
-                    .frame(width: min(320, max(240, minWidth * 0.34)), height: automaticFeedbackHeight)
-                automaticChordCommandControls
+                ZStack {
+                    Color.clear
+                    automaticChordFeedbackControls
+                }
+                .frame(width: 220, height: automaticFeedbackHeight)
+                automaticChordCommandRow
+                    .fixedSize(horizontal: true, vertical: false)
+                // Equal side reservations keep the command group centered
+                // over the page whether feedback is present or absent.
+                Color.clear.frame(width: 220, height: automaticFeedbackHeight)
+                    .accessibilityHidden(true)
             }
-            // The reservation depends on text size and width, never recognition state.
+            .fixedSize(horizontal: true, vertical: false)
             .frame(height: max(66, automaticFeedbackHeight + 8))
-            .frame(maxWidth: minWidth)
+            VStack(spacing: 6) {
+                automaticChordCommandControls
+                ZStack {
+                    Color.clear
+                    automaticChordFeedbackControls
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: automaticFeedbackHeight)
+            }
+            .frame(minHeight: automaticFeedbackHeight + 62)
+        }
+        .frame(maxWidth: minWidth, alignment: .center)
+    }
+
+    private var automaticChordCommandRow: some View {
+        HStack(spacing: 8) {
+            writingModeControls
+            chordDraftActiveToolActions
+            activeToolDoneButton
         }
     }
 
     private var automaticChordCommandControls: some View {
-        HStack(spacing: 8) {
-            InkToolModeTab(mode: $inkToolMode).fixedSize()
-            renderingModeMenu
-            ScrollView(.horizontal, showsIndicators: true) {
+        ViewThatFits(in: .horizontal) {
+            automaticChordCommandRow
+                .fixedSize(horizontal: true, vertical: false)
+            // Unlike the wide row, the final fallback takes its actual width
+            // proposal and wraps whole controls without shrinking tap targets.
+            FlowLayout(spacing: 8, rowSpacing: 6, centersRows: true) {
+                InkToolModeTab(mode: $inkToolMode).fixedSize()
+                renderingModeMenu
                 chordDraftActiveToolActions
-                    .opacity(hasPendingChordDraftInk || hasAutomaticSourceInk ? 1 : 0)
-                    .allowsHitTesting(hasPendingChordDraftInk || hasAutomaticSourceInk)
-                    .accessibilityHidden(!hasPendingChordDraftInk && !hasAutomaticSourceInk)
+                activeToolDoneButton
             }
-            .frame(maxWidth: .infinity)
-            activeToolDoneButton.layoutPriority(1)
         }
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 
     private var renderingModeMenu: some View {
@@ -2153,10 +2272,6 @@ struct EditorView: View {
             && (chart.layoutStyle == .simpleChordSheet || chart.layoutStyle == .rhythmSectionSheet)
             && !chart.freeInkArticulations.isEmpty {
             restoreFreeInkMenu
-        }
-
-        if canvasMode == .headerEntry {
-            headerActiveToolActions
         }
 
         if canvasMode == .rhythmicNotationEdit,
@@ -2247,12 +2362,12 @@ struct EditorView: View {
             if pendingRepeatStart != nil {
                 guidance = guidance.replacingNextAction(usesQuickActionsForRepeatEnd
                     ? "Tap the last measure, then End Repeat in Quick Actions."
-                    : "Tap the last measure, then the closing repeat-bar icon (End Repeat).")
+                    : "Tap the last measure, then End Repeat in Repeats.")
             } else if let pendingEndingType {
                 guidance = guidance.replacingNextAction("Tap the last measure, then the numbered ending bracket to finish \(endingToolTitle(for: pendingEndingType)).")
             }
         case .headerEntry where chart.headerInputMode == .typed:
-            guidance = guidance.replacingNextAction("Tap Typed to edit the header, or Handwritten to write in the page header.")
+            guidance = guidance.replacingNextAction("Choose Typed or Handwritten in the shared control. Typed opens the fields; Handwritten lets you write in the page header.")
         default:
             break
         }
@@ -2347,7 +2462,11 @@ struct EditorView: View {
 
     private var activeToolDoneButton: some View {
         Button(action: handleActiveToolDoneTapped) {
-            EditorPictographLabel(title: "Done", systemImage: "checkmark")
+            if canvasMode == .headerEntry {
+                Text("Done")
+            } else {
+                EditorPictographLabel(title: "Done", systemImage: "checkmark")
+            }
         }
         .buttonStyle(ActiveToolDoneButtonStyle())
         .fixedSize()
@@ -2406,29 +2525,15 @@ struct EditorView: View {
                     activeToolButton(
                         title: "Edit",
                         systemImage: "pencil",
+                        usesPictographs: false,
                         action: handleEditSelectedCueText
                     )
-
-                    activeToolButton(
-                        title: "Larger",
-                        systemImage: "plus.magnifyingglass",
-                        isDisabled: !canGrowSelectedCueText
-                    ) {
-                        resizeSelectedCueText(by: CueText.scaleStep)
-                    }
-
-                    activeToolButton(
-                        title: "Smaller",
-                        systemImage: "minus.magnifyingglass",
-                        isDisabled: !canShrinkSelectedCueText
-                    ) {
-                        resizeSelectedCueText(by: -CueText.scaleStep)
-                    }
 
                     activeToolButton(
                         title: "Delete",
                         systemImage: "trash",
                         isDestructive: true,
+                        usesPictographs: false,
                         action: deleteSelectedCueText
                     )
                 } else if let marker = selectedRoadmapMarker {
@@ -2829,27 +2934,6 @@ struct EditorView: View {
         .accessibilityHidden(isPlacingRepeatBoundary)
     }
 
-    private var headerActiveToolActions: some View {
-        HStack(spacing: 5) {
-            activeToolButton(
-                title: "Typed",
-                systemImage: "keyboard",
-                isSelected: chart.headerInputMode == .typed
-            ) {
-                chart.setHeaderInputMode(.typed)
-                showingHeaderSheet = true
-            }
-
-            activeToolButton(
-                title: "Handwritten",
-                systemImage: "pencil.and.scribble",
-                isSelected: chart.headerInputMode == .handwritten
-            ) {
-                activateHeaderWritingTool()
-            }
-        }
-    }
-
     private var rhythmActiveToolActions: some View {
         HStack(spacing: 5) {
             activeToolButton(
@@ -2868,35 +2952,44 @@ struct EditorView: View {
     private var chordDraftActiveToolActions: AnyView {
         AnyView(HStack(spacing: 5) {
             if manualRenderWithPreview {
-                if hasIndependentlyRenderableNotation || !chordDraftNeedsReview {
-                    activeToolButton(
-                        title: "Render Chords",
-                        systemImage: "checkmark.circle",
-                        isTourHighlighted: editorGuidedTourStep == .renderChords && !chordDraftNeedsReview,
-                        isDisabled: !hasPendingChordDraftInk
-                    ) {
-                        handleRenderChordDrafts(action: .render)
-                    }
+                activeToolButton(
+                    title: "Render Chords",
+                    systemImage: nil,
+                    isTourHighlighted: editorGuidedTourStep == .renderChords && !chordDraftNeedsReview,
+                    isDisabled: !hasPendingChordDraftInk,
+                    usesPictographs: false,
+                    displayTitle: "Render"
+                ) {
+                    handleRenderChordDrafts(action: .render)
                 }
-                if chordDraftNeedsReview {
-                    activeToolButton(
-                        title: "Review & Render",
-                        systemImage: "checkmark.message",
-                        isTourHighlighted: editorGuidedTourStep == .renderChords,
-                        isDisabled: !canRenderChordDrafts
-                    ) {
-                        handleRenderChordDrafts()
-                    }
+                .opacity(hasIndependentlyRenderableNotation || !chordDraftNeedsReview ? 1 : 0)
+                .allowsHitTesting(hasIndependentlyRenderableNotation || !chordDraftNeedsReview)
+                .accessibilityHidden(!hasIndependentlyRenderableNotation && chordDraftNeedsReview)
+
+                activeToolButton(
+                    title: "Review & Render",
+                    systemImage: nil,
+                    isTourHighlighted: editorGuidedTourStep == .renderChords,
+                    isDisabled: !canRenderChordDrafts,
+                    usesPictographs: false
+                ) {
+                    handleRenderChordDrafts()
                 }
+                .opacity(chordDraftNeedsReview ? 1 : 0)
+                .allowsHitTesting(chordDraftNeedsReview)
+                .accessibilityHidden(!chordDraftNeedsReview)
             }
 
             activeToolButton(
                 title: "Clear Draft Ink",
-                systemImage: "xmark.circle",
+                systemImage: nil,
                 isDestructive: true,
                 isDisabled: !hasPendingChordDraftInk,
+                usesPictographs: false,
+                displayTitle: "Delete",
                 action: requestClearChordDraftInk
             )
+            .accessibilityHint("Clear all unrendered Write & Render ink after confirmation. Rendered notation and Free Ink stay unchanged.")
         })
     }
 
@@ -2907,29 +3000,15 @@ struct EditorView: View {
                 activeToolButton(
                     title: "Edit",
                     systemImage: "pencil",
+                    usesPictographs: false,
                     action: handleEditSelectedCueText
                 )
-
-                activeToolButton(
-                    title: "Larger",
-                    systemImage: "plus.magnifyingglass",
-                    isDisabled: !canGrowSelectedCueText
-                ) {
-                    resizeSelectedCueText(by: CueText.scaleStep)
-                }
-
-                activeToolButton(
-                    title: "Smaller",
-                    systemImage: "minus.magnifyingglass",
-                    isDisabled: !canShrinkSelectedCueText
-                ) {
-                    resizeSelectedCueText(by: -CueText.scaleStep)
-                }
 
                 activeToolButton(
                     title: "Delete",
                     systemImage: "trash",
                     isDestructive: true,
+                    usesPictographs: false,
                     action: deleteSelectedCueText
                 )
             }
@@ -2939,7 +3018,8 @@ struct EditorView: View {
                     title: "Above",
                     systemImage: "text.line.first.and.arrowtriangle.forward",
                     isTourHighlighted: editorGuidedTourStep == .addCue,
-                    isDisabled: selectedTextMeasureID == nil
+                    isDisabled: selectedTextMeasureID == nil,
+                    usesPictographs: false
                 ) {
                     handleAddCueText(position: .above)
                 }
@@ -2947,7 +3027,8 @@ struct EditorView: View {
                 activeToolButton(
                     title: "Below",
                     systemImage: "text.line.last.and.arrowtriangle.forward",
-                    isDisabled: selectedTextMeasureID == nil
+                    isDisabled: selectedTextMeasureID == nil,
+                    usesPictographs: false
                 ) {
                     handleAddCueText(position: .below)
                 }
@@ -2957,6 +3038,7 @@ struct EditorView: View {
                     systemImage: "trash",
                     isDestructive: true,
                     isDisabled: !canRemoveCueTextAtSelectedMeasure,
+                    usesPictographs: false,
                     action: handleRemoveCueTextsAtSelectedMeasure
                 )
             }
@@ -3011,16 +3093,6 @@ struct EditorView: View {
                 identifier: primary.draftID.map { "Chord automatic feedback \($0.uuidString)" } ?? "Chord automatic ink feedback") {
                 openAutomaticChordReview(focusedDraftID: primary.draftID)
             }
-        } else {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Ready for chords").font(.caption.weight(.semibold))
-                Text("Double-tap a chord with Apple Pencil to edit.").font(.caption2)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .padding(.horizontal, 9)
-            .background(Color.blue.opacity(0.08))
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .accessibilityLabel("Ready for chords. Double-tap a chord with Apple Pencil to edit.")
         }
     }
 
@@ -3181,6 +3253,8 @@ struct EditorView: View {
         sizingLabel: (title: String, systemImage: String?)? = nil,
         fillsAvailableWidth: Bool = false,
         showsActionName: Bool = false,
+        usesPictographs: Bool = true,
+        displayTitle: String? = nil,
         action: @escaping () -> Void
     ) -> EditorToolActionButton {
         EditorToolActionButton(
@@ -3193,6 +3267,8 @@ struct EditorView: View {
             sizingLabel: sizingLabel,
             fillsAvailableWidth: fillsAvailableWidth,
             showsActionName: showsActionName,
+            usesPictographs: usesPictographs,
+            displayTitle: displayTitle,
             action: action
         )
     }
@@ -3504,7 +3580,7 @@ struct EditorView: View {
 
     private var chordPreviewAccessibilityHint: String {
         if manualRenderWithPreview, chordDraftNeedsReview, hasIndependentlyRenderableNotation {
-            return "Render Chords renders the ready notation. Review & Render checks the other entries."
+            return "Render renders the ready notation. Review & Render checks the other entries."
         }
         if chordPreviewState.draftChords.contains(where: \.requiresSeparatedChordInk) {
             return "Use Review & Render to see which writing needs more space between chords."
@@ -7920,285 +7996,6 @@ private struct RhythmEditChoiceRow: View {
         .background(isSelected ? Color.blue.opacity(0.10) : Color.clear)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(Rectangle())
-    }
-}
-
-enum CueTextEntryPanelGeometry {
-    static let maximumWidth: CGFloat = 420
-    static let horizontalMargin: CGFloat = 20
-    static let headerHeight: CGFloat = 36
-    static let minimumInputHeight: CGFloat = 44
-    static let maximumInputHeight: CGFloat = 240
-    static let verticalSpacing: CGFloat = 10
-    static let verticalPadding: CGFloat = 14
-    static let formattingHeight: CGFloat = 96
-
-    static func inputHeight(forContentHeight contentHeight: CGFloat, availableHeight: CGFloat) -> CGFloat {
-        let content = contentHeight.isFinite ? max(minimumInputHeight, ceil(contentHeight)) : minimumInputHeight
-        let available = availableHeight.isFinite ? max(minimumInputHeight, floor(availableHeight)) : maximumInputHeight
-        return min(content, min(maximumInputHeight, available))
-    }
-
-    static func panelHeight(forInputHeight inputHeight: CGFloat) -> CGFloat {
-        headerHeight + formattingHeight + inputHeight + verticalSpacing * 2 + verticalPadding * 2
-    }
-
-    static func panelWidth(for availableWidth: CGFloat) -> CGFloat {
-        min(maximumWidth, max(1, availableWidth - horizontalMargin * 2))
-    }
-}
-
-private struct CueTextEntryPanelView: View {
-    @Binding var text: String
-    @Binding var scale: Double
-    @Binding var formatting: CueTextFormatting?
-    let chart: Chart
-    let position: CuePosition
-    let emphasis: CueEmphasis
-    let actionTitle: String
-    let destination: String
-    var highlightsAction = false
-    let onAdd: () -> Void
-    let onCancel: () -> Void
-    @State private var measuredInputHeight = CueTextEntryPanelGeometry.minimumInputHeight
-    @State private var availableInputHeight: CGFloat?
-
-    private var canAdd: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    var body: some View {
-        GeometryReader { proxy in
-            let available = availableInputHeight ?? (proxy.size.height
-                - CueTextEntryPanelGeometry.panelHeight(forInputHeight: 0) - 24)
-            let inputHeight = CueTextEntryPanelGeometry.inputHeight(
-                forContentHeight: measuredInputHeight, availableHeight: available)
-            ZStack(alignment: .top) {
-                // An outside tap dismisses typing rather than reopening the
-                // keyboard while the user navigates the chart.
-                Color.clear
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        endTyping()
-                    }
-
-                VStack(alignment: .leading, spacing: CueTextEntryPanelGeometry.verticalSpacing) {
-                    HStack {
-                        PencilOnlyActionButton(title: "Cancel", style: .plain, acceptsDirectTouches: true) {
-                            endTyping()
-                            onCancel()
-                        }
-
-                        Spacer()
-
-                        VStack(spacing: 2) {
-                            Text("Text")
-                                .font(.subheadline.weight(.semibold))
-                            Text(destination)
-                                .font(.caption)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .accessibilityIdentifier("editor-cue-text-destination")
-                        }
-
-                        Spacer()
-
-                        PencilOnlyActionButton(
-                            title: actionTitle,
-                            style: .plain,
-                            isEnabled: canAdd,
-                            acceptsDirectTouches: true
-                        ) {
-                            endTyping()
-                            onAdd()
-                        }
-                        .accessibilityIdentifier("editor-cue-text-commit")
-                        .tourActionHighlight(
-                            isActive: highlightsAction && canAdd,
-                            cornerRadius: 8
-                        )
-                    }
-                    // UIKit-backed buttons otherwise accept the full vertical
-                    // proposal from this overlay and stretch the panel on iPad.
-                    .frame(height: CueTextEntryPanelGeometry.headerHeight)
-
-                    formattingControls
-                        .frame(height: CueTextEntryPanelGeometry.formattingHeight)
-
-                    ZStack(alignment: .topLeading) {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color(.secondarySystemBackground))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(Color(.separator).opacity(0.55), lineWidth: 1)
-                            )
-
-                        IChartTypedTextView(
-                            text: $text,
-                            placeholder: "Cue",
-                            accessibilityIdentifier: "editor-cue-text-entry",
-                            accessibilityLabel: "Cue text",
-                            accessibilityHint: "Choose Keyboard to type. Choose Scribble, then tap the field with Apple Pencil before writing.",
-                            usesEditorPictographs: true,
-                            onContentHeightChange: { measuredInputHeight = $0 },
-                            onAvailableHeightChange: { availableInputHeight = $0 }
-                        )
-                    }
-                    .frame(height: inputHeight)
-                }
-                .padding(CueTextEntryPanelGeometry.verticalPadding)
-                .frame(
-                    width: CueTextEntryPanelGeometry.panelWidth(for: proxy.size.width),
-                    height: CueTextEntryPanelGeometry.panelHeight(forInputHeight: inputHeight),
-                    alignment: .top
-                )
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color(.separator).opacity(0.35), lineWidth: 1)
-                }
-                .shadow(color: Color.black.opacity(0.18), radius: 22, y: 12)
-                .padding(.top, 12)
-            }
-        }
-    }
-
-    private var formattingControls: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 6) {
-                formatButton("A−", label: "Smaller text", identifier: "editor-cue-format-size-smaller",
-                    isEnabled: scale > CueText.minimumScale) {
-                    scale = CueText.clampedScale(scale - CueText.scaleStep)
-                }
-                Text(scale.formatted(.percent.precision(.fractionLength(0...1))))
-                    .font(.caption.monospacedDigit())
-                    .frame(minWidth: 48)
-                    .accessibilityIdentifier("editor-cue-format-size-value")
-                formatButton("A+", label: "Larger text", identifier: "editor-cue-format-size-larger",
-                    isEnabled: scale < CueText.maximumScale) {
-                    scale = CueText.clampedScale(scale + CueText.scaleStep)
-                }
-                Spacer(minLength: 4)
-                formatButton("B", label: "Bold", identifier: "editor-cue-format-bold",
-                    isSelected: formatting?.isBold == true) {
-                    var updated = formatting ?? CueTextFormatting()
-                    updated.isBold.toggle()
-                    formatting = updated
-                }
-                formatButton("I", label: "Italic", identifier: "editor-cue-format-italic",
-                    isSelected: formatting?.isItalic == true) {
-                    var updated = formatting ?? CueTextFormatting()
-                    updated.isItalic.toggle()
-                    formatting = updated
-                }
-            }
-            HStack(spacing: 6) {
-                ForEach(CueTextAlignment.allCases, id: \.self) { alignment in
-                    alignmentButton(alignment)
-                }
-                Spacer(minLength: 4)
-                CueTextFormattingPreview(chart: chart, text: text.isEmpty ? "Preview" : text,
-                    position: position, emphasis: emphasis, scale: scale, formatting: formatting)
-                    .frame(maxWidth: .infinity, maxHeight: 44)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 6))
-                    .accessibilityIdentifier("editor-cue-format-preview")
-            }
-        }
-    }
-
-    private func formatButton(_ title: String, label: String, identifier: String,
-        isSelected: Bool = false, isEnabled: Bool = true, action: @escaping () -> Void) -> some View {
-        IChartTapFeedbackButton(isRaised: true, action: action) {
-            Text(title)
-                .font(title == "I" ? .body.italic() : .body.weight(.semibold))
-                .frame(width: 44, height: 44)
-                .foregroundStyle(isSelected ? Color.white : Color.primary)
-                .background(isSelected ? IChartInterfaceStyle.actionBlue : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 8))
-        }
-        .disabled(!isEnabled)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityIdentifier(identifier)
-    }
-
-    private func alignmentButton(_ alignment: CueTextAlignment) -> some View {
-        let title: String
-        let symbol: String
-        switch alignment {
-        case .left: title = "Align left"; symbol = "text.alignleft"
-        case .center: title = "Align center"; symbol = "text.aligncenter"
-        case .right: title = "Align right"; symbol = "text.alignright"
-        }
-        let selected = formatting?.alignment ?? (position == .trailingEdge ? .right : .left)
-        return IChartTapFeedbackButton(isRaised: true) {
-            var updated = formatting ?? CueTextFormatting()
-            updated.alignment = alignment
-            formatting = updated
-        } label: {
-            Image(systemName: symbol)
-                .font(.body)
-                .frame(width: 44, height: 44)
-                .foregroundStyle(selected == alignment ? Color.white : Color.primary)
-                .background(selected == alignment ? IChartInterfaceStyle.actionBlue : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 8))
-        }
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(selected == alignment ? .isSelected : [])
-        .accessibilityIdentifier("editor-cue-format-align-\(alignment.rawValue)")
-    }
-
-    private func endTyping() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-    }
-}
-
-private struct CueTextFormattingPreview: UIViewRepresentable {
-    let chart: Chart
-    let text: String
-    let position: CuePosition
-    let emphasis: CueEmphasis
-    let scale: Double
-    let formatting: CueTextFormatting?
-
-    func makeUIView(context: Context) -> CueTextPreviewUIView { CueTextPreviewUIView(frame: .zero) }
-
-    func updateUIView(_ view: CueTextPreviewUIView, context: Context) {
-        view.renderer = LeadSheetNotationRenderer(chart: chart)
-        view.cue = CueText(id: view.cueID, text: text, anchorMeasureID: view.cueID,
-            position: position, emphasis: emphasis, scale: scale, formatting: formatting)
-        view.accessibilityLabel = "Preview: \(text)"
-        view.setNeedsDisplay()
-    }
-}
-
-private final class CueTextPreviewUIView: UIView {
-    let cueID = UUID()
-    var renderer: LeadSheetNotationRenderer?
-    var cue: CueText?
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-        isOpaque = false
-        isUserInteractionEnabled = false
-        clipsToBounds = true
-        isAccessibilityElement = true
-    }
-
-    required init?(coder: NSCoder) { return nil }
-
-    override func draw(_ rect: CGRect) {
-        guard let renderer, let cue else { return }
-        let measured = renderer.cueTextRenderMetrics(for: cue, maximumWidth: max(1, bounds.width - 8))
-        var layout = LeadSheetCueTextLayout(id: cue.id, text: cue.text,
-            frame: CGRect(x: 4, y: max(2, (bounds.height - measured.size.height) / 2),
-                width: measured.size.width, height: measured.size.height), hitFrame: .zero,
-            position: cue.position, emphasis: cue.emphasis, scale: CGFloat(cue.scale),
-            beatFraction: nil, verticalOffset: 0)
-        layout.formatting = cue.formatting
-        renderer.drawCueText(layout)
     }
 }
 

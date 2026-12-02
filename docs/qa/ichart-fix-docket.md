@@ -1,4 +1,65 @@
-# Current focus — November 30, 2026
+# Next UI refinements — December 1, 2026
+
+Status: **implemented and installed for user retest in 2.0 (228)** on December 2, 2026. Owner: **iChart Fix Docket**. Checkout: `.build/ui-refinements-20261202/source`, branch `codex/fix058-063-tool-refinements-20261202`, based on the release owner's 2.0 (227) source `9d855f4e6247715b66498ce830acd23978e7bb36`. Physical visual/Pencil acceptance remains for the user; these six tickets are not marked accepted merely because installation succeeded.
+
+**Verification:** 188 distinct native checks passed across the combined and focused runs. Four additional landscape review checks could not meet the test host's full software-keyboard prerequisite and remain explicitly unverified; they are not passed or silently skipped. Exact Automatic/Manual command centering, regular/narrow writing controls, both chart styles, populated Manual previews, text modes/formatting, Repeat routing, continuous rendering and ink clearing were exercised. See [the implementation and verification report](fix-058-063-tool-refinements.md).
+
+After renewed saved-work confirmation when iChart reopened, fresh independent stopped-app backups matched. Two prelaunch and two post-launch readbacks preserve all 36 charts, 866 ink archives, 41 PDFs, one project and three setlists across all three namespaces. Charts and original ink are exact; normal startup selection/order, telemetry queue and the specific StoreKit status timestamp are classified separately. That Build 228 verification is preserved; the later Header follow-up below installed Build 229 after a separate fresh backup and authorization.
+
+The submitted Build 227 source and its Apple/provider lane remain preserved. This device replacement was explicitly authorized in this chat; it does not certify the release owner's pending Build 227 UI check or change its public release/paid-cutover status. API recognition remains parked.
+
+## FIX-058 — Restore written Header controls
+
+**December 2 follow-up installed as Build 229:** Header now has its title above the control row, standard pencil/eraser icons, and one divided Typed / Handwritten control with a blue selected half and explicit system fonts. Both saved versions and their existing callbacks remain intact. All 44 focused native checks passed, including narrow/max-text layouts and header text/ink preservation. Fresh stopped backups and two prelaunch/two post-launch readbacks preserve all 36 charts, 867 ink archives, 41 PDFs, one project and three setlists across all namespaces. The app is running for user retest; physical acceptance remains pending. See [Header follow-up verification](fix-058-header-mode-control.md).
+
+- **Reported friction:** Header actions are pictures without enough wording.
+- **Requested change:** Restore written labels and remove pictographs from Header controls. Keep the actual field purpose and action readable rather than requiring users to interpret a symbol.
+- **Fix context:** Preserve typed/handwritten header versions, existing Apply/Cancel behavior, stable first Pencil tap and Keyboard/Scribble focus. This is a presentation change, not a change to what is saved or cleared.
+- **Acceptance:** Header fields, entry choices and actions have clear words in both chart styles and narrow windows; no new focus transition or panel jump during entry.
+
+## FIX-059 — Simplify the Text tool and distinguish its editor
+
+- **Reported friction:** Text uses an unclear picture, its internal controls rely on more pictures, duplicate enlargement/shrinkage buttons repeat attached box controls, Preview is redundant, and the editing panel blends into the chart behind it.
+- **Requested change:** Use **Aa** for the Text entry pictograph. Inside the Text editor, use written controls. Remove duplicate Larger/Smaller tool actions while retaining the size handles attached to the text box. Remove the Text editor's Preview. Give the editing surface clearer separation from its background using the app's existing visual treatment.
+- **Fix context:** Retain multiline editing, Bold/Italic/alignment, direct box resizing and movement, Apply/Cancel behavior, and stable Keyboard/Scribble input. Do not add another panel or another step as a replacement. Keep text edits and movement independent of staff spacing.
+- **Acceptance:** The Text editor stands apart at normal and narrow widths, controls are readable, attached sizing handles remain available, and no duplicate size actions or Text Preview remain. **Manual Write & Render previews are retained**; they are a separate feature covered by FIX-063.
+
+## FIX-060 — Name the custom time-signature action
+
+- **Reported friction:** **n/d** is an abstract tool label.
+- **Requested change:** Replace that action's **n/d** picture/label with the word **Custom**.
+- **Fix context:** Preserve custom numerator/denominator entry, supported bounds, presets, measure scope and existing Apply/Cancel behavior. Do not replace actual time-signature values displayed on the chart.
+- **Acceptance:** The reachable custom action says **Custom**, with the same workflow in both styles and at narrow widths.
+
+## FIX-061 — Refine checkmark and X artwork across tools
+
+- **Reported friction:** Checkmark and X picture buttons are oversized and look like pixel art.
+- **Requested change:** Sweep all editor tools, subtools and action sheets using these symbols. Make their artwork smaller, smoother and visually consistent with adjacent controls. Use the normal vector/symbol rendering path rather than enlarged low-resolution artwork.
+- **Fix context:** Adjust the symbol inside the button, not the usable button area. Retain full-box selection, tap feedback, accessibility names, action routing and touch targets of at least 44 points. Word-only controls requested in FIX-058/059 should remain word-only.
+- **Acceptance:** Inspect enabled/disabled/pressed states at regular and narrow widths and larger text sizes; checkmarks/Xs are crisp and proportionate, with no smaller or harder-to-hit action area.
+
+## FIX-062 — Pair Repeat pictures with short written names
+
+- **Reported friction:** Repeat actions are still too vague as pictures alone.
+- **Requested change:** Keep the pictures and add **Start** (switching to **Stop**), **1 bar**, **Delete**, **Add Ending**, **Edit Ending** and **Delete Ending** to their corresponding actions.
+- **Fix context:** The requested Start/Stop wording refers to the existing Start/End Repeat workflow: start, choose the last measure, then finish the repeat. **Stop must not silently become Cancel**; preserve the distinct Cancel action. The implemented Stop caption finishes the pending range; Cancel remains separate. Keep controls directly visible, with existing selection/disabled rules, target choices and full-box feedback. **1 bar** wraps one measure in repeat boundaries; it is distinct from the handwritten/typed `%` chord-repeat symbol.
+- **Acceptance:** Users can understand every action without a symbol legend, complete a repeat across different measures, cancel it separately, and edit/delete the intended repeat or ending. Controls remain reachable in both styles and narrow windows.
+
+## FIX-063 — Center and simplify Write & Render controls
+
+- **Reported friction:** The top control row has awkward alignment, the **Ready for chords** box adds clutter, and Manual mode's render/delete pictures are less clear than words.
+- **Requested change, Automatic:** Remove the **Ready for chords** idle box and center the working toolbar.
+- **Requested change, Manual Render with Preview:** Align the toolbar and preview area together, and use written **Render** and **Delete** actions instead of their pictographs. Retain the preview area and its correction/review flow.
+- **Fix context:** Removing the idle box must not remove actionable recognition, wrong-read or recovery information. Preserve Automatic progress while new ink continues, Manual review/ending recovery, original-source archives and exact draft clearing. Trace the current Delete handler before relabeling and preserve its existing target/scope; a shorter label must not broaden deletion. Keep layout stable across idle, pending, preview and completion states so the writing canvas does not jump.
+- **Acceptance:** Both styles have balanced Automatic/Manual control rows at regular and narrow widths, retained Manual previews, clear written render/delete actions, and unchanged recovery paths. Completed chords/barlines can render and clear their ink while the user continues writing. **No new prompts, pauses or stops in Write & Render.**
+
+## Shared completion criteria for FIX-058 through FIX-063
+
+Record the current source/owner again before implementation; these ticket additions do not reserve the release owner's app files or authorize replacing the submitted build. Implement behavior and its helper, Guide, How To, accessibility names and recovery text together where labels/entry paths change. Verify both Simple Chord Sheet and Rhythm Section Sheet, regular/narrow windows and larger text sizes. Keep existing staff positions, content preservation, Pencil/Scribble behavior and uninterrupted writing/rendering intact. Separate source review, native/Simulator checks and physical iPad acceptance when closing each ticket.
+
+---
+
+# Prior accepted-source checkpoint — November 30, 2026
 
 FIX-047/API recognition is parked at the user's direction. The dedicated chat is `iChart API Recognition — Parked` (`01a22cb6-3d62-7643-b8cd-00518f7586b8`), branch `codex/park/api-recognition-20261130`, frozen parking head `91daa34e27557ebc3ec82d9993e2e8fcad8f4851`. Preserve its source bundles, deployed218server snapshot, model results and source-recovery notes. Do not run further API experiments from this docket.
 
