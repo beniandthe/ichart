@@ -380,13 +380,13 @@ private struct EditorToolActionButton: View {
             .font(.caption.weight(.semibold))
             .lineLimit(expandsActionLabel ? nil : 1)
             .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: expandsActionLabel)
             .padding(.horizontal, 8)
             .frame(
                 minWidth: EditorCommandLayoutPolicy.minimumTapTarget,
                 maxWidth: expandsActionLabel ? .infinity : nil,
                 minHeight: hasCaption ? 62 : EditorCommandLayoutPolicy.minimumTapTarget
             )
+            .fixedSize(horizontal: false, vertical: expandsActionLabel)
             .foregroundStyle(
                 isSelected
                 ? Color.white
