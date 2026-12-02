@@ -85,6 +85,16 @@ final class DividerToolGuidanceTests: XCTestCase {
         try activate(below)
 
         let field = try await cueInput(in: mounted.window)
+        for label in ["Bold", "Italic", "Left", "Center", "Right", "Cancel"] {
+            let control = try await node(label, in: mounted.window, button: true)
+            XCTAssertTrue(control.isEnabled, "Text entry keeps its written \(label) control available")
+        }
+        let emptyDraftAdd = try await node("Add", in: mounted.window, button: true)
+        XCTAssertFalse(emptyDraftAdd.isEnabled, "An empty cue cannot be added")
+        for retiredLabel in ["Larger", "Smaller", "Text Preview"] {
+            XCTAssertTrue(try NativeAccessibilityLookup.matching(retiredLabel, in: mounted.window).isEmpty,
+                "Text entry must not bring back a duplicate size action or preview")
+        }
         XCTAssertEqual(mounted.canvas.cueTextPlacementPreview,
             EditorCueTextPlacementPreview(measureID: measureID, position: .below, beatFraction: 0.5))
         let destination = try await node("Below measure 2 · beat 3", in: mounted.window)
@@ -94,6 +104,8 @@ final class DividerToolGuidanceTests: XCTestCase {
         field.requestKeyboard()
         enterCueText("Basses only", in: field)
         _ = try await settledCanvasFrame(mounted)
+        let readyAdd = try await node("Add", in: mounted.window, button: true)
+        XCTAssertTrue(readyAdd.isEnabled, "Entering cue text enables the same Add action")
         let oneLineFrame = field.convert(field.bounds, to: mounted.window)
         field.selectedRange = NSRange(location: ("Basses only" as NSString).length, length: 0)
         field.insertText("\n")

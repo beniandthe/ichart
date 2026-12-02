@@ -234,7 +234,7 @@ enum EditorCanvasMode: Hashable {
                 text: "Drag a chord with Apple Pencil, then lift to place it. Snap to beat 1 at the first guide, or keep dragging toward the left barline for tighter spacing. Cross the barline to move into the previous measure in the row. Tap a chord to show its side handles. Drag a side handle to resize that chord or tap the red X to delete it. Double-tap a chord to correct it, or select it and choose Correct. After resizing, Reset Width restores its natural width without moving it."
             ), .init(
                 title: "Moving text cues",
-                text: "Tap a cue to show Aa (Edit), − (Smaller), + (Larger), and the red X (Delete). Edit changes the whole cue's wording, size, Bold, Italic, or alignment; Apply saves the changes and Cancel keeps the cue unchanged. " + Self.cueMoveGuidance
+                text: "Tap a cue to show Aa (Edit), its attached size controls, and the red X (Delete). Use the attached controls to resize it. Edit changes the whole cue's wording, Bold, Italic, or Left, Center, or Right alignment; Apply saves the changes and Cancel keeps the cue unchanged. " + Self.cueMoveGuidance
             ), .init(
                 title: "Space endings and form marks",
                 text: "Tap the item, then drag the opposing vertical arrows to adjust its height. After a height change, Reset Position restores automatic height. For endings, the separate horizontal arrows (Move) shift the range; the connected horizontal arrow (Lengthen) changes the last measure. These edits keep staff systems and spacing fixed; use System Spacing to change staff spacing."
@@ -318,11 +318,11 @@ enum EditorCanvasMode: Hashable {
                 steps: ["Tap a measure, then choose a repeat or ending action."],
                 detailsTitle: "Repeats and endings",
                 details: [
-                    .init(title: "Repeat a range", text: "Select the first measure and tap Start Repeat in Quick Actions or Repeats. The Quick Actions button shows its name beside the repeat picture and changes to End Repeat. Tap the last measure and check the highlight. Keep that last measure selected, then tap End Repeat in the same controls. If Quick Actions is hidden, finish with End Repeat in Repeats. Tap Cancel in Repeats to discard the pending range without changing the chart."),
-                    .init(title: "Repeat one measure", text: "Select a measure and choose Repeat This Measure to place repeat boundaries around it. This differs from a % chord-repeat symbol."),
+                    .init(title: "Repeat a range", text: "In Repeats, select the first measure and tap Start. Tap the last measure and check the highlight. Keep that last measure selected, then tap Stop to complete the range. Stop finishes the repeat; Cancel discards the pending range without changing the chart. In Quick Actions, the same range actions are named Start Repeat and End Repeat. If Quick Actions is hidden, finish with Stop in Repeats."),
+                    .init(title: "Repeat one measure", text: "In Repeats, select a measure and choose 1 bar to place repeat boundaries around it. This differs from a % chord-repeat symbol."),
                     .init(title: "Endings", text: "Use Add Ending to choose a 1st, 2nd, or custom ending. Choose the label and first and last measures, then check the right edge and preview before applying. For a range selected on the page, choose Start 1st Ending Here or Start 2nd Ending Here, then tap the last measure and finish the ending. In Select, drag the separate horizontal arrows to move the ending range, the connected horizontal arrow to change its length, or the opposing vertical arrows to change its height. Staff systems stay fixed."),
-                    .init(title: "Remove a repeat", text: "Select the first or last measure of a repeat, then tap Remove Repeat. If repeats share the measure, choose the range to remove."),
-                    .init(title: "Edit or remove an ending", text: "Select a measure covered by an ending. Tap Edit Ending… to change it, or tap Remove Ending and confirm. If endings overlap, choose the ending by label and range.")
+                    .init(title: "Remove a repeat", text: "In Repeats, select the first or last measure of a repeat, then tap Delete. If repeats share the measure, choose the range to remove."),
+                    .init(title: "Edit or remove an ending", text: "In Repeats, select a measure covered by an ending. Tap Edit Ending to change it, or tap Delete Ending and confirm. If endings overlap, choose the ending by label and range.")
                 ]
             )
         case .timeSignatureEdit:
@@ -331,7 +331,7 @@ enum EditorCanvasMode: Hashable {
                 steps: ["Tap the starting measure, then choose a time signature above the chart."],
                 detailsTitle: "Time signature guide",
                 details: [
-                    .init(title: "Choose a time signature", text: "Choose the stacked meter numbers, or the editable n/d icon (Custom) to choose a numerator from 1 to 24 and a denominator of 2, 4, 8, or 16. Continue opens the scope choices; it does not change the chart yet."),
+                    .init(title: "Choose a time signature", text: "Choose the stacked meter numbers, or tap Custom to choose a numerator from 1 to 24 and a denominator of 2, 4, 8, or 16. Continue opens the scope choices; it does not change the chart yet."),
                     .init(title: "Choose the scope", text: "The time-signature change starts at the selected measure. Apply Count changes that measure plus the number of Following measures; 0 changes only the selected measure. Missing following measures are added if needed. The previous meter resumes after that span unless another change is already there. To Next Meter preserves the next existing change. To End replaces later time-signature changes. Cancel leaves the chart unchanged.")
                 ]
             )
@@ -345,9 +345,9 @@ enum EditorCanvasMode: Hashable {
         case .headerEntry:
             return .init(
                 title: "Write the chart heading",
-                steps: ["Write or erase in the page header. Choose the keyboard icon for Typed text."],
+                steps: ["Choose Typed or Handwritten. Use the pencil or eraser to write in the page header."],
                 detailsTitle: "Header guide",
-                details: [.init(title: "Typed or handwritten", text: "Typed lets you edit the title, credit, and style note. Handwritten lets you write directly in the page header.")]
+                details: [.init(title: "Typed or handwritten", text: "Typed and Handwritten share one control; the blue half shows the current mode. Typed lets you edit the title, credit, and style note. Choose Keyboard to type, or choose Scribble and tap the field before writing. Apply saves those fields; Cancel leaves them unchanged. Handwritten lets you write directly in the page header. Switching keeps both versions.")]
             )
         case .chordEntry:
             return chordEntryGuidance(layoutStyle: layoutStyle, manualRenderWithPreview: manualRenderWithPreview)
@@ -402,13 +402,13 @@ enum EditorCanvasMode: Hashable {
         case .textEdit:
             return .init(
                 title: "Place or edit a text cue",
-                steps: ["Tap where the cue should start, then choose Aa above or below the measure line.",
-                        "Choose the keyboard or Scribble pencil. For Scribble, tap the field before writing. Use + to Add or the checkmark to Apply."],
+                steps: ["Tap where the cue should start, then choose Above or Below the measure line.",
+                        "Choose Keyboard or Scribble. For Scribble, tap the field before writing. Tap Add or Apply."],
                 detailsTitle: "Text guide",
                 details: [
                     .init(title: "Cue placement", text: "The blue marker shows the cue’s beat. Check the measure and placement in the Text panel before tapping Add."),
                     .init(title: "Text entry", text: "In Keyboard, press Return for a new line. All lines stay in the same cue."),
-                    .init(title: "Existing cues", text: "Tap a cue with Apple Pencil, then use Edit, Larger, Smaller or Delete. In Edit, choose its size, Bold, Italic and text alignment, then tap Apply. These controls format the whole cue."),
+                    .init(title: "Existing cues", text: "Tap a cue with Apple Pencil, then use Aa (Edit) or Delete. Use the cue's attached size controls to resize it. In Edit, choose Bold, Italic and Left, Center, or Right alignment, then tap Apply. These controls format the whole cue; Cancel keeps the cue unchanged."),
                     .init(title: "Moving cues", text: Self.cueMoveGuidance)
                 ]
             )
@@ -503,14 +503,14 @@ enum EditorCanvasMode: Hashable {
         ))
         details.append(.init(
             title: "Your source writing",
-            text: "Unplaced ink stays on the page. Rendering replaces only the writing used by the rendered notation. Original chord strokes stay saved with their chords. Clear Draft Ink asks for confirmation, then removes all unrendered writing in Write & Render; rendered notation and Free Ink stay unchanged. Use Erase to change only one mark."
+            text: "Unplaced ink stays on the page. Rendering replaces only the writing used by the rendered notation. Original chord strokes stay saved with their chords. Delete asks for confirmation, then removes all unrendered writing in Write & Render; rendered notation and Free Ink stay unchanged. Use Erase to change only one mark."
         ))
         return .init(
             title: "Turn handwriting into chart notation",
             steps: [
                 "Write with Apple Pencil in a highlighted lane; leave space between chords.",
                 manualRenderWithPreview
-                    ? "Check the previews. Tap Render Chords for ready ink, or Review & Render when entries need attention."
+                    ? "Check the previews. Tap Render for ready ink, or Review & Render when entries need attention."
                     : "Complete chords render between strokes as you move on. Pause to finish the last chord. Follow review prompts when offered."
             ],
             context: manualRenderWithPreview ? "Rendering: Manual" : "Rendering: Automatic",
@@ -525,7 +525,7 @@ enum EditorCanvasMode: Hashable {
             steps: [
                 "Use Apple Pencil to write chords and barlines in a blue lane. Closing a measure adds its missing left edge.",
                 manualRenderWithPreview
-                    ? "Check the previews, then tap Render Chords or Review & Render. Tap Done to finish the row."
+                    ? "Check the previews, then tap Render or Review & Render. Tap Done to finish the row."
                     : "Complete chords render as you continue writing. Pause to finish the last mark, then tap Done to finish the row."
             ],
             context: manualRenderWithPreview ? "Rendering: Manual" : "Rendering: Automatic",
@@ -553,7 +553,7 @@ enum EditorCanvasMode: Hashable {
                 .init(title: "Repeats",
                     text: "Use Repeats for measure and range repeats. Chord-repeat symbols (%) can be handwritten in the lane. Drawn bar-and-dot repeat signs are not recognized."),
                 .init(title: "Your source writing",
-                    text: "Rendering replaces only the strokes used by that notation. Original chord strokes stay saved with their chords. Unfinished writing stays in the lane; Free Ink stays on the page. Clear Draft Ink asks for confirmation, then removes all unrendered Write & Render ink; rendered notation and Free Ink stay unchanged. Use Erase to change only one mark.")
+                    text: "Rendering replaces only the strokes used by that notation. Original chord strokes stay saved with their chords. Unfinished writing stays in the lane; Free Ink stays on the page. Delete asks for confirmation, then removes all unrendered Write & Render ink; rendered notation and Free Ink stay unchanged. Use Erase to change only one mark.")
             ])
     }
 

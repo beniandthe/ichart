@@ -23,11 +23,32 @@ enum EditorActionPictograph: Hashable {
     case manipulation(EditorManipulationPictograph)
     case systemSymbol(String)
 
-    /// Concise captions for measure commands that benefit from a word and picture.
+    static let compactActionSymbolPointSize: CGFloat = 18
+
+    var compactActionSymbolName: String? {
+        guard case let .systemSymbol(name) = self else { return nil }
+        switch name {
+        case "checkmark", "checkmark.circle", "checkmark.circle.fill", "xmark", "xmark.circle", "xmark.circle.fill":
+            return name
+        default:
+            return nil
+        }
+    }
+
+    /// Concise captions for commands that benefit from a word and picture.
     /// The full action title remains the accessibility name.
     var hybridCaption: String? {
         switch self {
         case .measures: return "Measures"
+        case .startRepeat: return "Start"
+        case .endRepeat: return "Stop"
+        case .repeatMeasure: return "1 bar"
+        case .removeRepeat: return "Delete"
+        case .addEnding: return "Add Ending"
+        case .editEnding: return "Edit Ending"
+        case .removeEnding: return "Delete Ending"
+        case .endFirstEnding: return "End 1st"
+        case .endSecondEnding: return "End 2nd"
         case .addMeasureAfter: return "Add bar after"
         case .addInsideRepeat: return "Add Inside Repeat"
         case .addAfterRepeat: return "Add After Repeat"
@@ -162,7 +183,9 @@ enum EditorActionPictograph: Hashable {
         if let image = Self.images.object(forKey: key) { return image }
         let image: UIImage
         if case let .systemSymbol(name) = self,
-           let symbol = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 27, weight: .semibold)) {
+           let symbol = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(
+               pointSize: compactActionSymbolName == nil ? 27 : Self.compactActionSymbolPointSize,
+               weight: .semibold, scale: compactActionSymbolName == nil ? .unspecified : .medium)) {
             image = symbol.withRenderingMode(.alwaysTemplate)
         } else {
             let format = UIGraphicsImageRendererFormat()
@@ -282,9 +305,10 @@ enum EditorActionPictograph: Hashable {
             context.restoreGState()
             arrow(from: CGPoint(x: 16, y: 22), to: CGPoint(x: 27, y: 22), context: context)
             arrow(from: CGPoint(x: 48, y: 22), to: CGPoint(x: 37, y: 22), context: context)
-        case .text, .addText, .editText, .larger, .smaller:
+        case .text, .addText:
+            text("Aa", frame: CGRect(x: 4, y: 6, width: 56, height: 29), size: 25)
+        case .editText, .larger, .smaller:
             text("Aa", frame: CGRect(x: 9, y: 6, width: 40, height: 29), size: self == .smaller ? 18 : 25)
-            if self == .addText { badge("plus", at: CGPoint(x: 54, y: 29)) }
             if self == .editText { badge("pencil", at: CGPoint(x: 54, y: 29)) }
             if self == .larger { badge("plus", at: CGPoint(x: 54, y: 29)) }
             if self == .smaller { badge("minus", at: CGPoint(x: 54, y: 29)) }
@@ -461,11 +485,18 @@ struct EditorPictographLabel: View {
         Group {
             if let resolved {
                 VStack(spacing: 2) {
-                    Image(uiImage: resolved.templateImage)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 52, height: resolvedCaption == nil ? 32 : 26)
+                    if let symbolName = resolved.compactActionSymbolName {
+                        Image(systemName: symbolName)
+                            .font(.system(size: EditorActionPictograph.compactActionSymbolPointSize, weight: .semibold))
+                            .imageScale(.medium)
+                            .frame(width: 52, height: resolvedCaption == nil ? 32 : 26)
+                    } else {
+                        Image(uiImage: resolved.templateImage)
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 52, height: resolvedCaption == nil ? 32 : 26)
+                    }
                     if let resolvedCaption {
                         Text(resolvedCaption)
                             .font(.caption2.weight(.semibold))

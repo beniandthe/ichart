@@ -19,8 +19,7 @@ final class AnnotationFormattingVisualTests: XCTestCase {
                 XCTAssertFalse(field.isFirstResponder, "Opening appearance controls must leave typing optional")
                 let originalChart = mounted.binding.wrappedValue
                 let inputFrame = field.convert(field.bounds, to: mounted.window)
-                let identifiers = ["editor-cue-format-size-smaller", "editor-cue-format-size-larger",
-                    "editor-cue-format-bold", "editor-cue-format-italic", "editor-cue-format-align-left",
+                let identifiers = ["editor-cue-format-bold", "editor-cue-format-italic", "editor-cue-format-align-left",
                     "editor-cue-format-align-center", "editor-cue-format-align-right"]
                 var frames: [CGRect] = []
                 for identifier in identifiers {
@@ -39,14 +38,13 @@ final class AnnotationFormattingVisualTests: XCTestCase {
                     }
                     frames.append(frame)
                 }
-                let preview = try await node("editor-cue-format-preview", in: mounted.window)
-                let previewFrame = preview.frame(in: mounted.window)
-                assertVisible(previewFrame, in: mounted, label: "Preview")
-                XCTAssertGreaterThan(previewFrame.width, 50)
-                XCTAssertGreaterThanOrEqual(previewFrame.height, 40)
-                XCTAssertLessThanOrEqual(previewFrame.height, 48)
-                XCTAssertFalse(preview.isButton)
-                XCTAssertTrue(previewFrame.intersection(inputFrame).isEmpty)
+                let panelNodes = try NativeAccessibilityLookup.nodes(in: mounted.window)
+                for removed in ["editor-cue-format-preview", "editor-cue-format-size-smaller",
+                                "editor-cue-format-size-larger", "editor-cue-format-size-value"] {
+                    XCTAssertFalse(panelNodes.contains { $0.identifier == removed })
+                }
+                XCTAssertEqual(field.keyboardModeButton.title(for: .normal), "Keyboard")
+                XCTAssertEqual(field.scribbleModeButton.title(for: .normal), "Scribble")
                 let apply = try await node("editor-cue-text-commit", in: mounted.window)
                 assertVisible(apply.frame(in: mounted.window), in: mounted, label: "Apply")
                 let cancel = try XCTUnwrap(try NativeAccessibilityLookup.matching("Cancel", in: mounted.window,
@@ -54,12 +52,11 @@ final class AnnotationFormattingVisualTests: XCTestCase {
                 assertVisible(cancel.frame(in: mounted.window), in: mounted, label: "Cancel")
 
                 let name = "cue-format-\(style.rawValue)-\(Int(width))"
-                let before = try capture(mounted.window, name: name + "-before")
-                try assertContainsDarkPaint(before, frame: previewFrame)
+                _ = try capture(mounted.window, name: name + "-before")
                 field.selectedRange = NSRange(location: 7, length: 0)
                 let selection = field.selectedRange
                 for identifier in ["editor-cue-format-bold", "editor-cue-format-italic",
-                                   "editor-cue-format-align-center", "editor-cue-format-size-larger"] {
+                                   "editor-cue-format-align-center"] {
                     try activate(try await node(identifier, in: mounted.window))
                     try await settle(mounted.window)
                     let sameField = try await cueField(in: mounted)
@@ -71,15 +68,32 @@ final class AnnotationFormattingVisualTests: XCTestCase {
                     XCTAssertEqual(mounted.binding.wrappedValue, originalChart,
                         "The visual appearance controls remain a draft until Apply")
                 }
-                let afterPreview = try await node("editor-cue-format-preview", in: mounted.window)
-                assertEqual(afterPreview.frame(in: mounted.window), previewFrame,
-                    "Preview styling must not push neighboring controls around")
-                let after = try capture(mounted.window, name: name + "-formatted")
-                try assertContainsDarkPaint(after, frame: previewFrame)
-                let beforeCrop = try XCTUnwrap(before.cgImage?.cropping(to: previewFrame.integral))
-                let afterCrop = try XCTUnwrap(after.cgImage?.cropping(to: previewFrame.integral))
-                XCTAssertNotEqual(UIImage(cgImage: beforeCrop).pngData(), UIImage(cgImage: afterCrop).pngData(),
-                    "The visible shared-renderer preview must respond to appearance changes")
+                _ = try capture(mounted.window, name: name + "-formatted")
+                try activate(try await node("editor-cue-text-commit", in: mounted.window))
+                try await wait(mounted.window) {
+                    !self.descendants(mounted.host.view).contains {
+                        ($0 as? IChartTypedUITextView)?.accessibilityIdentifier == "editor-cue-text-entry"
+                    }
+                }
+                let changed = try XCTUnwrap(mounted.binding.wrappedValue.cueText(id: mounted.cueID))
+                let originalCue = try XCTUnwrap(originalChart.cueText(id: mounted.cueID))
+                XCTAssertEqual(changed.formatting, CueTextFormatting(isBold: true, isItalic: true, alignment: .center))
+                XCTAssertEqual(changed.scale, originalCue.scale)
+                XCTAssertEqual(changed.anchorMeasureID, originalCue.anchorMeasureID)
+                XCTAssertEqual(changed.position, originalCue.position)
+                XCTAssertEqual(changed.beatFraction, originalCue.beatFraction)
+                XCTAssertEqual(mounted.binding.wrappedValue.systems, originalChart.systems)
+                try await wait(mounted.window) {
+                    (try? mounted.repository.loadSnapshot()?.charts.first?.cueText(id: mounted.cueID)) == changed
+                }
+                let page = LeadSheetPageLayoutEngine.pageLayout(for: mounted.binding.wrappedValue,
+                    pageSize: mounted.canvas.bounds.size)
+                let renderedCue = try XCTUnwrap(page.systems.flatMap(\.measures).flatMap(\.cueTextLayouts)
+                    .first { $0.id == mounted.cueID })
+                let renderedFrame = mounted.canvas.convert(renderedCue.frame, to: mounted.window)
+                assertVisible(renderedFrame, in: mounted, label: "Applied chart text")
+                let applied = try capture(mounted.window, name: name + "-applied-to-chart")
+                try assertContainsDarkPaint(applied, frame: renderedFrame)
                 await mounted.close()
             }
         }
@@ -147,7 +161,7 @@ final class AnnotationFormattingVisualTests: XCTestCase {
         }
         let canvas = try XCTUnwrap(descendants(host.view).compactMap { $0 as? LeadSheetCanvasUIKitView }.first)
         let mounted = Mounted(window: window, host: host, previousKey: previousKey, canvas: canvas,
-            binding: binding, cueID: cueID, contentWidth: width)
+            binding: binding, cueID: cueID, contentWidth: width, repository: repository)
         addTeardownBlock { @MainActor in
             await mounted.close()
             try? FileManager.default.removeItem(at: directory)
@@ -261,7 +275,7 @@ final class AnnotationFormattingVisualTests: XCTestCase {
                 count += 1
             }
         }
-        XCTAssertGreaterThan(count, 6, "The native preview must contain actual rendered text")
+        XCTAssertGreaterThan(count, 6, "The applied chart cue must contain actual rendered text")
     }
 
     private func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
@@ -275,11 +289,13 @@ final class AnnotationFormattingVisualTests: XCTestCase {
         let binding: Binding<Chart>
         let cueID: UUID
         let contentWidth: CGFloat
+        let repository: FileChartRepository
         private var isClosed = false
         init(window: UIWindow, host: UIViewController, previousKey: UIWindow?, canvas: LeadSheetCanvasUIKitView,
-             binding: Binding<Chart>, cueID: UUID, contentWidth: CGFloat) {
+             binding: Binding<Chart>, cueID: UUID, contentWidth: CGFloat, repository: FileChartRepository) {
             self.window = window; self.host = host; self.previousKey = previousKey; self.canvas = canvas
             self.binding = binding; self.cueID = cueID; self.contentWidth = contentWidth
+            self.repository = repository
         }
         func close() async {
             guard !isClosed else { return }

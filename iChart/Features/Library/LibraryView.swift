@@ -296,7 +296,7 @@ private struct IChartQuickStartStep: Identifiable {
         IChartQuickStartStep(
             id: "chords",
             title: "Write And Render Chords",
-            detail: "Tap Write & Render. With Apple Pencil, write C | F | G | C | across one blue lane: each | is a nearly vertical barline that closes a measure. The first closing barline adds its missing left edge. Leave space around chords and barlines; pause to finish the last mark. Automatic renders as you continue. For previews, open the rendering-mode button beside the pen and eraser and choose Manual, then use Render Chords or Review & Render."
+            detail: "Tap Write & Render. With Apple Pencil, write C | F | G | C | across one blue lane: each | is a nearly vertical barline that closes a measure. The first closing barline adds its missing left edge. Leave space around chords and barlines; pause to finish the last mark. Automatic renders as you continue. For previews, open the rendering-mode button beside the pen and eraser and choose Manual, then use Render or Review & Render."
         ),
         IChartQuickStartStep(
             id: "form",
@@ -394,14 +394,14 @@ struct IChartHelpArticleSection: Identifiable {
                 "On a Rhythm Section Sheet, the first chord in each measure renders on beat 1 wherever you write it in that measure.",
                 "In Automatic, keep each chord together and leave clear gaps before the next. Complete chords render between strokes as you move on; pause to finish the last chord. Barlines and ending brackets wait briefly for their own writing to settle while ready chords can render elsewhere.",
                 "If a triangle is unclear, the ink stays on the chart. Tap Review Chord in Automatic, or Review & Render in Manual, to enter the intended chord.",
-                "Choose Manual under Rendering in Write & Render or app Settings to check the previews before tapping Render Chords or Review & Render.",
+                "Choose Manual under Rendering in Write & Render or app Settings to check the previews before tapping Render or Review & Render.",
                 "On a Simple Chord Sheet or Rhythm Section Sheet, you can write chords and barlines in the same pass. Draw each barline nearly vertical with a gap on both sides. It can be shorter than the lane and drawn upward or downward.",
                 "New charts start with empty writing rows. Draw a single or double barline to begin a measure and another to close it. Or write a chord first and draw its closing barline; iChart adds a missing single left edge. Two double barlines enclose one measure. Space enclosed between drawn boundaries is a measure you can select. On a Rhythm Section Sheet the staff stays visible.",
                 "Write anywhere in a row, including the right end. Tap Done to finish. Newly written measures begun near the left edge fit the available space. Measures drawn farther along, or already positioned in Select, keep their placement and can be moved or resized there.",
                 "When barlines form measures around rendered chords in either style, each resulting measure with just one chord moves that chord to beat 1. Measures with multiple chords keep their relative placement.",
                 "On a Rhythm Section Sheet, a handwritten barline can split a measure at a rhythmic boundary in Automatic or Manual. If a note crosses that boundary, the line stays as draft ink and the tool shows feedback above the controls. Use Measures for other form edits.",
                 "Draw the line near an existing note onset when splitting a measure that already has rhythms. Both new measures use the current meter. Written notes keep their lengths, and rests fill the unused beats.",
-                "Write chords and barlines in the same pass, including at the right end of a row. In Automatic, completed marks render while unfinished writing stays on the page. In Manual, check the previews before tapping Render Chords or Review & Render.",
+                "Write chords and barlines in the same pass, including at the right end of a row. In Automatic, completed marks render while unfinished writing stays on the page. In Manual, check the previews before tapping Render or Review & Render.",
                 "Rendering clears only the strokes used by the rendered notation. Original chord strokes stay saved with their chords. Unfinished writing and Free Ink remain available.",
                 "If a barline cannot be placed, it stays on the page while chords that can be placed independently render. Keep writing, or use Erase to remove the line and redraw it.",
                 "Splits in Simple measures and supported splits in committed Rhythm measures keep converted marks and their original handwriting. An open Rhythm measure may require Restore Ink in Free Ink before splitting when it holds a converted mark or its original writing.",
@@ -416,10 +416,10 @@ struct IChartHelpArticleSection: Identifiable {
             systemImageName: "repeat",
             body: "Write chord-repeat symbols (%) in Write & Render. Use Repeats for measure repeats and repeat ranges.",
             bullets: [
-                "Select the first measure and tap Start Repeat in Quick Actions or Repeats. Tap the last measure and check the highlight. Tap End Repeat in the same controls, without changing the selected last measure. If Quick Actions is hidden, finish with End Repeat in Repeats. Tap Cancel in Repeats to discard the range.",
-                "Select a measure and choose Repeat This Measure to repeat it.",
-                "Select the first or last measure of a repeat, then tap Remove Repeat. If repeats share the measure, choose the range to remove.",
-                "Select a measure covered by an ending. Tap Edit Ending… to change it, or tap Remove Ending and confirm. If endings overlap, choose the ending by label and range.",
+                "In Repeats, select the first measure and tap Start. Tap the last measure and check the highlight, then tap Stop while keeping that last measure selected. Stop completes the range. Cancel separately discards the pending range without changing the chart. Quick Actions uses Start Repeat and End Repeat for the same range actions; if it is hidden, finish with Stop in Repeats.",
+                "In Repeats, select a measure and choose 1 bar to enclose it with repeat boundaries. This differs from a % chord-repeat symbol.",
+                "In Repeats, select the first or last measure of a repeat, then tap Delete. If repeats share the measure, choose the range to remove.",
+                "In Repeats, select a measure covered by an ending. Tap Edit Ending to change it, or tap Delete Ending and confirm. If endings overlap, choose the ending by label and range.",
                 "Write & Render does not convert drawn bar-and-dot repeat barlines. Use Free Ink to keep those signs as handwriting."
             ]
         ),
@@ -436,7 +436,7 @@ struct IChartHelpArticleSection: Identifiable {
                 "Check Start measure and End measure, choose Open or Closed under Right edge, then tap Use Ending. You can correct the measure range without redrawing the bracket.",
                 "Use Ending confirms the draft. Rendering replaces the bracket and label ink with the reviewed notation. Back to Writing keeps the ink; changed writing may need another review.",
                 "If a mark blocks Review Ending, tap its name or Back to Writing to highlight it. Correct the highlighted mark, then review the same ending bracket again.",
-                "Clear Draft Ink removes all unrendered writing in Write & Render after confirmation. Use Erase to change only the mark you are fixing."
+                "In Write & Render, Delete removes all unrendered writing after confirmation. Rendered notation and Free Ink stay unchanged. Use Erase to change only the mark you are fixing."
             ]
         ),
         IChartHelpArticleSection(
@@ -445,7 +445,7 @@ struct IChartHelpArticleSection: Identifiable {
             systemImageName: "checkmark.circle",
             body: "Choose Manual under Rendering in Write & Render or app Settings to review your writing before it becomes notation.",
             bullets: [
-                "Tap Render Chords to render ready ink. Use Review & Render to check chord guesses or enter missing chords. You can keep writing while unplaced ink stays on the page.",
+                "Tap Render to render ready ink. Use Review & Render to check chord guesses or enter missing chords. You can keep writing while unplaced ink stays on the page.",
                 "Tap an ending preview to review its label and measures. When only an unreviewed ending remains, use Review & Render.",
                 "When adding △7 or −7 after a preview appears, write it close to its root and check the updated preview before rendering. Leave space between separate chords.",
                 "If a preview says Add chord, tap Review & Render. Choose Keyboard to type, or choose Scribble and tap the chord field with Apple Pencil before writing.",
@@ -453,7 +453,7 @@ struct IChartHelpArticleSection: Identifiable {
                 "If new strokes make a chord unreadable, Add chord marks the combined writing. If you see Separate chords, go back to writing and rewrite those chords with more space between them.",
                 "In Review Chords, Recognition guess marks a prefilled read and Your edit marks text you typed or chose. Fill in any missing chords and check the guesses. Render All uses the text shown in every row. Ink that cannot be placed stays on the page.",
                 "Choose Automatic to return to rendering complete chords as you move on.",
-                "Clear Draft Ink removes all unrendered writing in Write & Render after confirmation."
+                "In Write & Render, Delete removes all unrendered writing after confirmation. Rendered notation and Free Ink stay unchanged."
             ]
         ),
         IChartHelpArticleSection(
@@ -462,14 +462,14 @@ struct IChartHelpArticleSection: Identifiable {
             systemImageName: "square.and.pencil",
             body: "In Select, use Apple Pencil to edit items on the chart. Use a finger to scroll.",
             bullets: [
-                "Main tools and measure actions pair pictures with names. Measure pictures use vertical barlines. The chart-title menu uses written setting names and small icons. The book opens the symbol legend. Keyboard and pencil icons choose typing or Scribble. Musical values, names and your text stay readable.",
+                "Main tools and measure actions pair pictures with names. Add Text uses Aa. Measure pictures use vertical barlines. The chart-title menu uses written setting names and small icons. The book opens the symbol legend. Header uses a shared Typed/Handwritten control and the standard pencil/eraser buttons. Text uses written controls; choose Keyboard or Scribble for input. Musical values, names and your text stay readable.",
                 "The repeat button in Quick Actions shows Start Repeat beside its picture, then changes to End Repeat while you choose the last measure.",
                 "Double-tap a chord in Select to correct it. Tap once to show its controls.",
                 "Drag a chord body to move it, then lift to place it. Snap to beat 1 at the first guide, or keep dragging toward the left barline for tighter spacing. Cross the barline to move into the previous measure in the row.",
                 "Drag a side handle to resize the selected chord. Tap the red X to delete it.",
                 "If a selected chord has a custom width, Reset Width returns it to 100% width without changing its placement.",
                 "Tap a text cue in Select to edit its wording or formatting. Select a form marker to move, resize or delete it.",
-                "Tap a text cue with Apple Pencil, then tap Edit to change its wording, size, Bold, Italic or alignment. These controls format the whole cue; the preview shows the result before Apply. Press and hold the cue, then drag it in any direction. The blue line stays at the center of its measure until you cross a barline and disappears in the row margin.",
+                "Tap a text cue with Apple Pencil, then use Aa (Edit) to change its wording, Bold, Italic, or Left, Center, or Right alignment. These controls format the whole cue. Apply saves the edit; Cancel keeps the cue unchanged. Use the size controls attached to the selected cue to resize it. Press and hold the cue, then drag it in any direction. The blue line stays at the center of its measure until you cross a barline and disappears in the row margin.",
                 "While typing a cue, press Return for a new line in the same cue.",
                 "For endings and form marks in Select, drag the opposing vertical-arrow pictograph to change the height. Reset Position restores automatic height.",
                 "Adding, moving, editing or resizing chart items, including text, form markers and endings, leaves staff systems and spacing fixed. Move an item if it clashes with other notation. Use System Spacing to change the spacing yourself.",
@@ -496,10 +496,10 @@ struct IChartHelpArticleSection: Identifiable {
                 "Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows. Tap the left-pointing chevron beside Quick Actions to give the chart more room. Tap the right-pointing chevron to show the controls again. Tap a measure in Select or Measures to see which actions are available.",
                 "Start New Row begins a row at the selection. Join Row Above moves from the start of the row through your selected measure. Move to Row Below moves from your selection through the end of the row. The rows adjust to fit.",
                 "Even System Measures gives the measures in the selected row matching widths. Fill Row expands a lone measure on a Simple Chord Sheet. Merge with Next Measure removes an eligible divider.",
-                "Repeats shows Start Repeat and Repeat This Measure alongside Add Ending. Add Ending offers 1st Ending…, 2nd Ending…, or Custom Ending… with a shared label and range editor.",
+                "Repeats pairs its pictures with Start, Stop, 1 bar, Delete, Add Ending, Edit Ending, and Delete Ending. Stop completes the range at the selected last measure; Cancel discards a pending range. Add Ending offers 1st Ending…, 2nd Ending…, or Custom Ending… with a shared label and range editor.",
                 "Tap Add Text in Quick Actions, then tap where the cue should start. The blue marker shows the beat. Choose Above or Below and check the destination in the Text panel. Use Keyboard to type, or choose Scribble and tap the cue field with Apple Pencil before writing. Tap Add or Apply.",
                 "Tap Form Markers in Quick Actions. Select a measure, then tap a marker above the chart to add it.",
-                "Tap Time Signature in Quick Actions and select the starting measure. Choose a preset above the chart or tap Custom… to set the numerator and denominator. Choose how far the change applies."
+                "Tap Time Signature in Quick Actions and select the starting measure. Choose a preset above the chart or tap Custom to set the numerator and denominator. Choose how far the change applies."
             ]
         ),
         IChartHelpArticleSection(
@@ -539,7 +539,7 @@ struct IChartHelpArticleSection: Identifiable {
                 "The chart-title menu groups Chart Details, Key & Transposition, and Appearance & Layout. Tap a setting to see its choices for header, key, instrument view, transposition, fonts, engraving or spacing. Back returns to the previous menu. Key choices are grouped under Major and Minor.",
                 "Chart Key changes the key and chord pitches. Transpose changes chord pitches immediately; repeated choices add further shifts. Instrument changes the display view. Reset Display Offset clears a display offset rather than undoing earlier pitch changes.",
                 "For a key change partway through a chart, select its first measure in Select, then tap the chart title → Key → Key Change at Selected Measure. It changes chords through the next key change or chart end and starts a row. On the first measure, this changes Chart Key. Select an existing change to remove it.",
-                "In Header, Typed edits the title, credit and style note. Handwritten lets you write in the page header. Switching keeps both versions. Clear Handwritten Header removes the handwriting.",
+                "In Header, choose Typed or Handwritten in the shared control; the blue half shows the current mode. Typed edits the title, credit and style note. Choose Keyboard to type, or choose Scribble and tap the field before writing. Apply saves those fields; Cancel leaves them unchanged. Handwritten lets you write in the page header. Switching keeps both versions. Clear Handwritten Header removes the handwriting.",
                 "Chord roots and slash basses follow the active key and harmony. Double-tap a chord in Select to choose or type an alternate spelling. Your chosen spelling stays with that key; a key change recalculates it for the new key.",
                 "Engraving previews use the chart's Simple Chord Sheet or Rhythm Section Sheet layout. Preset changes apply to the chart and future PDF exports.",
                 "Export PDF saves a new reading copy in PDFs and opens its preview. Use Share or Add to Setlist there. Your editable chart stays in Charts; export again after editing because earlier PDFs keep their contents.",
@@ -1785,7 +1785,7 @@ private struct IChartLibraryContent: View {
                         .pickerStyle(.segmented)
                         .foregroundStyle(homeTheme.panelTitle)
                         .accessibilityIdentifier("rendering-mode-picker")
-                        .accessibilityHint("Automatic renders complete chords between strokes as you move on; pause to finish the last chord. Manual shows previews before you choose Render Chords or Review & Render.")
+                        .accessibilityHint("Automatic renders complete chords between strokes as you move on; pause to finish the last chord. Manual shows previews before you choose Render or Review & Render.")
 
                         Text(manualRenderWithPreview
                             ? ChordInkWorkflowSettings.manualRenderingDescription

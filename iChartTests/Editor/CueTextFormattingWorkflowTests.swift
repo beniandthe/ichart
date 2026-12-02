@@ -24,7 +24,7 @@ final class CueTextFormattingWorkflowTests: XCTestCase {
             let caret = field.selectedRange
 
             for identifier in ["editor-cue-format-bold", "editor-cue-format-italic",
-                               "editor-cue-format-align-center", "editor-cue-format-size-larger"] {
+                               "editor-cue-format-align-center"] {
                 try activate(try await node(identifier, in: mounted.window))
                 try await settle(mounted.window)
                 let currentField = try await cueField(in: mounted)
@@ -36,9 +36,11 @@ final class CueTextFormattingWorkflowTests: XCTestCase {
                 XCTAssertEqual(mounted.binding.wrappedValue, original,
                     "Appearance controls edit the draft until Apply")
             }
-            let preview = try await element("editor-cue-format-preview", in: mounted.window)
-            XCTAssertFalse(preview.element.accessibilityTraits.contains(.button))
-            XCTAssertFalse(preview.element is UITextView, "The appearance preview cannot become another input field")
+            XCTAssertEqual(field.keyboardModeButton.title(for: .normal), "Keyboard")
+            XCTAssertEqual(field.scribbleModeButton.title(for: .normal), "Scribble")
+            XCTAssertNil(field.keyboardModeButton.image(for: .normal))
+            XCTAssertNil(field.scribbleModeButton.image(for: .normal))
+            assertRemovedPanelControls(in: mounted.window)
             try activate(try await node("editor-cue-text-commit", in: mounted.window))
             try await wait(mounted.window) {
                 mounted.binding.wrappedValue.cueText(id: originalCue.id)?.text == "Horns\nenter softly"
@@ -46,11 +48,15 @@ final class CueTextFormattingWorkflowTests: XCTestCase {
             }
             let changed = try XCTUnwrap(mounted.binding.wrappedValue.cueText(id: originalCue.id))
             XCTAssertEqual(changed.formatting, CueTextFormatting(isBold: true, isItalic: true, alignment: .center))
-            XCTAssertEqual(changed.scale, originalCue.scale + CueText.scaleStep, accuracy: 0.0001)
+            XCTAssertEqual(changed.scale, originalCue.scale, accuracy: 0.0001,
+                "Formatting keeps the size controlled by the attached canvas handles")
             XCTAssertEqual(changed.anchorMeasureID, originalCue.anchorMeasureID)
             XCTAssertEqual(changed.position, originalCue.position)
             XCTAssertEqual(changed.emphasis, originalCue.emphasis)
             XCTAssertEqual(changed.beatFraction, originalCue.beatFraction)
+            XCTAssertEqual(changed.horizontalPlacement, originalCue.horizontalPlacement)
+            XCTAssertEqual(changed.verticalOffset, originalCue.verticalOffset)
+            XCTAssertEqual(changed.manualVerticalOffset, originalCue.manualVerticalOffset)
             XCTAssertEqual(mounted.binding.wrappedValue.systems, original.systems)
             try await wait(mounted.window) {
                 (try? mounted.repository.loadSnapshot()?.charts.first?.cueText(id: originalCue.id)) == changed
@@ -76,8 +82,7 @@ final class CueTextFormattingWorkflowTests: XCTestCase {
             field.scribbleModeButton.sendActions(for: .touchUpInside)
             try await wait(mounted.window) { field.isScribbleEnabled }
             let draft = field.text
-            for identifier in ["editor-cue-format-bold", "editor-cue-format-align-right",
-                               "editor-cue-format-size-smaller"] {
+            for identifier in ["editor-cue-format-bold", "editor-cue-format-align-right"] {
                 let control = try await node(identifier, in: mounted.window)
                 assertVisible(control, in: mounted.window)
                 try activate(control)
@@ -198,6 +203,16 @@ final class CueTextFormattingWorkflowTests: XCTestCase {
         let found = try await element(identifier, in: window)
         XCTAssertTrue(found.isButton)
         return found
+    }
+
+    private func assertRemovedPanelControls(in window: UIWindow,
+        file: StaticString = #filePath, line: UInt = #line) {
+        let identifiers = Set((try? NativeAccessibilityLookup.nodes(in: window))?.compactMap(\.identifier) ?? [])
+        for identifier in ["editor-cue-format-preview", "editor-cue-format-size-smaller",
+                           "editor-cue-format-size-larger", "editor-cue-format-size-value"] {
+            XCTAssertFalse(identifiers.contains(identifier),
+                "The panel must not duplicate attached sizing or the chart preview", file: file, line: line)
+        }
     }
 
     private func button(label: String, in window: UIWindow) async throws -> NativeAccessibilityLookup.Node {

@@ -66,6 +66,22 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         attach(sheet, name: "Editor pictograph contact sheet")
     }
 
+    func testRepeatCaptionsNameTheActionWithoutChangingItsAccessibleMeaning() {
+        let expected: [(EditorActionPictograph, String)] = [
+            (.startRepeat, "Start"), (.endRepeat, "Stop"), (.repeatMeasure, "1 bar"),
+            (.removeRepeat, "Delete"), (.addEnding, "Add Ending"),
+            (.editEnding, "Edit Ending"), (.removeEnding, "Delete Ending"),
+            (.endFirstEnding, "End 1st"), (.endSecondEnding, "End 2nd")
+        ]
+        for (role, caption) in expected {
+            XCTAssertEqual(role.hybridCaption, caption)
+        }
+        XCTAssertEqual(EditorActionPictograph.resolve(title: "Start Repeat"), .startRepeat)
+        XCTAssertEqual(EditorActionPictograph.resolve(title: "End Repeat"), .endRepeat)
+        XCTAssertNotEqual(EditorActionPictograph.resolve(title: "Cancel"), .endRepeat,
+            "Stop finishes a pending range; Cancel remains a separate command")
+    }
+
     func testValueLabelsPaintReadableDataRatherThanAnActionIcon() async throws {
         let values = [DocumentKey.dFlatMajor.titleDisplayText,
             TranspositionView.bb.displayText, ChartFontFamilyPreset.leland.displayText, "Key (D♭)", "6/8"]
@@ -215,10 +231,19 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 let start = try await node(identifier: "editor-repeat-top-boundary", in: mounted)
                 assertBox(start, in: mounted)
                 XCTAssertEqual(start.element.accessibilityLabel, "Start Repeat")
+                for label in ["Start Repeat", "Repeat This Measure", "Remove Repeat", "Add Ending",
+                              "Edit Ending…", "Remove Ending"] {
+                    let action: NativeAccessibilityLookup.Node
+                    if label == "Start Repeat" { action = start }
+                    else { action = try await button(label: label, in: mounted) }
+                    assertBox(action, in: mounted)
+                    try assertBottomCaptionPaint(action, in: mounted, image: await screenshot(mounted.window))
+                }
                 try await activate(start)
                 let end = try await node(identifier: "editor-repeat-top-boundary", in: mounted)
                 XCTAssertEqual(end.element.accessibilityLabel, "End Repeat")
                 assertBox(end, in: mounted)
+                try assertBottomCaptionPaint(end, in: mounted, image: await screenshot(mounted.window))
                 assertBox(try await button(label: "Cancel", in: mounted), in: mounted)
                 try await selectMeasure(ids[1], in: mounted)
                 try await activate(try await node(identifier: "editor-repeat-top-boundary", in: mounted))
@@ -366,20 +391,135 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 canvas.handleRenderedEditTapGesture(PictographicSurfaceTap(point: cuePoint, view: canvas))
                 try await wait(mounted) { mounted.canvas?.selectedCueTextID == cue.id }
                 await settleDisplay(mounted.window)
-                let larger = try await button(label: "Larger", in: mounted)
-                for label in ["Edit", "Larger", "Smaller", "Delete"] {
-                    assertBox(try await button(label: label, in: mounted), in: mounted)
+                for label in ["Edit", "Delete"] {
+                    let action = try await button(label: label, in: mounted)
+                    assertBox(action, in: mounted)
+                    try assertWordPaint(action, in: mounted, image: await screenshot(mounted.window), textStart: 8)
                 }
-                let staff = pageLayout(mounted).systems.flatMap(\.measures).map(\.staffFrame)
-                try await activate(larger)
+                let controls = try NativeAccessibilityLookup.nodes(in: mounted.window)
+                XCTAssertFalse(controls.contains { $0.isButton && ["Larger", "Smaller"].contains($0.element.accessibilityLabel ?? "") },
+                    "Cue sizing uses the canvas handles instead of duplicate toolbar actions")
+                XCTAssertFalse(controls.contains { ($0.element.accessibilityLabel ?? "").localizedCaseInsensitiveContains("text preview") },
+                    "The selected cue does not add a separate Text Preview surface")
+                let currentPage = pageLayout(mounted)
+                let staff = currentPage.systems.flatMap(\.measures).map(\.staffFrame)
+                let system = try XCTUnwrap(currentPage.systems.first {
+                    $0.measures.flatMap(\.cueTextLayouts).contains { $0.id == cue.id }
+                })
+                let grow = LeadSheetCueTextEditOverlayGeometry.controlFrames(for: cueLayout,
+                    within: currentPage.paperFrame(for: system)).grow
+                canvas.handleRenderedEditTapGesture(PictographicSurfaceTap(
+                    point: CGPoint(x: grow.midX, y: grow.midY), view: canvas))
                 try await wait(mounted) { mounted.binding.wrappedValue.cueText(id: cue.id)?.scale != cue.scale }
                 XCTAssertEqual(mounted.binding.wrappedValue.cueText(id: cue.id)?.text, cue.text)
                 XCTAssertEqual(mounted.binding.wrappedValue.measures.flatMap(\.chordEvents), original.measures.flatMap(\.chordEvents))
                 XCTAssertEqual(pageLayout(mounted).systems.flatMap(\.measures).map(\.staffFrame), staff)
+                let resized = mounted.binding.wrappedValue
+                try await activate(try await button(label: "Edit", in: mounted))
+                try await wait(mounted) {
+                    self.descendants(mounted.window).contains { $0 is IChartTypedUITextView && $0.window === mounted.window }
+                }
+                let panelNodes = try NativeAccessibilityLookup.nodes(in: mounted.window)
+                XCTAssertFalse(panelNodes.contains { ($0.element.accessibilityLabel ?? "").localizedCaseInsensitiveContains("text preview") },
+                    "The editor keeps a single writing field instead of a duplicate Text Preview")
+                for label in ["Cancel", "Apply"] {
+                    let action = try await button(label: label, in: mounted)
+                    assertBox(action, in: mounted)
+                    try assertWordPaint(action, in: mounted, image: await screenshot(mounted.window), textStart: 8)
+                }
+                try await activate(try await button(label: "Cancel", in: mounted))
+                try await wait(mounted) {
+                    !self.descendants(mounted.window).contains { $0 is IChartTypedUITextView && $0.window === mounted.window }
+                }
+                XCTAssertEqual(mounted.binding.wrappedValue, resized,
+                    "Opening and cancelling the word-labelled editor must retain the canvas resize")
                 if width == 320 && style == .rhythmSectionSheet {
-                    attach(await screenshot(mounted.window), name: "Narrow selected cue pictographs and unavailable layout action")
+                    attach(await screenshot(mounted.window), name: "Narrow selected cue word actions and canvas sizing")
                 }
                 await mounted.close()
+            }
+        }
+    }
+
+    func testWritingCommandsStayCenteredOverTheCanvasAcrossStylesModesAndWidths() async throws {
+        let defaults = IChartStorageNamespace.defaults
+        let key = ChordInkWorkflowSettings.manualRenderWithPreviewKey
+        let previous = defaults.object(forKey: key)
+        defer {
+            if let previous { defaults.set(previous, forKey: key) }
+            else { defaults.removeObject(forKey: key) }
+        }
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for width: CGFloat in [regularWidth, 320] {
+                for manual in [false, true] {
+                    defaults.set(manual, forKey: key)
+                    let mounted = try await mountEditor(style: style, width: width, mode: .chordEntry)
+                    let original = mounted.binding.wrappedValue
+                    let canvas = try XCTUnwrap(mounted.canvas)
+                    let viewport = try XCTUnwrap(viewChain(from: canvas)
+                        .compactMap { $0 as? LeadSheetDocumentViewport }.first)
+                    let viewportFrame = viewport.convert(viewport.bounds, to: mounted.window)
+                    let rendering = try await button(label: "Rendering: \(manual ? "Manual" : "Automatic")", in: mounted)
+                    XCTAssertEqual(rendering.element.accessibilityLabel, "Rendering: \(manual ? "Manual" : "Automatic")")
+                    let write = try await button(label: "Write", in: mounted)
+                    let erase = try await button(label: "Erase", in: mounted)
+                    let done = try await button(label: "Done", in: mounted)
+                    let delete = try await button(label: "Clear Draft Ink", in: mounted)
+                    var commands = [write, erase, rendering, delete, done]
+                    XCTAssertFalse(delete.isEnabled, "Delete stays visible but unavailable when there is no draft ink")
+                    try assertWordPaint(delete, in: mounted, image: await screenshot(mounted.window), textStart: 8)
+                    if manual {
+                        let render = try await button(label: "Render Chords", in: mounted)
+                        commands.append(render)
+                        XCTAssertFalse(render.isEnabled)
+                        try assertWordPaint(render, in: mounted, image: await screenshot(mounted.window), textStart: 8)
+                        let commandBottom = commands.map { $0.frame(in: mounted.window).maxY }.max() ?? 0
+                        XCTAssertGreaterThanOrEqual(viewportFrame.minY - commandBottom, 52,
+                            "Idle Manual reserves preview height without requiring an empty scroll view to materialize")
+                    }
+                    for command in commands { assertBox(command, in: mounted) }
+                    assertWritingCommandCenter(commands, viewport: viewportFrame, in: mounted,
+                        context: "\(style.rawValue) \(manual ? "Manual" : "Automatic") \(Int(width)) idle")
+                    let idle = try NativeAccessibilityLookup.nodes(in: mounted.window)
+                    XCTAssertFalse(idle.contains { ($0.element.accessibilityLabel ?? "").hasPrefix("Ready for chords") })
+                    XCTAssertFalse(idle.contains { $0.isButton && $0.element.accessibilityLabel == "Review & Render" },
+                        "The reserved review slot is not an idle action")
+
+                    try await activate(erase)
+                    try await wait(mounted) { canvas.inkToolMode == .erase }
+                    try await activate(try await button(label: "Write", in: mounted))
+                    try await wait(mounted) { canvas.inkToolMode == .write }
+                    if !manual {
+                        // Exercise the installed feedback callback without fabricating
+                        // handwriting or a recognition result. Cadence suites cover
+                        // real source/preview transitions in both rendering modes.
+                        let activity = try XCTUnwrap(canvas.onChordInkAutomaticActivityChanged)
+                        activity(.init(chartID: original.id, sourceRevision: canvas.automaticChordInputRevision,
+                            hasSourceInk: true, phase: .waiting, pendingTargetCount: 1,
+                            inputAt: Date().addingTimeInterval(-0.5)))
+                        let feedback = try await node(identifier: "Chord automatic ink feedback", in: mounted)
+                        assertBox(feedback, in: mounted)
+                        let current = try await writingCommandNodes(manual: false, in: mounted)
+                        assertWritingCommandCenter(current, viewport: viewportFrame, in: mounted,
+                            context: "\(style.rawValue) Automatic \(Int(width)) feedback")
+                        let currentViewport = viewport.convert(viewport.bounds, to: mounted.window)
+                        XCTAssertEqual(currentViewport.minX, viewportFrame.minX, accuracy: 0.5)
+                        XCTAssertEqual(currentViewport.minY, viewportFrame.minY, accuracy: 0.5)
+                        XCTAssertEqual(currentViewport.width, viewportFrame.width, accuracy: 0.5)
+                        XCTAssertEqual(currentViewport.height, viewportFrame.height, accuracy: 0.5,
+                            "Status arrival cannot move or resize the writing viewport")
+                    }
+                    let commandBottom = commands.map { $0.frame(in: mounted.window).maxY }.max() ?? 0
+                    XCTAssertLessThanOrEqual(commandBottom, viewportFrame.minY + 1,
+                        "The actual writing controls stay above the visible canvas")
+                    XCTAssertEqual(mounted.binding.wrappedValue, original)
+                    attach(await screenshot(mounted.window),
+                        name: "\(style.rawValue) \(manual ? "Manual" : "Automatic") centered writing commands \(Int(width))")
+                    try await activate(try await button(label: "Done", in: mounted))
+                    try await wait(mounted) { canvas.interactionMode == .browse }
+                    XCTAssertEqual(mounted.binding.wrappedValue, original)
+                    await mounted.close()
+                }
             }
         }
     }
@@ -597,14 +737,15 @@ final class EditorPictographicSurfaceTests: XCTestCase {
     }
 
     private func node(identifier: String, in mounted: Mounted) async throws -> NativeAccessibilityLookup.Node {
-        try await find(in: mounted) { $0.identifier == identifier }
+        try await find(in: mounted, description: "identifier=\(identifier)") { $0.identifier == identifier }
     }
 
     private func button(label: String, in mounted: Mounted) async throws -> NativeAccessibilityLookup.Node {
-        try await find(in: mounted) { $0.isButton && $0.element.accessibilityLabel == label }
+        try await find(in: mounted, description: "button label=\(label)") { $0.isButton && $0.element.accessibilityLabel == label }
     }
 
-    private func find(in mounted: Mounted, matching predicate: (NativeAccessibilityLookup.Node) -> Bool) async throws -> NativeAccessibilityLookup.Node {
+    private func find(in mounted: Mounted, description: String,
+        matching predicate: (NativeAccessibilityLookup.Node) -> Bool) async throws -> NativeAccessibilityLookup.Node {
         for _ in 0..<60 {
             mounted.window.layoutIfNeeded()
             if let node = try NativeAccessibilityLookup.nodes(in: mounted.window).first(where: predicate) {
@@ -614,7 +755,15 @@ final class EditorPictographicSurfaceTests: XCTestCase {
             }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
-        attach(await screenshot(mounted.window), name: "Missing pictographic surface control")
+        let details = try NativeAccessibilityLookup.nodes(in: mounted.window).map {
+            "type=\(String(reflecting: type(of: $0.element))) id=\($0.identifier ?? "nil") label=\($0.element.accessibilityLabel ?? "nil") button=\($0.isButton) enabled=\($0.isEnabled) frame=\($0.frame(in: mounted.window))"
+        }.joined(separator: "\n")
+        let diagnostic = XCTAttachment(string: "Missing \(description)\n\(details)")
+        diagnostic.name = "Missing control accessibility table"
+        diagnostic.lifetime = .keepAlways
+        add(diagnostic)
+        attach(await screenshot(mounted.window), name: "Missing pictographic surface control \(description)")
+        XCTFail("Missing rendered control: \(description)")
         throw SurfaceFailure.missingControl
     }
 
@@ -769,10 +918,65 @@ final class EditorPictographicSurfaceTests: XCTestCase {
     private func assertBottomCaptionPaint(_ node: NativeAccessibilityLookup.Node, in mounted: Mounted,
         image: UIImage, file: StaticString = #filePath, line: UInt = #line) throws {
         let frame = node.frame(in: mounted.window)
-        let band = CGRect(x: frame.minX + 8, y: frame.maxY - 16, width: frame.width - 16, height: 13)
-        XCTAssertGreaterThan(captionInkCount(try pixels(crop(image, to: band))), 20,
-            "The actual measure button must paint its caption below the picture: \(node.element.accessibilityLabel ?? "unknown")",
+        // EditorPictographLabel centers a 26pt picture, a 2pt gap and
+        // its caption in the button. The caption's center is therefore
+        // 14pt below the control center, including when the text wraps.
+        // A bottom-edge strip samples only the tips of a short word such
+        // as Stop and cannot establish whether that caption was painted.
+        let band = CGRect(x: frame.minX + 8, y: frame.midY + 6,
+            width: frame.width - 16, height: 16)
+        let bandImage = try crop(image, to: band)
+        let bytes = try pixels(bandImage)
+        let selected = node.element.accessibilityTraits.contains(.selected)
+        let foregroundCount: Int
+        if selected {
+            // Small white glyphs can be mostly antialiasing rather than
+            // opaque white. Compare their contrast with the actual blue
+            // background on each row instead of requiring RGB > 230.
+            foregroundCount = selectedCaptionPixelCount(bytes, width: Int(bandImage.size.width))
+            let blank = try crop(image, to: CGRect(x: band.minX, y: band.minY, width: 3, height: band.height))
+            XCTAssertEqual(selectedCaptionPixelCount(try pixels(blank), width: Int(blank.size.width)), 0,
+                "The adjacent blank blue strip must not be mistaken for caption strokes", file: file, line: line)
+        } else {
+            foregroundCount = captionInkCount(bytes)
+        }
+        if foregroundCount <= 20 {
+            let label = node.element.accessibilityLabel ?? "unknown"
+            attach(image, name: "Caption paint failure \(label)")
+            attach(try crop(image, to: band), name: "Caption band \(label)")
+            let diagnostic = XCTAttachment(string: "control=\(frame) captionBand=\(band) selected=\(selected) foreground=\(foregroundCount)")
+            diagnostic.name = "Caption paint geometry \(label)"
+            diagnostic.lifetime = .keepAlways
+            add(diagnostic)
+        }
+        XCTAssertGreaterThan(foregroundCount, 20,
+            "The actual action must paint its caption below the picture: \(node.element.accessibilityLabel ?? "unknown")",
             file: file, line: line)
+    }
+
+    private func selectedCaptionPixelCount(_ bytes: [UInt8], width: Int) -> Int {
+        guard width > 0 else { return 0 }
+        var count = 0
+        let rowBytes = width * 4
+        for rowStart in stride(from: 0, to: bytes.count, by: rowBytes) {
+            let edgeWidth = min(3, width)
+            let edgeIndices = (0..<edgeWidth).flatMap { offset in
+                [rowStart + offset * 4, rowStart + (width - 1 - offset) * 4]
+            }
+            let background = (0..<3).map { channel in
+                let values = edgeIndices.map { Int(bytes[$0 + channel]) }.sorted()
+                return values[values.count / 2]
+            }
+            for index in stride(from: rowStart, to: rowStart + rowBytes, by: 4) {
+                if bytes[index + 3] > 40,
+                   Int(bytes[index]) > background[0] + 40,
+                   Int(bytes[index + 1]) > background[1] + 40,
+                   Int(bytes[index + 2]) >= background[2] - 2 {
+                    count += 1
+                }
+            }
+        }
+        return count
     }
 
     private func assertWordPaint(_ node: NativeAccessibilityLookup.Node, in mounted: Mounted,
@@ -783,6 +987,43 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         XCTAssertGreaterThan(captionInkCount(try pixels(crop(image, to: region))), 12,
             "Words must be visibly painted beyond the small icon, not only supplied to accessibility: \(node.element.accessibilityLabel ?? "unknown")",
             file: file, line: line)
+    }
+
+    private func writingCommandNodes(manual: Bool, in mounted: Mounted) async throws -> [NativeAccessibilityLookup.Node] {
+        var result: [NativeAccessibilityLookup.Node] = []
+        for label in ["Write", "Erase", "Clear Draft Ink", "Done"] {
+            result.append(try await button(label: label, in: mounted))
+        }
+        result.append(try await button(label: "Rendering: \(manual ? "Manual" : "Automatic")", in: mounted))
+        if manual { result.append(try await button(label: "Render Chords", in: mounted)) }
+        return result
+    }
+
+    private func assertWritingCommandCenter(_ commands: [NativeAccessibilityLookup.Node], viewport: CGRect,
+        in mounted: Mounted, context: String, file: StaticString = #filePath, line: UInt = #line) {
+        let frames = commands.map { $0.frame(in: mounted.window) }
+        var union = frames.reduce(CGRect.null) { $0.union($1) }
+        // Write/Erase are semantic 44pt buttons inside InkToolModeTab's
+        // visible segmented-control face, which has 4pt outer padding.
+        // Include that actual chrome in the command group's footprint.
+        let inkFrames = commands.filter {
+            ["Write", "Erase"].contains($0.element.accessibilityLabel ?? "")
+        }.map { $0.frame(in: mounted.window) }
+        if !inkFrames.isEmpty {
+            let inkChrome = inkFrames.reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -4, dy: -4)
+            union = union.union(inkChrome)
+        }
+        if abs(union.midX - viewport.midX) > 1 {
+            let details = commands.map {
+                "\($0.element.accessibilityLabel ?? $0.identifier ?? "unknown"): \($0.frame(in: mounted.window))"
+            }.joined(separator: "\n")
+            let diagnostic = XCTAttachment(string: "\(context)\nviewport: \(viewport)\ncommand union: \(union)\n\(details)")
+            diagnostic.name = "Writing toolbar exact-centering diagnostic"
+            diagnostic.lifetime = .keepAlways
+            add(diagnostic)
+        }
+        XCTAssertEqual(union.midX, viewport.midX, accuracy: 1,
+            "The visible command group must be centered over the chart column: \(context)", file: file, line: line)
     }
 
     private func assertQuickRepeatWords(_ node: NativeAccessibilityLookup.Node, in mounted: Mounted,

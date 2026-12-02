@@ -26,7 +26,7 @@ final class EditorToolGuidanceTests: XCTestCase {
                     XCTAssertTrue(recognition.text.contains("Barlines and ending brackets are recognized on-device"))
                     XCTAssertFalse(guidance.referenceText.contains("OpenAI"))
                     XCTAssertFalse(guidance.referenceText.contains("Turn the setting off"))
-                    XCTAssertTrue(guidance.steps[1].contains(manual ? "Render Chords" : "Pause"))
+                    XCTAssertTrue(guidance.steps[1].contains(manual ? "Render" : "Pause"))
                 }
             }
         }
@@ -73,13 +73,13 @@ final class EditorToolGuidanceTests: XCTestCase {
                 XCTAssertEqual(guidance.context, manual ? "Rendering: Manual" : "Rendering: Automatic")
                 if manual {
                     XCTAssertTrue(guidance.steps[1].contains("Check the previews"))
-                    XCTAssertTrue(guidance.steps[1].contains("Render Chords"))
+                    XCTAssertTrue(guidance.steps[1].contains("Render"))
                     XCTAssertTrue(guidance.steps[1].contains("Review & Render"))
                 } else {
                     XCTAssertTrue(guidance.steps[1].contains("between strokes as you move on"))
                     XCTAssertTrue(guidance.steps[1].contains("Pause to finish the last chord"))
                     XCTAssertTrue(guidance.steps[1].contains("Follow review prompts when offered."))
-                    XCTAssertFalse(guidance.steps[1].contains("Render Chords"))
+                    XCTAssertFalse(guidance.steps[1].contains("Render"))
                 }
                 // Advanced rules should not displace the next action above
                 // the canvas, but must remain available from the same tool.
@@ -109,12 +109,12 @@ final class EditorToolGuidanceTests: XCTestCase {
                 layoutStyle: style, manualRenderWithPreview: true)
             XCTAssertNil(manual.details.first { $0.title == "Automatic rendering" })
             XCTAssertEqual(manual.steps[1],
-                "Check the previews. Tap Render Chords for ready ink, or Review & Render when entries need attention.")
+                "Check the previews. Tap Render for ready ink, or Review & Render when entries need attention.")
         }
         XCTAssertTrue(ChordInkWorkflowSettings.automaticRenderingDescription.contains("between strokes as you move on"))
         XCTAssertTrue(ChordInkWorkflowSettings.automaticRenderingDescription.contains("pause to finish the last chord"))
         XCTAssertEqual(ChordInkWorkflowSettings.manualRenderingDescription,
-            "Show chord previews while you write, then tap Render Chords or Review & Render when you are ready.")
+            "Show chord previews while you write, then tap Render or Review & Render when you are ready.")
     }
 
     func testBarlineGuideKeepsLayoutSpecificConstraintsAndLegacyScope() {
@@ -236,12 +236,17 @@ final class EditorToolGuidanceTests: XCTestCase {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             let guide = EditorCanvasMode.repeatEdit.toolGuidance(
                 layoutStyle: style, manualRenderWithPreview: false)
-            XCTAssertTrue(guide.referenceText.contains("tap Start Repeat in Quick Actions or Repeats"))
-            XCTAssertTrue(guide.referenceText.contains("The Quick Actions button shows its name beside the repeat picture and changes to End Repeat."))
-            XCTAssertTrue(guide.referenceText.contains("Keep that last measure selected, then tap End Repeat in the same controls."))
+            XCTAssertTrue(guide.referenceText.contains("In Repeats, select the first measure and tap Start."))
+            XCTAssertTrue(guide.referenceText.contains("In Quick Actions, the same range actions are named Start Repeat and End Repeat."))
+            XCTAssertTrue(guide.referenceText.contains("Keep that last measure selected, then tap Stop to complete the range."))
             XCTAssertFalse(guide.referenceText.contains("where you started"))
-            XCTAssertTrue(guide.referenceText.contains("If Quick Actions is hidden, finish with End Repeat in Repeats."))
-            XCTAssertTrue(guide.referenceText.contains("Tap Cancel in Repeats to discard the pending range without changing the chart."))
+            XCTAssertTrue(guide.referenceText.contains("If Quick Actions is hidden, finish with Stop in Repeats."))
+            XCTAssertTrue(guide.referenceText.contains("Stop finishes the repeat; Cancel discards the pending range without changing the chart."))
+            XCTAssertTrue(guide.referenceText.contains("choose 1 bar to place repeat boundaries"))
+            XCTAssertTrue(guide.referenceText.contains("differs from a % chord-repeat symbol"))
+            XCTAssertTrue(guide.referenceText.contains("tap Delete. If repeats share the measure"))
+            XCTAssertTrue(guide.referenceText.contains("tap Delete Ending and confirm"))
+            XCTAssertFalse(guide.referenceText.contains("End Repeat in Repeats"))
         }
     }
 
@@ -309,7 +314,8 @@ final class EditorToolGuidanceTests: XCTestCase {
             let meter = EditorCanvasMode.timeSignatureEdit.toolGuidance(
                 layoutStyle: style, manualRenderWithPreview: false)
             XCTAssertTrue(meter.steps.contains("Tap the starting measure, then choose a time signature above the chart."))
-            XCTAssertTrue(meter.referenceText.contains("editable n/d icon (Custom)"))
+            XCTAssertTrue(meter.referenceText.contains("tap Custom to choose"))
+            XCTAssertFalse(meter.referenceText.contains("n/d"))
             XCTAssertTrue(meter.referenceText.contains("Continue opens the scope choices; it does not change the chart yet."))
         }
     }
@@ -318,8 +324,8 @@ final class EditorToolGuidanceTests: XCTestCase {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             let guidance = EditorCanvasMode.textEdit.toolGuidance(layoutStyle: style,
                 manualRenderWithPreview: false)
-            XCTAssertTrue(guidance.steps.contains("Tap where the cue should start, then choose Aa above or below the measure line."))
-            XCTAssertTrue(guidance.steps.contains("Choose the keyboard or Scribble pencil. For Scribble, tap the field before writing. Use + to Add or the checkmark to Apply."))
+            XCTAssertTrue(guidance.steps.contains("Tap where the cue should start, then choose Above or Below the measure line."))
+            XCTAssertTrue(guidance.steps.contains("Choose Keyboard or Scribble. For Scribble, tap the field before writing. Tap Add or Apply."))
             XCTAssertTrue(guidance.referenceText.contains("The blue marker shows the cue’s beat."))
             XCTAssertTrue(guidance.referenceText.contains("Press and hold the cue, then drag it in any direction"))
             XCTAssertTrue(guidance.referenceText.contains("blue line stays at the center of its measure until you cross a barline"))
@@ -328,7 +334,28 @@ final class EditorToolGuidanceTests: XCTestCase {
             for label in ["Bold", "Italic", "alignment", "Apply", "whole cue"] {
                 XCTAssertTrue(guidance.referenceText.contains(label), label)
             }
+            for label in ["Left", "Center", "Right", "attached size controls", "Cancel keeps the cue unchanged"] {
+                XCTAssertTrue(guidance.referenceText.contains(label), label)
+            }
+            for retiredLabel in ["Larger", "Smaller", "Text Preview", "Use + to Add", "checkmark to Apply"] {
+                XCTAssertFalse(guidance.referenceText.contains(retiredLabel), retiredLabel)
+            }
             XCTAssertFalse(guidance.referenceText.contains("Reset Position"))
+        }
+    }
+
+    func testHeaderGuideUsesWrittenInputAndDraftActionsInBothStyles() {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let guidance = EditorCanvasMode.headerEntry.toolGuidance(layoutStyle: style,
+                manualRenderWithPreview: false)
+            XCTAssertTrue(guidance.steps[0].contains("Choose Typed"))
+            XCTAssertTrue(guidance.steps[0].contains("pencil or eraser"))
+            for label in ["Keyboard", "Scribble", "tap the field before writing", "Apply saves those fields",
+                          "Cancel leaves them unchanged", "Switching keeps both versions",
+                          "Typed and Handwritten share one control", "blue half shows the current mode"] {
+                XCTAssertTrue(guidance.referenceText.contains(label), label)
+            }
+            XCTAssertFalse(guidance.accessibilitySummary.contains("keyboard icon"))
         }
     }
 
@@ -360,12 +387,12 @@ final class EditorToolGuidanceTests: XCTestCase {
                 }
                 let source = try XCTUnwrap(guide.details.first { $0.title == "Your source writing" })
                 XCTAssertTrue(source.text.contains("Original chord strokes stay saved with their chords"))
-                XCTAssertTrue(source.text.contains("Clear Draft Ink asks for confirmation"))
+                XCTAssertTrue(source.text.contains("Delete asks for confirmation"))
                 XCTAssertTrue(source.text.contains("all unrendered Write & Render ink"))
                 XCTAssertTrue(source.text.contains("rendered notation and Free Ink stay unchanged"))
                 XCTAssertTrue(source.text.contains("Use Erase to change only one mark"))
                 XCTAssertTrue(guide.referenceText.contains("Drawn bar-and-dot repeat signs are not recognized"))
-                XCTAssertFalse(guide.accessibilitySummary.contains("Clear Draft Ink"),
+                XCTAssertFalse(guide.accessibilitySummary.contains("Delete asks for confirmation"),
                                "Recovery detail belongs in Guide, not another required writing step")
             }
         }
@@ -430,7 +457,9 @@ final class EditorToolGuidanceTests: XCTestCase {
             XCTAssertTrue(guide.referenceText.contains("select it and choose Correct"))
             XCTAssertTrue(guide.referenceText.contains("After resizing, Reset Width restores its natural width without moving it"))
             let cues = try XCTUnwrap(guide.details.first { $0.title == "Moving text cues" })
-            XCTAssertTrue(cues.text.contains("Aa (Edit), − (Smaller), + (Larger), and the red X (Delete)"))
+            XCTAssertTrue(cues.text.contains("Aa (Edit), its attached size controls, and the red X (Delete)"))
+            XCTAssertFalse(cues.text.contains("Smaller"))
+            XCTAssertFalse(cues.text.contains("Larger"))
             XCTAssertTrue(cues.text.contains("Apply saves the changes and Cancel keeps the cue unchanged"))
             let endings = try XCTUnwrap(guide.details.first { $0.title == "Edit an ending" })
             XCTAssertTrue(endings.text.contains("Tap an ending bracket once to show its handles"))
