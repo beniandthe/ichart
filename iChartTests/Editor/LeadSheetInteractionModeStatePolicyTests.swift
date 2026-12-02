@@ -4444,7 +4444,7 @@ final class LeadSheetInteractionModeStatePolicyTests: XCTestCase {
                 XCTAssertEqual(guidance.context, manual ? "Rendering: Manual" : "Rendering: Automatic")
                 if manual {
                     XCTAssertTrue(guidance.steps[1].contains("previews"))
-                    XCTAssertTrue(guidance.steps[1].contains("Render Chords"))
+                    XCTAssertTrue(guidance.steps[1].contains("Tap Render for ready ink"))
                     XCTAssertTrue(guidance.steps[1].contains("Review & Render"))
                 } else {
                     XCTAssertTrue(guidance.steps[1].contains("between strokes as you move on"))

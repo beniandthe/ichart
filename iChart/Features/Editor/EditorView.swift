@@ -2289,7 +2289,7 @@ struct EditorView: View {
             if pendingRepeatStart != nil {
                 guidance = guidance.replacingNextAction(usesQuickActionsForRepeatEnd
                     ? "Tap the last measure, then End Repeat in Quick Actions."
-                    : "Tap the last measure, then the closing repeat-bar icon (End Repeat).")
+                    : "Tap the last measure, then End Repeat in Repeats.")
             } else if let pendingEndingType {
                 guidance = guidance.replacingNextAction("Tap the last measure, then the numbered ending bracket to finish \(endingToolTitle(for: pendingEndingType)).")
             }

@@ -251,7 +251,7 @@ private struct EditorPictographLegend: View {
         (.systemSymbol("keyboard"), "Keyboard — type in a field"),
         (.systemSymbol("pencil.and.scribble"), "Scribble — tap the field, then write"),
         (.startRepeat, "Start in Repeats / Start Repeat in Quick Actions"),
-        (.endRepeat, "Stop in Repeats / End Repeat in Quick Actions — finish the range"),
+        (.endRepeat, "End Repeat — finish the range"),
         (.repeatMeasure, "1 bar — enclose one measure with repeat boundaries"),
         (.removeRepeat, "Delete in Repeats — remove the selected repeat range"),
         (.editEnding, "Edit Ending — change its label, measures or right edge"),

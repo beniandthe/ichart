@@ -238,15 +238,15 @@ final class EditorToolGuidanceTests: XCTestCase {
                 layoutStyle: style, manualRenderWithPreview: false)
             XCTAssertTrue(guide.referenceText.contains("In Repeats, select the first measure and tap Start."))
             XCTAssertTrue(guide.referenceText.contains("In Quick Actions, the same range actions are named Start Repeat and End Repeat."))
-            XCTAssertTrue(guide.referenceText.contains("Keep that last measure selected, then tap Stop to complete the range."))
+            XCTAssertTrue(guide.referenceText.contains("Keep that last measure selected, then tap End Repeat to complete the range."))
             XCTAssertFalse(guide.referenceText.contains("where you started"))
-            XCTAssertTrue(guide.referenceText.contains("If Quick Actions is hidden, finish with Stop in Repeats."))
-            XCTAssertTrue(guide.referenceText.contains("Stop finishes the repeat; Cancel discards the pending range without changing the chart."))
+            XCTAssertTrue(guide.referenceText.contains("If Quick Actions is hidden, finish with End Repeat in Repeats."))
+            XCTAssertTrue(guide.referenceText.contains("End Repeat finishes the repeat; Cancel discards the pending range without changing the chart."))
             XCTAssertTrue(guide.referenceText.contains("choose 1 bar to place repeat boundaries"))
             XCTAssertTrue(guide.referenceText.contains("differs from a % chord-repeat symbol"))
             XCTAssertTrue(guide.referenceText.contains("tap Delete. If repeats share the measure"))
             XCTAssertTrue(guide.referenceText.contains("tap Delete Ending and confirm"))
-            XCTAssertFalse(guide.referenceText.contains("End Repeat in Repeats"))
+            XCTAssertFalse(guide.referenceText.contains("Stop"))
         }
     }
 

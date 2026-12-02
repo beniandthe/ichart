@@ -68,7 +68,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
 
     func testRepeatCaptionsNameTheActionWithoutChangingItsAccessibleMeaning() {
         let expected: [(EditorActionPictograph, String)] = [
-            (.startRepeat, "Start"), (.endRepeat, "Stop"), (.repeatMeasure, "1 bar"),
+            (.startRepeat, "Start"), (.endRepeat, "End Repeat"), (.repeatMeasure, "1 bar"),
             (.removeRepeat, "Delete"), (.addEnding, "Add Ending"),
             (.editEnding, "Edit Ending"), (.removeEnding, "Delete Ending"),
             (.endFirstEnding, "End 1st"), (.endSecondEnding, "End 2nd")
@@ -79,7 +79,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         XCTAssertEqual(EditorActionPictograph.resolve(title: "Start Repeat"), .startRepeat)
         XCTAssertEqual(EditorActionPictograph.resolve(title: "End Repeat"), .endRepeat)
         XCTAssertNotEqual(EditorActionPictograph.resolve(title: "Cancel"), .endRepeat,
-            "Stop finishes a pending range; Cancel remains a separate command")
+            "End Repeat finishes a pending range; Cancel remains a separate command")
     }
 
     func testValueLabelsPaintReadableDataRatherThanAnActionIcon() async throws {
@@ -209,8 +209,11 @@ final class EditorPictographicSurfaceTests: XCTestCase {
 
     func testRepeatStartEndCancelAndMeasureInsertionChoicesKeepTheirMeaning() async throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
-            for width: CGFloat in [regularWidth, 320] {
-                let mounted = try await mountEditor(style: style, width: width)
+            for (width, textSize) in [
+                (regularWidth, DynamicTypeSize.large), (320, .large),
+                (regularWidth, .accessibility3), (320, .accessibility3)
+            ] {
+                let mounted = try await mountEditor(style: style, width: width, dynamicTypeSize: textSize)
                 let ids = mounted.binding.wrappedValue.measures.map(\.id)
                 let originalChords = mounted.binding.wrappedValue.measures.flatMap(\.chordEvents)
                 try await activate(try await button(label: "Measures", in: mounted))
@@ -240,10 +243,17 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                     try assertBottomCaptionPaint(action, in: mounted, image: await screenshot(mounted.window))
                 }
                 try await activate(start)
+                let topGuidance = try await node(identifier: "editor-guidance-step-1", in: mounted)
+                XCTAssertEqual(topGuidance.element.accessibilityLabel,
+                    "Tap the last measure, then End Repeat in Repeats.")
                 let end = try await node(identifier: "editor-repeat-top-boundary", in: mounted)
                 XCTAssertEqual(end.element.accessibilityLabel, "End Repeat")
                 assertBox(end, in: mounted)
-                try assertBottomCaptionPaint(end, in: mounted, image: await screenshot(mounted.window))
+                let endImage = await screenshot(mounted.window)
+                try assertBottomCaptionPaint(end, in: mounted, image: endImage)
+                if textSize.isAccessibilitySize {
+                    attach(endImage, name: "\(style.rawValue) Repeats End Repeat larger text width \(Int(width))")
+                }
                 assertBox(try await button(label: "Cancel", in: mounted), in: mounted)
                 try await selectMeasure(ids[1], in: mounted)
                 try await activate(try await node(identifier: "editor-repeat-top-boundary", in: mounted))
@@ -299,6 +309,21 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 XCTAssertFalse(quickStartFrame.insetBy(dx: 1, dy: 1).intersects(adjacentStart.insetBy(dx: 1, dy: 1)))
                 attach(quickStartImage, name: "\(style.rawValue) Quick Actions Start Repeat width \(Int(width))")
                 try await activate(quickStart)
+                let quickGuidance = try await node(identifier: "editor-guidance-step-1", in: mounted)
+                XCTAssertEqual(quickGuidance.element.accessibilityLabel,
+                    "Tap the last measure, then End Repeat in Quick Actions.")
+                let pendingChart = mounted.binding.wrappedValue
+                try await activate(try await node(identifier: "editor-quick-actions-toggle", in: mounted))
+                let hiddenQuickGuidance = try await node(identifier: "editor-guidance-step-1", in: mounted)
+                XCTAssertEqual(hiddenQuickGuidance.element.accessibilityLabel,
+                    "Tap the last measure, then End Repeat in Repeats.")
+                assertBox(try await node(identifier: "editor-repeat-top-boundary", in: mounted), in: mounted)
+                try await activate(try await node(identifier: "editor-quick-actions-toggle", in: mounted))
+                let reopenedQuickGuidance = try await node(identifier: "editor-guidance-step-1", in: mounted)
+                XCTAssertEqual(reopenedQuickGuidance.element.accessibilityLabel,
+                    "Tap the last measure, then End Repeat in Quick Actions.")
+                XCTAssertEqual(mounted.binding.wrappedValue, pendingChart,
+                    "Changing where the pending repeat is finished cannot alter saved chart content.")
                 try await selectMeasure(ids[3], in: mounted)
                 let quickEnd = try await node(identifier: "editor-sidebar-repeat", in: mounted)
                 XCTAssertEqual(quickEnd.element.accessibilityLabel, "End Repeat")
@@ -922,7 +947,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         // its caption in the button. The caption's center is therefore
         // 14pt below the control center, including when the text wraps.
         // A bottom-edge strip samples only the tips of a short word such
-        // as Stop and cannot establish whether that caption was painted.
+        // as Start and cannot establish whether that caption was painted.
         let band = CGRect(x: frame.minX + 8, y: frame.midY + 6,
             width: frame.width - 16, height: 16)
         let bandImage = try crop(image, to: band)

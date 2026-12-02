@@ -105,7 +105,7 @@ final class EditorActionSymbolTests: XCTestCase {
 
     func testRepeatHybridCaptionsKeepTheActionMeaningConcise() throws {
         for (title, caption) in [
-            ("Start Repeat", "Start"), ("End Repeat", "Stop"), ("Repeat This Measure", "1 bar"),
+            ("Start Repeat", "Start"), ("End Repeat", "End Repeat"), ("Repeat This Measure", "1 bar"),
             ("Remove Repeat", "Delete"), ("Add Ending", "Add Ending"),
             ("Edit Ending…", "Edit Ending"), ("Delete Ending", "Delete Ending")
         ] {

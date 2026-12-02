@@ -41,7 +41,7 @@ enum EditorActionPictograph: Hashable {
         switch self {
         case .measures: return "Measures"
         case .startRepeat: return "Start"
-        case .endRepeat: return "Stop"
+        case .endRepeat: return "End Repeat"
         case .repeatMeasure: return "1 bar"
         case .removeRepeat: return "Delete"
         case .addEnding: return "Add Ending"
