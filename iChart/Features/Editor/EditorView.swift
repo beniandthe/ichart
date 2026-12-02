@@ -319,6 +319,31 @@ private struct EditorActionLabel: View {
     }
 }
 
+/// Resolve both labels at the same real content width before reserving height.
+/// The hidden alternate keeps state changes from resizing the action's face.
+private struct EditorToolLabelOverlayLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width: CGFloat
+        if let proposed = proposal.width, proposed.isFinite {
+            width = max(0, proposed)
+        } else {
+            width = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        }
+        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+        return CGSize(width: max(width, sizes.map(\.width).max() ?? 0),
+            height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
+        subviews: Subviews, cache: inout ()) {
+        for subview in subviews {
+            let size = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            subview.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
+                proposal: ProposedViewSize(width: bounds.width, height: size.height))
+        }
+    }
+}
+
 /// A concrete boundary keeps a button's nested style metadata out of the
 /// editor toolbar's conditional generic types. Resolving the combined type
 /// overflowed the physical iPad's stack when entering Write & Render.
@@ -344,7 +369,7 @@ private struct EditorToolActionButton: View {
         let hasCaption = usesPictographs && EditorActionPictograph.resolve(title: title, systemImage: systemImage)?.hybridCaption != nil
         let expandsActionLabel = fillsAvailableWidth || sizingLabel != nil || hasCaption || !usesPictographs
         return IChartTapFeedbackButton(isRaised: true, action: action) {
-            ZStack {
+            EditorToolLabelOverlayLayout {
                 if let sizingLabel {
                     EditorActionLabel(title: sizingLabel.title, systemImage: sizingLabel.systemImage, showsActionName: showsActionName, usesPictographs: usesPictographs)
                         .hidden()

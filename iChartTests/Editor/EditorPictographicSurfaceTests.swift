@@ -242,7 +242,8 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                     if label == "Start Repeat" { action = start }
                     else { action = try await button(label: label, in: mounted) }
                     assertBox(action, in: mounted)
-                    try assertBottomCaptionPaint(action, in: mounted, image: await screenshot(mounted.window))
+                    try assertBottomCaptionPaint(action, in: mounted,
+                        image: await screenshot(mounted.window), textSize: textSize)
                 }
                 try await activate(start)
                 let topGuidance = try await node(identifier: "editor-guidance-step-1", in: mounted)
@@ -256,7 +257,8 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 let endImage = await screenshot(mounted.window)
                 let endContext = "\(style.rawValue) Repeats End Repeat \(textSize) width \(Int(width))"
                 attach(endImage, name: endContext)
-                try assertBottomCaptionPaint(end, in: mounted, image: endImage, context: endContext)
+                try assertBottomCaptionPaint(end, in: mounted, image: endImage,
+                    textSize: textSize, context: endContext)
                 assertBox(try await button(label: "Cancel", in: mounted), in: mounted)
                 try await selectMeasure(ids[1], in: mounted)
                 try await activate(try await node(identifier: "editor-repeat-top-boundary", in: mounted))
@@ -290,7 +292,8 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 let insertionImage = await screenshot(mounted.window)
                 for label in insertionLabels {
                     let action = try XCTUnwrap(snapshot.first { $0.isButton && $0.element.accessibilityLabel == label })
-                    try assertBottomCaptionPaint(action, in: mounted, image: insertionImage)
+                    try assertBottomCaptionPaint(action, in: mounted,
+                        image: insertionImage, textSize: textSize)
                 }
                 if width == 320 {
                     attach(insertionImage, name: "\(style.rawValue) all five narrow hybrid repeat insertion actions")
@@ -944,15 +947,21 @@ final class EditorPictographicSurfaceTests: XCTestCase {
     }
 
     private func assertBottomCaptionPaint(_ node: NativeAccessibilityLookup.Node, in mounted: Mounted,
-        image: UIImage, context: String = "", file: StaticString = #filePath, line: UInt = #line) throws {
+        image: UIImage, textSize: DynamicTypeSize, context: String = "",
+        file: StaticString = #filePath, line: UInt = #line) throws {
         let frame = node.frame(in: mounted.window)
-        // EditorPictographLabel centers a 26pt picture, a 2pt gap and
-        // its caption in the button. The caption's center is therefore
-        // 14pt below the control center, including when the text wraps.
-        // A bottom-edge strip samples only the tips of a short word such
-        // as Start and cannot establish whether that caption was painted.
-        let band = CGRect(x: frame.minX + 8, y: frame.midY + 6,
-            width: frame.width - 16, height: 16)
+        let label = node.element.accessibilityLabel ?? "unknown"
+        let caption = try XCTUnwrap(EditorActionPictograph.resolve(title: label)?.hybridCaption,
+            "A caption proof requires the actual action's caption", file: file, line: line)
+        let captionSize = fullCaptionSize(caption, width: frame.width - 16, textSize: textSize)
+        // The complete caption is centered 14pt below the face's center:
+        // half of the 26pt picture plus half of its 2pt gap. Use its real
+        // wrapped height, not a fixed strip that can land between lines.
+        let requestedBand = CGRect(x: frame.minX + 8,
+            y: frame.midY + 14 - captionSize.height / 2,
+            width: frame.width - 16, height: captionSize.height)
+        let captionFits = frame.insetBy(dx: 7.5, dy: 3.5).contains(requestedBand)
+        let band = requestedBand.intersection(frame)
         let bandImage = try crop(image, to: band)
         let bytes = try pixels(bandImage)
         let selected = node.element.accessibilityTraits.contains(.selected)
@@ -966,7 +975,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
             // The caption can legitimately reach the leading edge of its
             // content band. Sample wholly inside the button's 8pt horizontal
             // padding, at the same height and away from rounded corners.
-            let blankFrame = CGRect(x: frame.minX + 4, y: band.minY, width: 3, height: band.height)
+            let blankFrame = CGRect(x: frame.minX + 4, y: frame.midY + 6, width: 3, height: 16)
             let blank = try crop(image, to: blankFrame)
             negativeControl = (blank, blankFrame,
                 selectedCaptionPixelCount(try pixels(blank), width: Int(blank.size.width)))
@@ -974,18 +983,19 @@ final class EditorPictographicSurfaceTests: XCTestCase {
             foregroundCount = captionInkCount(bytes)
         }
         let negativeFailed = negativeControl.map { $0.foreground != 0 } ?? false
-        if foregroundCount <= 20 || negativeFailed {
-            let label = node.element.accessibilityLabel ?? "unknown"
+        if !captionFits || foregroundCount <= 20 || negativeFailed {
             attach(image, name: "Caption paint failure \(label)")
             attach(bandImage, name: "Caption band \(label)")
             if let negativeControl {
                 attach(negativeControl.image, name: "Blank padding control \(label)")
             }
-            let diagnostic = XCTAttachment(string: "\(context)\ncontrol=\(frame) captionBand=\(band) selected=\(selected) foreground=\(foregroundCount) negativeFrame=\(String(describing: negativeControl?.frame)) negativeForeground=\(String(describing: negativeControl?.foreground))")
+            let diagnostic = XCTAttachment(string: "\(context)\ncontrol=\(frame) caption=\(caption) textSize=\(textSize) measuredCaption=\(captionSize) requestedCaptionBand=\(requestedBand) visibleCaptionBand=\(band) captionFits=\(captionFits) selected=\(selected) foreground=\(foregroundCount) negativeFrame=\(String(describing: negativeControl?.frame)) negativeForeground=\(String(describing: negativeControl?.foreground))")
             diagnostic.name = "Caption paint geometry \(label)"
             diagnostic.lifetime = .keepAlways
             add(diagnostic)
         }
+        XCTAssertTrue(captionFits, "The complete caption must fit inside the clipped action face: \(label)",
+            file: file, line: line)
         if let negativeControl {
             XCTAssertEqual(negativeControl.foreground, 0,
                 "The blank blue padding must not be mistaken for caption strokes", file: file, line: line)
@@ -999,21 +1009,26 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         textSize: DynamicTypeSize, in mounted: Mounted,
         file: StaticString = #filePath, line: UInt = #line) {
         let frame = node.frame(in: mounted.window)
-        let captionWidth = max(1, frame.width - 16)
-        // Measure the complete words without a line cap. The actual action
-        // must accommodate that caption, its 26pt image, 2pt gap and padding.
-        let reference = UIHostingController(rootView:
-            Text("End Repeat")
-                .font(.caption2.weight(.semibold))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(width: captionWidth)
-                .environment(\.dynamicTypeSize, textSize))
-        let fullCaption = reference.sizeThatFits(in: CGSize(width: captionWidth, height: 10_000))
+        let fullCaption = fullCaptionSize("End Repeat", width: frame.width - 16, textSize: textSize)
         XCTAssertGreaterThan(fullCaption.height, 0, file: file, line: line)
         XCTAssertGreaterThanOrEqual(frame.height + 0.5, 26 + 2 + fullCaption.height + 8,
             "The complete End Repeat caption must fit within the action's clipped face at \(textSize)",
             file: file, line: line)
+    }
+
+    private func fullCaptionSize(_ caption: String, width: CGFloat, textSize: DynamicTypeSize) -> CGSize {
+        let captionWidth = max(1, width)
+        // Match the actual caption's font and finite width, while measuring
+        // all its words independently of a button's clipping or line limit.
+        let reference = UIHostingController(rootView:
+            Text(caption)
+                .font(.caption2.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: captionWidth)
+                .environment(\.dynamicTypeSize, textSize))
+        return reference.sizeThatFits(in: CGSize(width: captionWidth, height: 10_000))
     }
 
     private func selectedCaptionPixelCount(_ bytes: [UInt8], width: Int) -> Int {

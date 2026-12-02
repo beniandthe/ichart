@@ -501,7 +501,7 @@ struct EditorPictographLabel: View {
                         Text(resolvedCaption)
                             .font(.caption2.weight(.semibold))
                             .multilineTextAlignment(.center)
-                            .lineLimit(2)
+                            .lineLimit(nil)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
