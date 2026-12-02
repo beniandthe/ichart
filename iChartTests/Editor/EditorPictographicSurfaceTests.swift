@@ -211,7 +211,8 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             for (width, textSize) in [
                 (regularWidth, DynamicTypeSize.large), (320, .large),
-                (regularWidth, .accessibility3), (320, .accessibility3)
+                (regularWidth, .accessibility3), (320, .accessibility3),
+                (regularWidth, .accessibility5), (320, .accessibility5)
             ] {
                 let mounted = try await mountEditor(style: style, width: width, dynamicTypeSize: textSize)
                 let ids = mounted.binding.wrappedValue.measures.map(\.id)
@@ -234,6 +235,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 let start = try await node(identifier: "editor-repeat-top-boundary", in: mounted)
                 assertBox(start, in: mounted)
                 XCTAssertEqual(start.element.accessibilityLabel, "Start Repeat")
+                let startFrame = start.frame(in: mounted.window)
                 for label in ["Start Repeat", "Repeat This Measure", "Remove Repeat", "Add Ending",
                               "Edit Ending…", "Remove Ending"] {
                     let action: NativeAccessibilityLookup.Node
@@ -249,11 +251,12 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 let end = try await node(identifier: "editor-repeat-top-boundary", in: mounted)
                 XCTAssertEqual(end.element.accessibilityLabel, "End Repeat")
                 assertBox(end, in: mounted)
+                assertStableQuickBox(end.frame(in: mounted.window), comparedWith: startFrame)
+                assertFullEndRepeatCaptionFits(end, textSize: textSize, in: mounted)
                 let endImage = await screenshot(mounted.window)
-                try assertBottomCaptionPaint(end, in: mounted, image: endImage)
-                if textSize.isAccessibilitySize {
-                    attach(endImage, name: "\(style.rawValue) Repeats End Repeat larger text width \(Int(width))")
-                }
+                let endContext = "\(style.rawValue) Repeats End Repeat \(textSize) width \(Int(width))"
+                attach(endImage, name: endContext)
+                try assertBottomCaptionPaint(end, in: mounted, image: endImage, context: endContext)
                 assertBox(try await button(label: "Cancel", in: mounted), in: mounted)
                 try await selectMeasure(ids[1], in: mounted)
                 try await activate(try await node(identifier: "editor-repeat-top-boundary", in: mounted))
@@ -941,7 +944,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
     }
 
     private func assertBottomCaptionPaint(_ node: NativeAccessibilityLookup.Node, in mounted: Mounted,
-        image: UIImage, file: StaticString = #filePath, line: UInt = #line) throws {
+        image: UIImage, context: String = "", file: StaticString = #filePath, line: UInt = #line) throws {
         let frame = node.frame(in: mounted.window)
         // EditorPictographLabel centers a 26pt picture, a 2pt gap and
         // its caption in the button. The caption's center is therefore
@@ -954,28 +957,62 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         let bytes = try pixels(bandImage)
         let selected = node.element.accessibilityTraits.contains(.selected)
         let foregroundCount: Int
+        var negativeControl: (image: UIImage, frame: CGRect, foreground: Int)?
         if selected {
             // Small white glyphs can be mostly antialiasing rather than
             // opaque white. Compare their contrast with the actual blue
             // background on each row instead of requiring RGB > 230.
             foregroundCount = selectedCaptionPixelCount(bytes, width: Int(bandImage.size.width))
-            let blank = try crop(image, to: CGRect(x: band.minX, y: band.minY, width: 3, height: band.height))
-            XCTAssertEqual(selectedCaptionPixelCount(try pixels(blank), width: Int(blank.size.width)), 0,
-                "The adjacent blank blue strip must not be mistaken for caption strokes", file: file, line: line)
+            // The caption can legitimately reach the leading edge of its
+            // content band. Sample wholly inside the button's 8pt horizontal
+            // padding, at the same height and away from rounded corners.
+            let blankFrame = CGRect(x: frame.minX + 4, y: band.minY, width: 3, height: band.height)
+            let blank = try crop(image, to: blankFrame)
+            negativeControl = (blank, blankFrame,
+                selectedCaptionPixelCount(try pixels(blank), width: Int(blank.size.width)))
         } else {
             foregroundCount = captionInkCount(bytes)
         }
-        if foregroundCount <= 20 {
+        let negativeFailed = negativeControl.map { $0.foreground != 0 } ?? false
+        if foregroundCount <= 20 || negativeFailed {
             let label = node.element.accessibilityLabel ?? "unknown"
             attach(image, name: "Caption paint failure \(label)")
-            attach(try crop(image, to: band), name: "Caption band \(label)")
-            let diagnostic = XCTAttachment(string: "control=\(frame) captionBand=\(band) selected=\(selected) foreground=\(foregroundCount)")
+            attach(bandImage, name: "Caption band \(label)")
+            if let negativeControl {
+                attach(negativeControl.image, name: "Blank padding control \(label)")
+            }
+            let diagnostic = XCTAttachment(string: "\(context)\ncontrol=\(frame) captionBand=\(band) selected=\(selected) foreground=\(foregroundCount) negativeFrame=\(String(describing: negativeControl?.frame)) negativeForeground=\(String(describing: negativeControl?.foreground))")
             diagnostic.name = "Caption paint geometry \(label)"
             diagnostic.lifetime = .keepAlways
             add(diagnostic)
         }
+        if let negativeControl {
+            XCTAssertEqual(negativeControl.foreground, 0,
+                "The blank blue padding must not be mistaken for caption strokes", file: file, line: line)
+        }
         XCTAssertGreaterThan(foregroundCount, 20,
             "The actual action must paint its caption below the picture: \(node.element.accessibilityLabel ?? "unknown")",
+            file: file, line: line)
+    }
+
+    private func assertFullEndRepeatCaptionFits(_ node: NativeAccessibilityLookup.Node,
+        textSize: DynamicTypeSize, in mounted: Mounted,
+        file: StaticString = #filePath, line: UInt = #line) {
+        let frame = node.frame(in: mounted.window)
+        let captionWidth = max(1, frame.width - 16)
+        // Measure the complete words without a line cap. The actual action
+        // must accommodate that caption, its 26pt image, 2pt gap and padding.
+        let reference = UIHostingController(rootView:
+            Text("End Repeat")
+                .font(.caption2.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: captionWidth)
+                .environment(\.dynamicTypeSize, textSize))
+        let fullCaption = reference.sizeThatFits(in: CGSize(width: captionWidth, height: 10_000))
+        XCTAssertGreaterThan(fullCaption.height, 0, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(frame.height + 0.5, 26 + 2 + fullCaption.height + 8,
+            "The complete End Repeat caption must fit within the action's clipped face at \(textSize)",
             file: file, line: line)
     }
 

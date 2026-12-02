@@ -505,6 +505,10 @@ struct EditorPictographLabel: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                // Reserve the complete picture and wrapped caption before
+                // the button applies its minimum target and clipping shape.
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, resolvedCaption == nil ? 0 : 4)
                 .accessibilityHidden(true)
             } else {
                 Text(title)
