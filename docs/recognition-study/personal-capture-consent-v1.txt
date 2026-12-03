@@ -1,0 +1,20 @@
+RecognitionStudy: optional personal handwriting research
+Version: personal-capture-2026-12-02-v1
+
+Purpose and choice
+This separate RecognitionStudy app collects new prompted chord cards that you choose to contribute to train, test and improve iChart's offline handwriting recognizer. Participation is optional. It does not change access to the main iChart app. Declining keeps collection off. Your existing charts, Free Ink, backups and earlier engineering sessions are not included.
+
+What is collected
+When you explicitly accept and save a study card, the app sends its normalized Pencil stroke trajectory (including point geometry and timing where available), canvas and orientation information, app build, prompt and signed session identifiers to iChart's restricted Supabase study storage. Your signed-in account is linked to a protected writer identifier so samples can be kept together for writer-separated evaluation and located for withdrawal. This is pseudonymous data, not anonymous data. Do not write names, contact details or other personal information on the cards. Confirm that each card matches its prompt before saving; otherwise clear it and rewrite.
+
+Use and access
+The iChart project owner may download these contributed samples to the project's Mac and Windows research machines for labeling, dataset preparation, offline model training and evaluation. Access is restricted to the project owner and their authorized research tooling. This study does not send handwriting to a cloud recognition vendor or enable the parked API recognition feature. A sample or trained model is not automatically approved for use in the main app.
+
+Retention
+Supabase retains each raw study capture for up to 12 months from receipt, with a daily purge job. Restricted account, consent and receipt metadata can remain for integrity, withdrawal and audit purposes. Downloaded research copies are separate files on the owner's research machines; the project owner must remove them when they are no longer needed or when handling a withdrawal request. They are not erased by the server purge job.
+
+Withdrawal
+Use Withdraw & Delete Study Data to stop new collection, delete this app's pending upload data and request deletion of the server's raw study captures and revocation of outstanding grants. If offline, the app blocks new capture and keeps the deletion request pending until you sign in and retry it. Server deletion is complete only when the app shows the acknowledgement. Downloaded research copies and derived datasets must be reconciled separately by the project owner. Withdrawal does not guarantee removal of learned information from models already trained; such models must be reviewed separately before further use. Earlier local engineering sessions remain separate and are not retrospectively enrolled.
+
+Explicit authorization
+By choosing Accept & Enable Study, you authorize collection and research use of the new raw-stroke cards described above. The checkbox is off initially. Sign-in alone, diagnostic telemetry permission and chart-backup permission are not study consent.
