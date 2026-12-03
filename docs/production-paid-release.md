@@ -1,5 +1,11 @@
 # iChart 2.0 (227) — December 1 release preparation
 
+> Historical preparation record. The coordinated rollout completed on December
+> 3, 2026 with public **2.0.1 (230)**. Use the
+> [2.0.1 closeout](release-2.0.1-2026-12-03.md) and
+> [current project state](project-state.md) before starting new release work.
+
+
 This is a preparation record, not production activation approval or a delivery
 receipt. The target is **December 1, 2026 at 09:00 America/Los_Angeles (PST),
 17:00 UTC**, selected by the owner on November 27. Keep public free Pro ON until
