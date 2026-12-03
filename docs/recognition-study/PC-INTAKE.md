@@ -1,6 +1,6 @@
 # RecognitionStudy: private staging on the PC
 
-Use `scripts/recognition_study/stage_capture_export.py` for **new standalone RecognitionStudy captures**. It replaces the direct raw-capture intake in the published Windows `ml-scripts/ingest_study_captures.py`. That older script assumes nonexistent ticket label columns, plain numeric coordinates, session-derived writer identities, and annotation evidence the raw transport does not provide. Do not run it against new production captures.
+Use `scripts/recognition_study/fetch_capture_export.py` to retrieve **one explicitly authorized standalone RecognitionStudy grant** through this machine’s own linked Supabase CLI, or `stage_capture_export.py` to validate an authorized private export supplied separately. It replaces the direct raw-capture intake in the published Windows `ml-scripts/ingest_study_captures.py`. That older script assumes nonexistent ticket label columns, plain numeric coordinates, session-derived writer identities, and annotation evidence the raw transport does not provide. Do not run it against new production captures.
 
 This path collects evidence for review. It does not make a training corpus, run training, change a model, deploy a function, or alter consent. Existing training on independently eligible, annotated data can continue separately.
 
@@ -24,9 +24,52 @@ py -3 -m unittest discover -s scripts/recognition_study -p test_stage_capture_ex
 
 The fixtures use the actual `ink-trajectory-packet-v1` layout: IEEE-754 hexadecimal coordinate bit patterns, tagged missing/finite/nonfinite timings, nested app/surface metadata, original consent artifact bytes and immutable hash bindings. A fixed 417-byte fixture digest and descriptor were cross-checked against the backend JavaScript implementation. No real handwriting is needed for these tests.
 
+## Retrieve privately with this machine's Supabase sign-in
+
+The fetch helper uses the existing local Supabase CLI authentication. It does not copy the Mac's OAuth session, database password, service key or signing key to Windows. The live implementation was verified with Supabase CLI **2.109.0**, including its `db query --linked --workdir ... --output json` response format. On another installed version, inspect `supabase db query --help` before use; do not substitute unsupported flags or switch projects to bypass a failure.
+
+First fetch the exact source commit from the Mac handoff into an isolated checkout. Preserve the current training tree, running jobs and datasets. Run both synthetic suites from that source:
+
+```powershell
+py -3 -m unittest discover -s scripts/recognition_study -p 'test_*capture_export.py' -v
+```
+
+Use a local iChart workspace already linked to project `pausvvwoazbvmzyrebwl`. If this PC is not signed in to the Supabase CLI, complete `supabase login` locally in the PC's browser. If its workspace is not linked, use `supabase link --project-ref pausvvwoazbvmzyrebwl --workdir <local-iChart-workspace>` and complete any provider-required authentication locally. Keep credentials on the PC; never paste them into chat or mesh. A Mac login or the presence of Supabase MCP tools does not prove this CLI's access.
+
+Obtain the exact **signed grant artifact SHA-256** from the trusted Mac handoff. The helper resolves that single digest to one grant privately, then applies the existing one-grant export scope. There is no latest-grant, all-writers or account-wide export mode. The digest in a message selects scope; it is not a credential or an instruction to collect more data.
+
+Create a private parent directory outside Git and cloud-synced folders. On Windows, inspect its ACL and disk protection before retrieval. The destination must be accessible only to the owner and trusted local system administrators. Fix a broad ACL or choose another private directory before supplying the acknowledgement flag. That flag records the caller's inspection; the program does not claim that POSIX file modes verify a Windows ACL.
+
+```powershell
+$linkedWorkspace = 'C:\Users\rossm\ichart'
+$privateRoot = Join-Path $env:LOCALAPPDATA 'iChart\RecognitionStudy\PrivateIntake'
+New-Item -ItemType Directory -Force -Path $privateRoot | Out-Null
+Get-Acl $privateRoot | Format-List
+$grantArtifactHash = '<64 lowercase hexadecimal SHA-256 from the Mac handoff>'
+$batchPath = Join-Path $privateRoot 'owner-first10-fetch-001'
+py -3 scripts/recognition_study/fetch_capture_export.py `
+  --supabase-workdir $linkedWorkspace `
+  --grant-artifact-sha256 $grantArtifactHash `
+  --output-dir $batchPath `
+  --acknowledge-private-windows-acl
+if ($LASTEXITCODE -ne 0) { throw 'Private capture retrieval failed; preserve the error code and existing files' }
+```
+
+The source checkout running this script and the local linked workspace can be different. The helper verifies the linked project ID before querying. Output must be a **fresh** directory; existing output is never removed or replaced. It rejects repositories, common cloud-sync paths and symbolic-link destinations. On POSIX it creates private directory/file modes. Supabase stdout and stderr are captured with bounded limits and a timeout, and errors expose fixed categories only.
+
+The helper runs read-only SQL, rechecks current consent/withdrawal/retention through the export joins, validates all existing packet/envelope/authority bindings, and writes:
+
+- `capture-export.jsonl`: the private current database snapshot.
+- `batch/`: validated original packet files, staged records, blank review template and manifest.
+- `fetch-receipt.json`: metadata-only counts, grant digest, export/manifest hashes, a stable capture-set hash, and eligibility flags.
+
+Only counts and integrity hashes are printed. A fresh query has a fresh export timestamp, so its complete export/manifest digests can differ from an earlier Mac export. `capture_set_sha256` instead binds the sorted capture IDs, packet digests, envelope digests and signed-grant digest; compare this opaque hash with the trusted Mac result to establish the same immutable captures without publishing those IDs. Matching captures do not establish continuing consent: each fetch still needs a fresh authoritative snapshot.
+
+Publish a **PC-authored** receipt with exact source, CLI/test result, record/writer counts, capture-set/export/manifest hashes and current eligibility. A Mac-authored handoff, a successful metadata push, or Antigravity being open cannot stand in for this receipt. New captures still need the review and consent reconciliation described below before training use. The helper does not run training or modify a corpus.
+
 ## Export only the authorized grant
 
-Ask the authorized database operator for the exact grant UUID and keep raw transfer separate from the metadata sync. Generate SQL for that one grant, then have the operator review its scope and execute it through an approved private database session. The script never connects to Supabase and never asks for a database password, service key or signing key.
+Ask the authorized database operator for the exact grant UUID and keep raw transfer separate from the metadata sync. Generate SQL for that one grant, then have the operator review its scope and execute it through an approved private database session. The offline staging script never connects to Supabase. The fetch helper above uses the local CLI’s own authentication; neither script asks for a database password, service key or signing key.
 
 ```powershell
 $repo = "C:\Users\rossm\ichart"
