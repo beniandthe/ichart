@@ -135,6 +135,8 @@ targets:
       base:
         PRODUCT_NAME: RecognitionStudy
         PRODUCT_BUNDLE_IDENTIFIER: com.ichart.recognitionstudy
+        MARKETING_VERSION: "1.2.2"
+        CURRENT_PROJECT_VERSION: "52"
     info:
       path: iChart/Features/RecognitionStudy/Info.plist
       properties:
@@ -166,6 +168,12 @@ targets:
       - path: iChart/Recognition/Learned/ChordInkCoreMLAdapter.swift
       - path: iChart/Shared/ChordNotation/ChordNotation.swift
       - path: iChart/Shared/ChordNotation/ChordNotationGrammar.swift
+      - path: iChart/Features/RecognitionStudy/RecognitionStudyCollectionConfiguration.swift
+      - path: iChart/Features/RecognitionStudy/RecognitionStudyAccountSession.swift
+      - path: iChart/Features/RecognitionStudy/RecognitionStudyCollectionController.swift
+      - path: iChart/Features/RecognitionStudy/RecognitionStudyCollectionView.swift
+      - path: iChart/Features/RecognitionStudy/RecognitionStudyCollection.plist
+        buildPhase: resources
       - path: iChart/Features/RecognitionStudy/RecognitionStudyCanonicalValues.swift
       - path: iChart/Features/RecognitionStudy/RecognitionStudyCaptureGrant.swift
       - path: iChart/Features/RecognitionStudy/RecognitionStudyAuthorizedCaptureModels.swift

@@ -84,7 +84,7 @@ final class RecognitionStudyBuildBoundaryTests: XCTestCase {
         XCTAssertFalse(studyTarget.contains("package:"))
         XCTAssertFalse(studyTarget.contains("Supabase"))
         XCTAssertFalse(studyTarget.contains("resources:"))
-        XCTAssertFalse(studyTarget.contains("buildPhase: resources"))
+        XCTAssertTrue(studyTarget.contains("buildPhase: resources"))
 
         let studySources = try XCTUnwrap(
             studyTarget.components(separatedBy: "    sources:\n").last
@@ -106,6 +106,11 @@ final class RecognitionStudyBuildBoundaryTests: XCTestCase {
                 "iChart/Recognition/Learned/ChordInkCoreMLAdapter.swift",
                 "iChart/Shared/ChordNotation/ChordNotation.swift",
                 "iChart/Shared/ChordNotation/ChordNotationGrammar.swift",
+                "iChart/Features/RecognitionStudy/RecognitionStudyCollectionConfiguration.swift",
+                "iChart/Features/RecognitionStudy/RecognitionStudyAccountSession.swift",
+                "iChart/Features/RecognitionStudy/RecognitionStudyCollectionController.swift",
+                "iChart/Features/RecognitionStudy/RecognitionStudyCollectionView.swift",
+                "iChart/Features/RecognitionStudy/RecognitionStudyCollection.plist",
                 "iChart/Features/RecognitionStudy/RecognitionStudyCanonicalValues.swift",
                 "iChart/Features/RecognitionStudy/RecognitionStudyCaptureGrant.swift",
                 "iChart/Features/RecognitionStudy/RecognitionStudyAuthorizedCaptureModels.swift",
@@ -337,7 +342,7 @@ final class RecognitionStudyBuildBoundaryTests: XCTestCase {
         XCTAssertFalse(studyEntry.contains("PencilKitInkAdapter"))
     }
 
-    func testAuthorizedHTTPClientIsInjectedAndRemainsUnwiredFromUI() throws {
+    func testAuthorizedHTTPClientIsInjectedAndEngineeringUIRemainsLocal() throws {
         let client = try sourceText(
             at: "iChart/Features/RecognitionStudy/RecognitionStudyCaptureHTTPClient.swift"
         )
@@ -402,6 +407,12 @@ final class RecognitionStudyBuildBoundaryTests: XCTestCase {
         XCTAssertFalse(withdrawalCoordinator.contains("Supabase"))
         XCTAssertFalse(withdrawalCoordinator.contains("Telemetry"))
         XCTAssertFalse(withdrawalCoordinator.contains("print("))
+
+        let collection = try sourceText(at: "iChart/Features/RecognitionStudy/RecognitionStudyCollectionController.swift")
+        XCTAssertTrue(studyEntry.contains("RecognitionStudyCollectionView"))
+        XCTAssertTrue(collection.contains("RecognitionStudyConsentHTTPClient"))
+        XCTAssertTrue(collection.contains("RecognitionStudyCaptureUploadCoordinator"))
+        XCTAssertTrue(collection.contains("RecognitionStudyConsentWithdrawalCoordinator"))
 
         for unwiredSource in [studyEntry, captureView] {
             XCTAssertFalse(

@@ -1,0 +1,291 @@
+import CryptoKit
+import Foundation
+import XCTest
+@testable import RecognitionStudy
+
+@MainActor
+final class RecognitionStudyCollectionControllerTests: XCTestCase {
+    func testRealControllerRefreshDoesNotEnrollWithoutExplicitAuthorization() async throws {
+        let text = "Optional personal chord handwriting research.\n"
+        let digest = hash(text)
+        let server = CollectionFlowHTTPStub(replies: [.body(try consentResponse(policyDigest: digest, status: "not-accepted").canonicalData())])
+        let (controller, _, directory) = try await makeController(text: text, transport: server)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        await controller.refresh()
+        XCTAssertNotNil(controller.policy)
+        XCTAssertFalse(controller.hasActiveConsent)
+        XCTAssertNil(controller.verifiedGrant)
+        await controller.acceptConsent(explicitAuthorization: false)
+        XCTAssertFalse(controller.hasActiveConsent)
+        let paths = await server.paths()
+        XCTAssertEqual(paths, ["/functions/v1/recognition-study-consent"])
+        XCTAssertNotNil(controller.errorMessage)
+    }
+
+    func testRealControllerRejectsChangedServerPolicyBeforeGrantOrCapture() async throws {
+        let text = "Optional personal chord handwriting research.\n"
+        let wrong = try consentResponse(policyDigest: String(repeating: "c", count: 64)).canonicalData()
+        let server = CollectionFlowHTTPStub(replies: [.body(wrong), .body(wrong)])
+        let (controller, _, directory) = try await makeController(text: text, transport: server)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        await controller.refresh()
+        await controller.startWritingPass()
+        XCTAssertNil(controller.policy)
+        XCTAssertFalse(controller.hasActiveConsent)
+        XCTAssertNil(controller.verifiedGrant)
+        let paths = await server.paths()
+        XCTAssertEqual(paths, Array(repeating: "/functions/v1/recognition-study-consent", count: 2))
+    }
+
+    func testOfflineWithdrawalPersistsBarrierAndRefreshResumesTheSameIntent() async throws {
+        let text = "Optional personal chord handwriting research.\n"
+        let digest = hash(text)
+        let server = CollectionFlowHTTPStub(replies: [
+            .body(try consentResponse(policyDigest: digest).canonicalData()), .offline,
+            .body(try consentResponse(policyDigest: digest, status: "withdrawn").canonicalData())
+        ])
+        let (controller, _, directory) = try await makeController(text: text, transport: server)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        await controller.refresh()
+        XCTAssertTrue(controller.hasActiveConsent)
+        await controller.withdraw()
+        XCTAssertTrue(controller.isWithdrawn)
+        XCTAssertFalse(controller.hasActiveConsent)
+        let store = try await RecognitionStudyPendingCaptureUploadStore.open(rootDirectory: directory)
+        let first = try await store.withdrawalBarrierState()
+        guard case .pending(let intent) = first else { return XCTFail("Withdrawal must be durable before a network attempt") }
+        await controller.refresh()
+        let second = try await store.withdrawalBarrierState()
+        guard case .acknowledged(let acknowledged, _) = second else { return XCTFail("Refresh must resume the pending withdrawal") }
+        XCTAssertEqual(acknowledged, intent)
+        XCTAssertTrue(controller.isWithdrawn)
+        XCTAssertFalse(controller.hasActiveConsent)
+        let bodies = await server.requestBodies()
+        XCTAssertEqual(bodies[1], bodies[2], "Withdrawal retry must reuse the exact idempotency identity")
+    }
+
+    func testExpiredAccountSessionCanSelectAnotherAccountsQueueWithoutReadingTheOldQueue() async throws {
+        let text = "Optional personal chord handwriting research.\n"
+        let configuration = try makeConfiguration(text: text)
+        let first = "10000000-0000-4000-8000-000000000001"
+        let second = "10000000-0000-4000-8000-000000000002"
+        func token(_ id: String, expiry: Int) -> Data {
+            Data(#"{"access_token":"access-test","refresh_token":"refresh-test","token_type":"bearer","expires_in":\#(expiry),"user":{"id":"\#(id)"}}"#.utf8)
+        }
+        func user(_ id: String) -> Data { Data(#"{"id":"\#(id)"}"#.utf8) }
+        let authServer = CollectionFlowHTTPStub(replies: [
+            .body(token(first, expiry: 10)), .body(user(first)), .offline,
+            .body(token(second, expiry: 3600)), .body(user(second))
+        ])
+        let server = CollectionFlowHTTPStub(replies: [
+            .body(try consentResponse(policyDigest: hash(text), status: "not-accepted").canonicalData())
+        ])
+        let auth = RecognitionStudyAccountSession(configuration: configuration, transport: authServer)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("study-account-switch-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var openedAccounts: [String] = []
+        let controller = RecognitionStudyCollectionController(
+            configuration: configuration, auth: auth, transport: server,
+            rootDirectoryProvider: { owner in
+                openedAccounts.append(owner.uuidString.lowercased())
+                return directory.appendingPathComponent(owner.uuidString.lowercased(), isDirectory: true)
+            }
+        )
+        try await auth.signIn(email: "first@example.invalid", password: "fixture-password")
+        await controller.refresh() // Refresh-token failure clears only A's RAM session.
+        XCTAssertFalse(auth.isSignedIn)
+        XCTAssertNotNil(controller.errorMessage)
+        try await auth.signIn(email: "second@example.invalid", password: "fixture-password")
+        await controller.refresh()
+        XCTAssertEqual(openedAccounts, [first, second])
+        XCTAssertEqual(auth.userID?.uuidString.lowercased(), second)
+        XCTAssertNotNil(controller.policy)
+        XCTAssertNil(controller.errorMessage)
+        XCTAssertEqual(controller.pendingCount, 0)
+        let paths = await server.paths()
+        XCTAssertEqual(paths, ["/functions/v1/recognition-study-consent"], "A's failed status attempt and B's refresh must not upload either queue")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent(first).path))
+    }
+
+    func testConsentMustMatchTheExactDisplayedTextAndServerPresentation() throws {
+        let text = "Optional personal chord handwriting research.\n"
+        let digest = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        let policy = try XCTUnwrap(consentResponse(policyDigest: digest).currentPolicy)
+        XCTAssertNoThrow(try RecognitionStudyCollectionController.validateDisplayedPolicy(
+            policy, text: text, presentationID: "personal-study-v1", presentationSHA256: digest
+        ))
+        for (displayedText, id, hash) in [
+            (text + "Changed purpose.", "personal-study-v1", digest),
+            (text, "other-policy-v1", digest),
+            (text, "personal-study-v1", String(repeating: "a", count: 64))
+        ] {
+            XCTAssertThrowsError(try RecognitionStudyCollectionController.validateDisplayedPolicy(
+                policy, text: displayedText, presentationID: id, presentationSHA256: hash
+            )) { error in
+                XCTAssertEqual(error as? RecognitionStudyCollectionError, .displayedPolicyMismatch)
+            }
+        }
+    }
+
+    func testGrantMustBindTheCurrentAccountConsentRecordAndEpoch() throws {
+        let payload = try grantPayload()
+        let consent = try XCTUnwrap(consentResponse(epoch: 7).consent)
+        XCTAssertNoThrow(try RecognitionStudyCollectionController.validateGrantConsent(payload.consentBinding, consent: consent))
+        for other in [
+            try XCTUnwrap(consentResponse(epoch: 8).consent),
+            try XCTUnwrap(consentResponse(recordID: "99999999-9999-4999-8999-999999999999").consent),
+            try XCTUnwrap(consentResponse(status: "withdrawn").consent)
+        ] {
+            XCTAssertThrowsError(try RecognitionStudyCollectionController.validateGrantConsent(payload.consentBinding, consent: other)) { error in
+                XCTAssertEqual(error as? RecognitionStudyCollectionError, .grantConsentMismatch)
+            }
+        }
+    }
+
+    func testMixedPlanFiltersUnsupportedCardsWithoutRenumberingSignedTickets() throws {
+        let payload = try grantPayload()
+        let selected = RecognitionStudyCollectionController.isolatedChordTickets(in: payload)
+        XCTAssertEqual(selected.map(\.ordinal), [1, 3])
+        XCTAssertEqual(selected, [payload.captureTickets[1], payload.captureTickets[3]])
+        XCTAssertEqual(selected.map { $0.displayText.rawValue }, ["C7", "Db7"])
+    }
+
+    func testSurfaceUsesSignedInstructionsAndActualObservedOrientation() throws {
+        let payload = try grantPayload()
+        let ticket = payload.captureTickets[1]
+        let surface = try RecognitionStudyCollectionController.surface(
+            for: ticket, canvasSize: CGSize(width: 800, height: 300), orientation: .landscape
+        )
+        XCTAssertEqual(surface.presentedChartStyle, .rhythmSectionSheet)
+        XCTAssertEqual(surface.presentedPaceInstruction, .careful)
+        XCTAssertEqual(surface.presentedSizeInstruction, .large)
+        XCTAssertEqual(surface.presentedConstructionInstruction, .mixedOrRetraced)
+        XCTAssertEqual(surface.clientObservedOrientation, .landscape)
+        XCTAssertThrowsError(try RecognitionStudyCollectionController.surface(
+            for: payload.captureTickets[0], canvasSize: CGSize(width: 800, height: 300), orientation: .landscape
+        )) { error in
+            XCTAssertEqual(error as? RecognitionStudyCollectionError, .unsupportedPromptPlan)
+        }
+    }
+
+    private func consentResponse(
+        policyDigest: String = String(repeating: "a", count: 64),
+        epoch: Int = 7,
+        recordID: String = "33333333-3333-4333-8333-333333333333",
+        status: String = "active"
+    ) throws -> RecognitionStudyConsentResponse {
+        let policy: [String: Any] = [
+            "schemaVersion": "recognition-study-consent-policy-v1",
+            "presentationID": "personal-study-v1", "presentationSHA256": policyDigest,
+            "consentDocumentURL": "https://study.invalid/policy",
+            "consentLedgerVersion": "consent-ledger-v1", "consentTextVersion": "consent-text-v1",
+            "privacyNoticeVersion": "privacy-notice-v1", "dataUsePolicyVersion": "raw-stroke-research-v1",
+            "retentionPolicyVersion": "retention-12-months-v1", "scope": "chord-recognition-research-v1",
+            "rawStrokeDonationRequired": true
+        ]
+        var consent: [String: Any] = [
+            "schemaVersion": "recognition-study-consent-record-summary-v1",
+            "consentRecordID": recordID, "consentRecordSHA256": String(repeating: "b", count: 64),
+            "consentLedgerEpoch": epoch, "consentLedgerVersion": "consent-ledger-v1",
+            "consentTextVersion": "consent-text-v1", "privacyNoticeVersion": "privacy-notice-v1",
+            "dataUsePolicyVersion": "raw-stroke-research-v1", "retentionPolicyVersion": "retention-12-months-v1",
+            "scope": "chord-recognition-research-v1", "rawStrokeDonationAuthorized": true,
+            "status": status, "acceptedAtUnixMilliseconds": 1_800_000_000_000,
+            "withdrawnAtUnixMilliseconds": NSNull()
+        ]
+        if status == "withdrawn" { consent["withdrawnAtUnixMilliseconds"] = 1_800_000_001_000 }
+        let object: [String: Any] = [
+            "schemaVersion": "recognition-study-consent-response-v1", "status": status,
+            "replayed": false, "currentPolicy": policy, "consent": status == "not-accepted" ? NSNull() : consent
+        ]
+        return try RecognitionStudyConsentResponse.decodeCanonicalData(canonical(object))
+    }
+
+    private func grantPayload() throws -> RecognitionStudyCaptureGrantPayload {
+        let consent = try XCTUnwrap(consentResponse().consent)
+        var binding = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(consent)) as? [String: Any])
+        binding["schemaVersion"] = "recognition-study-consent-binding-v1"
+        binding.removeValue(forKey: "status")
+        binding.removeValue(forKey: "acceptedAtUnixMilliseconds")
+        binding.removeValue(forKey: "withdrawnAtUnixMilliseconds")
+        let ids = ["44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555", "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"]
+        let kinds = ["realistic-row", "isolated-chord", "open-set-negative", "isolated-chord"]
+        let display = ["C | G", "C7", "a word", "Db7"]
+        let tickets: [[String: Any]] = (0..<4).map { index in [
+            "captureAuthorizationID": ids[index], "ordinal": index,
+            "promptID": "prompt-\(index)", "promptKind": kinds[index], "displayText": display[index],
+            "presentedChartStyle": "rhythm-section-sheet", "requestedOrientation": "portrait",
+            "presentedPace": "careful", "presentedSize": "large", "presentedConstruction": "mixed-or-retraced"
+        ] }
+        let payload: [String: Any] = [
+            "schemaVersion": "recognition-study-capture-grant-v1", "artifactKind": "externally-authorized-session-grant-v1",
+            "authorizationID": "11111111-1111-4111-8111-111111111111",
+            "serviceSessionID": "22222222-2222-4222-8222-222222222222",
+            "datasetVersion": "writer-pilot-2026-01", "collectionProtocolVersion": "writer-independent-capture-v2",
+            "promptPlanVersion": "pilot-prompts-v1", "expectedCaptureCount": 4,
+            "consentBinding": binding,
+            "clientRequirements": ["expectedBundleIdentifier": "com.ichart.recognitionstudy", "minimumBuildNumber": 1, "captureContractVersion": "recognition-study-authorized-capture-v1"],
+            "captureTickets": tickets, "issuedAtUnixSeconds": 1_800_000_000,
+            "notBeforeUnixSeconds": 1_800_000_000, "expiresAtUnixSeconds": 1_800_003_600, "authorizationEpoch": 1
+        ]
+        return try RecognitionStudyCaptureGrantPayload.decodeCanonicalData(canonical(payload))
+    }
+
+    private func canonical(_ object: [String: Any]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
+    }
+
+    private func hash(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func makeController(
+        text: String, transport: CollectionFlowHTTPStub
+    ) async throws -> (RecognitionStudyCollectionController, RecognitionStudyAccountSession, URL) {
+        let configuration = try makeConfiguration(text: text)
+        let authServer = CollectionFlowHTTPStub(replies: [
+            .body(Data(#"{"access_token":"access-test","refresh_token":"refresh-test","token_type":"bearer","expires_in":3600,"user":{"id":"10000000-0000-4000-8000-000000000001"}}"#.utf8)),
+            .body(Data(#"{"id":"10000000-0000-4000-8000-000000000001","email":"writer@example.invalid"}"#.utf8))
+        ])
+        let auth = RecognitionStudyAccountSession(configuration: configuration, transport: authServer)
+        try await auth.signIn(email: "writer@example.invalid", password: "fixture-password")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("study-controller-test-\(UUID().uuidString)", isDirectory: true)
+        let controller = RecognitionStudyCollectionController(
+            configuration: configuration, auth: auth, transport: transport,
+            rootDirectoryProvider: { _ in directory }
+        )
+        return (controller, auth, directory)
+    }
+
+    private func makeConfiguration(text: String) throws -> RecognitionStudyCollectionConfiguration {
+        try RecognitionStudyCollectionConfiguration(
+            baseURL: XCTUnwrap(URL(string: "https://pausvvwoazbvmzyrebwl.supabase.co")),
+            publishableKey: "sb_publishable_test",
+            trustedPublicKeysByID: ["study-test-v1": Data(repeating: 1, count: 32)],
+            consentText: text, presentationID: "personal-study-v1", presentationSHA256: hash(text)
+        )
+    }
+}
+
+private actor CollectionFlowHTTPStub: RecognitionStudyCaptureHTTPTransport {
+    enum Reply: Sendable { case body(Data); case offline }
+    private var replies: [Reply]
+    private var requests: [URLRequest] = []
+    init(replies: [Reply]) { self.replies = replies }
+    func paths() -> [String] { requests.compactMap { $0.url?.path } }
+    func requestBodies() -> [Data?] { requests.map(\.httpBody) }
+    func send(_ request: URLRequest, maximumResponseByteCount: Int) async throws -> RecognitionStudyCaptureHTTPResponse {
+        requests.append(request)
+        guard !replies.isEmpty else { throw URLError(.badServerResponse) }
+        switch replies.removeFirst() {
+        case .offline: throw URLError(.notConnectedToInternet)
+        case .body(let bytes):
+            return RecognitionStudyCaptureHTTPResponse(
+                url: request.url, statusCode: 200,
+                contentType: request.url?.path.hasPrefix("/functions/") == true
+                    ? RecognitionStudyConsentHTTPClient.mediaType : "application/json",
+                cacheControl: "private, no-store", body: bytes
+            )
+        }
+    }
+}
