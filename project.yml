@@ -136,7 +136,7 @@ targets:
         PRODUCT_NAME: RecognitionStudy
         PRODUCT_BUNDLE_IDENTIFIER: com.ichart.recognitionstudy
         MARKETING_VERSION: "1.2.2"
-        CURRENT_PROJECT_VERSION: "53"
+        CURRENT_PROJECT_VERSION: "54"
     info:
       path: iChart/Features/RecognitionStudy/Info.plist
       properties:

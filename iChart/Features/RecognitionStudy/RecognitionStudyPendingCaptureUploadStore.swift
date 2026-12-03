@@ -1,4 +1,71 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#endif
+
+#if canImport(Darwin)
+/// Synchronize a directory descriptor directly. Foundation's URL convenience
+/// FileHandle can reject directories with an error built from unrelated errno.
+/// Payload files continue to use their ordinary writable FileHandle path.
+struct RecognitionStudyDirectorySynchronizer {
+    enum SystemCallResult: Sendable {
+        case success(Int32)
+        case failure(Int32)
+    }
+
+    struct SystemCalls: Sendable {
+        var openDirectory: @Sendable (URL) -> SystemCallResult
+        var synchronize: @Sendable (Int32) -> SystemCallResult
+        var closeDirectory: @Sendable (Int32) -> Void
+
+        static let live = Self(
+            openDirectory: { url in
+                url.withUnsafeFileSystemRepresentation { path in
+                    guard let path else { return .failure(EINVAL) }
+                    let descriptor = Darwin.open(
+                        path, O_RDONLY | O_DIRECTORY | O_CLOEXEC
+                    )
+                    return descriptor == -1
+                        ? .failure(errno) : .success(descriptor)
+                }
+            },
+            synchronize: { descriptor in
+                let result = Darwin.fsync(descriptor)
+                return result == -1 ? .failure(errno) : .success(result)
+            },
+            closeDirectory: { descriptor in _ = Darwin.close(descriptor) }
+        )
+    }
+
+    static func synchronize(
+        _ directory: URL,
+        systemCalls: SystemCalls = .live
+    ) throws {
+        let descriptor: Int32
+        switch systemCalls.openDirectory(directory) {
+        case .success(let opened): descriptor = opened
+        case .failure(let code):
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+        }
+        defer { systemCalls.closeDirectory(descriptor) }
+
+        for attempt in 0..<3 {
+            switch systemCalls.synchronize(descriptor) {
+            case .success:
+                return
+            case .failure(let code) where code == EINTR && attempt < 2:
+                continue
+            case .failure(let code) where code == EINVAL || code == ENOTSUP:
+                // These filesystems do not support directory fsync. Real I/O,
+                // permission and descriptor failures are never discarded.
+                return
+            case .failure(let code):
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+            }
+        }
+    }
+}
+#endif
 
 enum RecognitionStudyPendingCaptureUploadStoreError: Error, Equatable {
     case protectedDataUnavailable
@@ -1011,6 +1078,11 @@ private extension RecognitionStudyPendingCaptureUploadStore {
 
     func synchronizeDirectoryIfSupported(_ url: URL) throws {
         hooks.observePolicyRequest(.synchronize(url))
+        #if canImport(Darwin)
+        try performIO {
+            try RecognitionStudyDirectorySynchronizer.synchronize(url)
+        }
+        #else
         for attempt in 0..<3 {
             do {
                 try performIO {
@@ -1064,6 +1136,7 @@ private extension RecognitionStudyPendingCaptureUploadStore {
                 throw error
             }
         }
+        #endif
     }
 
     func readCappedData(

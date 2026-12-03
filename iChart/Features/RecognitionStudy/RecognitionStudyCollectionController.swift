@@ -50,12 +50,15 @@ final class RecognitionStudyCollectionController: ObservableObject {
     private var uploader: RecognitionStudyCaptureUploadCoordinator?
     private var withdrawer: RecognitionStudyConsentWithdrawalCoordinator?
     private let rootDirectoryProvider: (UUID) throws -> URL
+    private let diagnosticRootDirectoryProvider: () throws -> URL
+    private let ioTrace = RecognitionStudyCollectionIOTrace()
 
     init(
         configuration: RecognitionStudyCollectionConfiguration,
         auth: RecognitionStudyAccountSession,
         transport: any RecognitionStudyCaptureHTTPTransport = RecognitionStudyBoundedURLSessionTransport(),
-        rootDirectoryProvider: ((UUID) throws -> URL)? = nil
+        rootDirectoryProvider: ((UUID) throws -> URL)? = nil,
+        diagnosticRootDirectoryProvider: (() throws -> URL)? = nil
     ) {
         self.configuration = configuration
         self.auth = auth
@@ -71,6 +74,12 @@ final class RecognitionStudyCollectionController: ObservableObject {
                 appropriateFor: nil, create: true
             ).appendingPathComponent("RecognitionStudyCollection", isDirectory: true)
                 .appendingPathComponent(owner.uuidString.lowercased(), isDirectory: true)
+        }
+        self.diagnosticRootDirectoryProvider = diagnosticRootDirectoryProvider ?? {
+            try FileManager.default.url(
+                for: .applicationSupportDirectory, in: .userDomainMask,
+                appropriateFor: nil, create: true
+            ).appendingPathComponent("RecognitionStudyCollection", isDirectory: true)
         }
     }
 
@@ -103,6 +112,7 @@ final class RecognitionStudyCollectionController: ObservableObject {
     func refresh() async {
         guard beginOperation() else { return }
         defer { isBusy = false }
+        var refreshStage = "account-state"
         do {
             // A failed token refresh can sign the old account out. A later,
             // independently verified sign-in may select a different account;
@@ -110,8 +120,20 @@ final class RecognitionStudyCollectionController: ObservableObject {
             guard let owner = auth.userID else { throw RecognitionStudyCollectionError.signInRequired }
             if accountID != owner {
                 clearAccountState()
+                refreshStage = "queue-open"
+                let trace = ioTrace
                 let store = try await RecognitionStudyPendingCaptureUploadStore.open(
-                    rootDirectory: rootDirectoryProvider(owner)
+                    rootDirectory: rootDirectoryProvider(owner),
+                    hooks: RecognitionStudyPendingCaptureUploadStoreHooks(
+                        classifiesProtectedDataError: { error in
+                            trace.observeFailure(error)
+                            let value = error as NSError
+                            return value.domain == NSCocoaErrorDomain
+                                && (value.code == CocoaError.Code.fileReadNoPermission.rawValue
+                                    || value.code == CocoaError.Code.fileWriteNoPermission.rawValue)
+                        },
+                        observePolicyRequest: { trace.observe($0) }
+                    )
                 )
                 try requireCurrentAccount(owner)
                 accountID = owner
@@ -120,12 +142,14 @@ final class RecognitionStudyCollectionController: ObservableObject {
                 withdrawer = RecognitionStudyConsentWithdrawalCoordinator(store: store, consentWithdrawer: consentClient)
             }
             guard let store = pendingStore else { throw RecognitionStudyCollectionError.signInRequired }
+            refreshStage = "withdrawal-state"
             let barrier = try await store.withdrawalBarrierState()
             if case .pending = barrier {
                 isWithdrawn = true
                 hasActiveConsent = false
                 verifiedGrant = nil
                 if let withdrawer {
+                    refreshStage = "withdrawal-resume"
                     _ = try await withdrawer.resumeWithdrawal(accessTokenProvider: tokenProvider(for: owner))
                 }
             }
@@ -138,16 +162,25 @@ final class RecognitionStudyCollectionController: ObservableObject {
                 await updatePendingCount()
                 return
             }
+            refreshStage = "consent-status"
             let response = try await consentClient.status(accessToken: currentToken(for: owner))
             try requireCurrentAccount(owner)
             try applyConsentResponse(response)
             try await mirrorServerWithdrawal(response)
+            refreshStage = "pending-read"
             await updatePendingCount()
             statusMessage = hasActiveConsent
                 ? "Consent is active. Start a prompted writing pass, or retry pending uploads."
                 : "Read the study information below. Participation is optional and starts only after your explicit choice."
+            if pendingCountIsKnown { recordCaptureDiagnostic(phase: "refresh-verified") }
         } catch {
-            errorMessage = "The study could not refresh its account or consent status. Check your connection and try again."
+            pendingCountIsKnown = false
+            recordCaptureDiagnostic(phase: refreshStage, error: error)
+            if refreshStage == "queue-open" || refreshStage == "withdrawal-state" {
+                errorMessage = "The local study queue could not be read. Your pending samples have been preserved. Tap Refresh to try again."
+            } else {
+                errorMessage = "The study could not refresh its account or consent status. Check your connection and try again."
+            }
         }
     }
 
@@ -427,6 +460,7 @@ final class RecognitionStudyCollectionController: ObservableObject {
         guard !isBusy else { return false }
         isBusy = true
         errorMessage = nil
+        ioTrace.reset()
         return true
     }
 
@@ -537,6 +571,9 @@ final class RecognitionStudyCollectionController: ObservableObject {
             // A failed read is unknown, never an empty queue. Keep the last
             // count but label it unavailable until a verified read succeeds.
             pendingCountIsKnown = false
+            if errorMessage == nil {
+                errorMessage = "The local study queue could not be read. Your pending samples have been preserved. Tap Refresh to try again."
+            }
             recordCaptureDiagnostic(phase: "pending-read", error: error)
         }
     }
@@ -556,6 +593,7 @@ final class RecognitionStudyCollectionController: ObservableObject {
             "receivedCountThisVisit": receivedCount,
             "submittedCountThisPass": submittedCount
         ]
+        for (key, value) in ioTrace.snapshot() { record[key] = value }
         if let error {
             let osError = error as NSError
             let domain = String(osError.domain.prefix(120))
@@ -580,11 +618,7 @@ final class RecognitionStudyCollectionController: ObservableObject {
             lastCaptureDiagnostic = phase
         }
         do {
-            let applicationSupport = try FileManager.default.url(
-                for: .applicationSupportDirectory, in: .userDomainMask,
-                appropriateFor: nil, create: true
-            )
-            let directory = applicationSupport.appendingPathComponent("RecognitionStudyCollection", isDirectory: true)
+            let directory = try diagnosticRootDirectoryProvider()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let bytes = try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
             var url = directory.appendingPathComponent("collection-diagnostic.json")
@@ -624,6 +658,59 @@ final class RecognitionStudyCollectionController: ObservableObject {
             operatingSystemMajorVersion: UInt16(clamping: system.majorVersion),
             operatingSystemMinorVersion: UInt16(clamping: system.minorVersion)
         )
+    }
+}
+
+/// A small RAM-only bridge for existing store hooks. Only fixed operation and
+/// bucket names plus numeric native error metadata cross the actor boundary.
+/// It never retains the supplied URL or an Error/userInfo object.
+private final class RecognitionStudyCollectionIOTrace: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fields: [String: Any] = [:]
+
+    func reset() {
+        lock.lock()
+        fields.removeAll()
+        lock.unlock()
+    }
+
+    func observe(_ request: RecognitionStudyPendingCaptureUploadStorePolicyRequest) {
+        let operation: String
+        let url: URL
+        switch request {
+        case .completeFileProtection(let value): operation = "set-file-protection"; url = value
+        case .excludeFromBackup(let value): operation = "exclude-from-backup"; url = value
+        case .synchronize(let value): operation = "synchronize"; url = value
+        }
+        let allowedBuckets: Set<String> = [
+            "recognition-study-pending-capture-uploads-v1", "pending", "staging",
+            "acknowledged", "quarantine", "withdrawal", "commit.json", "envelope.json",
+            "trajectory.json", "upload-request.json", "intent.json", "acknowledgement.json"
+        ]
+        let bucket = allowedBuckets.contains(url.lastPathComponent)
+            ? url.lastPathComponent : "account-or-capture-directory"
+        lock.lock()
+        fields["lastPolicyOperation"] = operation
+        fields["lastPolicyBucket"] = bucket
+        lock.unlock()
+    }
+
+    func observeFailure(_ error: Error) {
+        let value = error as NSError
+        lock.lock()
+        fields["lastIOErrorDomain"] = String(value.domain.prefix(120))
+        fields["lastIOErrorCode"] = value.code
+        if let underlying = value.userInfo[NSUnderlyingErrorKey] as? NSError {
+            fields["lastIOUnderlyingErrorDomain"] = String(underlying.domain.prefix(120))
+            fields["lastIOUnderlyingErrorCode"] = underlying.code
+        }
+        lock.unlock()
+    }
+
+    func snapshot() -> [String: Any] {
+        lock.lock()
+        defer { lock.unlock() }
+        return fields
     }
 }
 #endif

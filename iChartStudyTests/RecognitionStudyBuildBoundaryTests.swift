@@ -451,7 +451,7 @@ final class RecognitionStudyBuildBoundaryTests: XCTestCase {
                 .split(separator: "\n")
                 .map(String.init)
                 .filter { $0.hasPrefix("import ") },
-            ["import Foundation"]
+            ["import Foundation", "import Darwin"]
         )
         XCTAssertTrue(
             store.contains("actor RecognitionStudyPendingCaptureUploadStore")

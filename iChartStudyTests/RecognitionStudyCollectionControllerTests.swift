@@ -7,6 +7,62 @@ import XCTest
 
 @MainActor
 final class RecognitionStudyCollectionControllerTests: XCTestCase {
+    func testRefreshQueueOpenFailureRecordsFixedPhaseAndNumericMetadataBeforeAnyHTTP() async throws {
+        let text = "Optional personal chord handwriting research.\n"
+        let server = CollectionFlowHTTPStub(replies: [])
+        let (_, auth, directory) = try await makeController(text: text, transport: server)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let diagnosticDirectory = directory.appendingPathComponent("isolated-diagnostic", isDirectory: true)
+        let fixtureError = NSError(
+            domain: NSCocoaErrorDomain, code: 512,
+            userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: 93),
+                       NSLocalizedDescriptionKey: "sensitive fixture text must not be persisted"]
+        )
+        let controller = RecognitionStudyCollectionController(
+            configuration: try makeConfiguration(text: text), auth: auth, transport: server,
+            rootDirectoryProvider: { _ in throw fixtureError },
+            diagnosticRootDirectoryProvider: { diagnosticDirectory }
+        )
+        await controller.refresh()
+        XCTAssertFalse(controller.pendingCountIsKnown)
+        XCTAssertFalse(controller.hasActiveConsent)
+        XCTAssertTrue(controller.lastCaptureDiagnostic?.contains("queue-open") == true)
+        XCTAssertNotNil(controller.errorMessage)
+        let bytes = try Data(contentsOf: diagnosticDirectory.appendingPathComponent("collection-diagnostic.json"))
+        let value = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        XCTAssertEqual(value["phase"] as? String, "queue-open")
+        XCTAssertEqual(value["errorDomain"] as? String, NSCocoaErrorDomain)
+        XCTAssertEqual(value["errorCode"] as? Int, 512)
+        XCTAssertEqual(value["underlyingErrorDomain"] as? String, NSPOSIXErrorDomain)
+        XCTAssertEqual(value["underlyingErrorCode"] as? Int, 93)
+        XCTAssertEqual(value["pendingCountKnown"] as? Bool, false)
+        let serialized = String(decoding: bytes, as: UTF8.self)
+        for excluded in ["sensitive fixture", "fixture-password", "access-test", "writer@example", directory.path, auth.userID!.uuidString.lowercased()] {
+            XCTAssertFalse(serialized.contains(excluded))
+        }
+        let paths = await server.paths()
+        XCTAssertTrue(paths.isEmpty)
+    }
+
+    func testDiagnosticWriteFailureDoesNotMaskRefreshErrorOrTouchQueueLocation() async throws {
+        let text = "Optional personal chord handwriting research.\n"
+        let server = CollectionFlowHTTPStub(replies: [])
+        let (_, auth, directory) = try await makeController(text: text, transport: server)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let controller = RecognitionStudyCollectionController(
+            configuration: try makeConfiguration(text: text), auth: auth, transport: server,
+            rootDirectoryProvider: { _ in throw NSError(domain: "FixtureQueueOpen", code: 741) },
+            diagnosticRootDirectoryProvider: { throw NSError(domain: "FixtureDiagnosticWrite", code: 742) }
+        )
+        await controller.refresh()
+        XCTAssertFalse(controller.pendingCountIsKnown)
+        XCTAssertNotNil(controller.errorMessage)
+        XCTAssertTrue(controller.lastCaptureDiagnostic?.contains("queue-open · FixtureQueueOpen 741") == true)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+        let paths = await server.paths()
+        XCTAssertTrue(paths.isEmpty)
+    }
+
     func testActualSubmitPreservesWrongOrientationDrawingThenQueuesAndAcknowledgesItAfterRotation() async throws {
         let (controller, server, directory) = try await makeWritingController(uploadReplies: [.automaticReceipt])
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -159,7 +215,7 @@ final class RecognitionStudyCollectionControllerTests: XCTestCase {
             rootDirectoryProvider: { owner in
                 openedAccounts.append(owner.uuidString.lowercased())
                 return directory.appendingPathComponent(owner.uuidString.lowercased(), isDirectory: true)
-            }
+            }, diagnosticRootDirectoryProvider: { directory.appendingPathComponent("diagnostics", isDirectory: true) }
         )
         try await auth.signIn(email: "first@example.invalid", password: "fixture-password")
         await controller.refresh() // Refresh-token failure clears only A's RAM session.
@@ -322,7 +378,8 @@ final class RecognitionStudyCollectionControllerTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("study-controller-test-\(UUID().uuidString)", isDirectory: true)
         let controller = RecognitionStudyCollectionController(
             configuration: configuration, auth: auth, transport: transport,
-            rootDirectoryProvider: { _ in directory }
+            rootDirectoryProvider: { _ in directory },
+            diagnosticRootDirectoryProvider: { directory.appendingPathComponent("diagnostics", isDirectory: true) }
         )
         return (controller, auth, directory)
     }
@@ -364,7 +421,7 @@ final class RecognitionStudyCollectionControllerTests: XCTestCase {
         let server = CollectionFlowHTTPStub(replies: [.body(status), .body(status), .grant(artifact)] + uploadReplies)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("study-full-capture-\(UUID().uuidString)", isDirectory: true)
         return (
-            RecognitionStudyCollectionController(configuration: configuration, auth: auth, transport: server, rootDirectoryProvider: { _ in directory }),
+            RecognitionStudyCollectionController(configuration: configuration, auth: auth, transport: server, rootDirectoryProvider: { _ in directory }, diagnosticRootDirectoryProvider: { directory.appendingPathComponent("diagnostics", isDirectory: true) }),
             server, directory
         )
     }
