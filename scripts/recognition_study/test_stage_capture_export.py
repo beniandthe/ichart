@@ -177,6 +177,20 @@ class SafeStagingTests(unittest.TestCase):
         self.assertEqual(records[0]["writer_id_hash"], records[1]["writer_id_hash"])
         self.assertTrue(all(r["split_assignment"] is None for r in records))
 
+    def test_actual_rotation_must_match_signed_requested_orientation(self):
+        row = sample_row()
+        envelope = row["capture"]["envelope"]
+        envelope["clientObservedSurface"]["clientObservedOrientation"] = "landscape"
+        row["capture"]["envelope_sha256"] = staging.sha(staging.json_bytes(envelope))
+        self.assert_rejected(row, "surface_prompt_mismatch")
+
+    def test_actual_orientation_still_requires_known_enum(self):
+        row = sample_row()
+        envelope = row["capture"]["envelope"]
+        envelope["clientObservedSurface"]["clientObservedOrientation"] = "sideways"
+        row["capture"]["envelope_sha256"] = staging.sha(staging.json_bytes(envelope))
+        self.assert_rejected(row, "invalid_orientation")
+
     def test_deleted_withdrawn_legacy_missing_consent_and_expired_fail_closed(self):
         mutations = [
             (lambda r: r["capture"].update(status="deleted", deleted_at=stamp(NOW)), "capture_deleted"),

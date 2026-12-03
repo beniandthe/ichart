@@ -18,6 +18,8 @@ enum RecognitionStudyCollectionError: Error, Equatable {
     case confirmPromptFirst
     case emptyDrawing
     case withdrawalActive
+    case orientationMismatch(required: String)
+    case queueReadBackMissing
 }
 
 /// The connected study has its own account-scoped queue. It never reads or
@@ -30,6 +32,8 @@ final class RecognitionStudyCollectionController: ObservableObject {
     @Published private(set) var hasActiveConsent = false
     @Published private(set) var isWithdrawn = false
     @Published private(set) var pendingCount = 0
+    @Published private(set) var pendingCountIsKnown = true
+    @Published private(set) var lastCaptureDiagnostic: String?
     @Published private(set) var receivedCount = 0
     @Published private(set) var submittedCount = 0
     @Published private(set) var ticketIndex = 0
@@ -85,6 +89,10 @@ final class RecognitionStudyCollectionController: ObservableObject {
     }
     var grantIsExpired: Bool { grantExpiresAt.map { $0 <= Date() } ?? false }
     var canCapture: Bool { hasActiveConsent && !isWithdrawn && currentTicket != nil && !isBusy && !grantIsExpired }
+
+    func canSubmit(orientation: RecognitionStudyObservedOrientation) -> Bool {
+        canCapture && currentTicket?.requestedOrientation.rawValue == orientation.rawValue
+    }
 
     static func isolatedChordTickets(in payload: RecognitionStudyCaptureGrantPayload) -> [RecognitionStudyCaptureGrantPromptTicket] {
         // Preserve the service's original ticket objects and signed ordinals;
@@ -207,12 +215,16 @@ final class RecognitionStudyCollectionController: ObservableObject {
         guard beginOperation() else { return false }
         defer { isBusy = false }
         var durablyQueued = false
+        var captureStage = "validate-card"
         do {
             guard confirmedAsPrompted else { throw RecognitionStudyCollectionError.confirmPromptFirst }
             let owner = try requireSignedInAccount()
             guard !isWithdrawn, hasActiveConsent else { throw RecognitionStudyCollectionError.consentRequired }
             guard let grant = verifiedGrant, let ticket = currentTicket,
                   let store = pendingStore else { throw RecognitionStudyCollectionError.noCurrentPrompt }
+            guard orientation.rawValue == ticket.requestedOrientation.rawValue else {
+                throw RecognitionStudyCollectionError.orientationMismatch(required: ticket.requestedOrientation.rawValue)
+            }
             // Recheck expiry and the real installed identity before each new capture.
             let currentGrant = try RecognitionStudyVerifiedCaptureGrant.verify(
                 grant.signedGrant, trustedPublicKeysByID: configuration.trustedPublicKeysByID,
@@ -222,33 +234,71 @@ final class RecognitionStudyCollectionController: ObservableObject {
             )
             let strokes = PencilKitInkAdapter.inkStrokes(from: drawing)
             guard strokes.contains(where: { !$0.points.isEmpty }) else { throw RecognitionStudyCollectionError.emptyDrawing }
+            captureStage = "prepare-packet"
             let packet = try ChordInkCanonicalTrajectoryPacket(strokes: strokes)
             let surface = try Self.surface(for: ticket, canvasSize: canvasSize, orientation: orientation)
             let timestamp = Int64(Date().timeIntervalSince1970 * 1_000)
+            captureStage = "prepare-envelope"
             let envelope = try RecognitionStudyAuthorizedCaptureEnvelope(
                 verifiedGrant: currentGrant, ticket: ticket,
                 clientAppContext: Self.clientAppContext(), clientObservedSurface: surface,
                 clientCapturedAtUnixMilliseconds: timestamp, packet: packet
             )
+            captureStage = "prepare-upload"
             let upload = try RecognitionStudyPreparedCaptureUpload(
                 verifiedGrant: currentGrant, ticket: ticket, envelope: envelope, packet: packet
             )
             try requireCurrentAccount(owner)
+            captureStage = "queue-commit"
             _ = try await store.enqueue(upload, enqueuedAtUnixMilliseconds: timestamp)
+            // A successful enqueue call is insufficient for UI advancement:
+            // read the exact protected bytes back through the restoration path.
+            captureStage = "queue-readback"
+            let committed = try await store.pendingUploads()
+            guard committed.contains(upload) else {
+                throw RecognitionStudyCollectionError.queueReadBackMissing
+            }
             durablyQueued = true
-            // No UI advance or ink clearing happens before the protected commit.
-            ticketIndex += 1
-            submittedCount += 1
             await updatePendingCount()
-            try await flush(for: owner)
-            statusMessage = currentTicket == nil
+            recordCaptureDiagnostic(phase: "queue-validated")
+            captureStage = "upload-and-receipt"
+            let received = try await flush(for: owner)
+            guard received.contains(where: { $0.captureAuthorizationID == upload.captureAuthorizationID }) else {
+                // An empty retry snapshot must never be called a successful
+                // upload. Preserve the original canvas if neither an exact
+                // queued capture nor its bound receipt is observed.
+                let remaining = try await store.pendingUploads()
+                if !remaining.contains(upload) { durablyQueued = false }
+                throw RecognitionStudyCollectionError.queueReadBackMissing
+            }
+            statusMessage = ticketIndex + 1 >= totalTickets
                 ? "Writing pass complete. The received and pending counts below show upload status."
                 : "Sample received. Write the next prompted chord."
+            recordCaptureDiagnostic(phase: "receipt-validated")
         } catch {
-            errorMessage = durablyQueued
-                ? "Your sample is saved in this account’s protected queue. Use Retry pending uploads when connected."
-                : "The sample was not saved or sent. Check the prompt, confirm your writing, and try again."
+            if durablyQueued {
+                errorMessage = "Your sample is saved in this account’s protected queue. Use Retry pending uploads when connected."
+            } else if case RecognitionStudyCollectionError.orientationMismatch(let required) = error {
+                errorMessage = "Rotate your iPad to \(required), then send this sample again. Your drawing has not been cleared or sent."
+            } else if error as? RecognitionStudyCollectionError == .emptyDrawing {
+                errorMessage = "Write the prompted chord before sending. No sample was saved or sent."
+            } else if error as? RecognitionStudyCollectionError == .confirmPromptFirst {
+                errorMessage = "Check that your writing matches the prompted chord, then turn on the confirmation before sending. Your drawing is still here."
+            } else if error as? RecognitionStudyCaptureGrantContractError == .authorizationExpired {
+                errorMessage = "This writing pass has expired. Start a new writing pass to continue. Your current drawing has not been sent."
+            } else if error as? RecognitionStudyCollectionError == .queueReadBackMissing {
+                errorMessage = "This sample could not be verified in the saved queue or by a server receipt. Your drawing has not been cleared. Keep it on screen and try again."
+            } else {
+                errorMessage = "The sample was not saved or sent. Check the prompt, confirm your writing, and try again. Your drawing is still here."
+            }
             await updatePendingCount()
+            recordCaptureDiagnostic(phase: captureStage, error: error)
+        }
+        if durablyQueued {
+            // Keep the current ticket and canvas stable throughout commit and
+            // readback. Only now may the view advance and clear that drawing.
+            ticketIndex += 1
+            submittedCount += 1
         }
         return durablyQueued
     }
@@ -263,7 +313,7 @@ final class RecognitionStudyCollectionController: ObservableObject {
             try applyConsentResponse(response)
             try await mirrorServerWithdrawal(response)
             guard hasActiveConsent, !isWithdrawn else { throw RecognitionStudyCollectionError.consentRequired }
-            try await flush(for: owner)
+            _ = try await flush(for: owner)
             statusMessage = "Pending upload attempt finished. Only verified server receipts count as received."
         } catch {
             errorMessage = "Pending samples were not all acknowledged. They remain saved for this account; refresh or retry when connected."
@@ -427,7 +477,7 @@ final class RecognitionStudyCollectionController: ObservableObject {
         if response.status == .withdrawn { isWithdrawn = true }
     }
 
-    private func flush(for owner: UUID) async throws {
+    private func flush(for owner: UUID) async throws -> [RecognitionStudyCaptureReceipt] {
         guard let uploader, let pendingStore else { throw RecognitionStudyCollectionError.signInRequired }
         let beforeCount = try await pendingStore.pendingUploads().count
         do {
@@ -435,6 +485,8 @@ final class RecognitionStudyCollectionController: ObservableObject {
             try requireCurrentAccount(owner)
             receivedCount += result.acknowledgedReceipts.count
             pendingCount = result.remainingCaptureCount
+            pendingCountIsKnown = true
+            return result.acknowledgedReceipts
         } catch {
             // An earlier item may have a valid committed receipt even when a
             // later item fails. Removal from this serial queue requires that
@@ -442,6 +494,7 @@ final class RecognitionStudyCollectionController: ObservableObject {
             let afterCount = try await pendingStore.pendingUploads().count
             receivedCount += max(0, beforeCount - afterCount)
             pendingCount = afterCount
+            pendingCountIsKnown = true
             throw error
         }
     }
@@ -465,19 +518,83 @@ final class RecognitionStudyCollectionController: ObservableObject {
     }
 
     private func updatePendingCount() async {
-        guard let pendingStore else { pendingCount = 0; return }
-        if let barrier = try? await pendingStore.withdrawalBarrierState() {
+        guard let pendingStore else { pendingCount = 0; pendingCountIsKnown = true; return }
+        do {
+            let barrier = try await pendingStore.withdrawalBarrierState()
             switch barrier {
             case .pending, .acknowledged:
                 // Installing either barrier has already purged raw queue data;
                 // pendingUploads intentionally refuses reads behind a barrier.
                 pendingCount = 0
+                pendingCountIsKnown = true
                 return
             case .none:
                 break
             }
+            pendingCount = try await pendingStore.pendingUploads().count
+            pendingCountIsKnown = true
+        } catch {
+            // A failed read is unknown, never an empty queue. Keep the last
+            // count but label it unavailable until a verified read succeeds.
+            pendingCountIsKnown = false
+            recordCaptureDiagnostic(phase: "pending-read", error: error)
         }
-        if let count = try? await pendingStore.pendingUploads().count { pendingCount = count }
+    }
+
+    /// Fixed phase labels and numeric OS error codes only. This local receipt
+    /// excludes coordinates, packet/envelope bytes, labels, tokens, account
+    /// identifiers, file paths and error descriptions. It is safe for a user
+    /// to read aloud while debugging without sharing their handwriting.
+    private func recordCaptureDiagnostic(phase: String, error: Error? = nil) {
+        var record: [String: Any] = [
+            "schemaVersion": "recognition-study-capture-status-v1",
+            "phase": phase,
+            "observedAtUnixMilliseconds": Int64(Date().timeIntervalSince1970 * 1_000),
+            "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
+            "pendingCountKnown": pendingCountIsKnown,
+            "pendingCount": pendingCount,
+            "receivedCountThisVisit": receivedCount,
+            "submittedCountThisPass": submittedCount
+        ]
+        if let error {
+            let osError = error as NSError
+            let domain = String(osError.domain.prefix(120))
+            record["errorDomain"] = domain
+            record["errorCode"] = osError.code
+            if let underlying = osError.userInfo[NSUnderlyingErrorKey] as? NSError {
+                record["underlyingErrorDomain"] = String(underlying.domain.prefix(120))
+                record["underlyingErrorCode"] = underlying.code
+            }
+            if case RecognitionStudyPendingCaptureUploadStoreError.corruptArtifact(let reason) = error {
+                let allowedReasons: Set<String> = [
+                    "enqueuedAtUnixMilliseconds", "commit binding", "prepared upload binding",
+                    "capture identity", "invalid pending item", "unexpected bundle contents",
+                    "symbolic link", "expected directory", "refusing overwrite", "store byte count overflow",
+                    "withdrawal intent schema", "withdrawal acknowledgement binding", "missing withdrawal intent",
+                    "withdrawal bundle contents", "commit schema", "commit limits", "acknowledged identity collision"
+                ]
+                record["queueCorruptReason"] = allowedReasons.contains(reason) ? reason : "other-fixed-contract-check"
+            }
+            lastCaptureDiagnostic = "\(phase) · \(domain) \(osError.code)"
+        } else {
+            lastCaptureDiagnostic = phase
+        }
+        do {
+            let applicationSupport = try FileManager.default.url(
+                for: .applicationSupportDirectory, in: .userDomainMask,
+                appropriateFor: nil, create: true
+            )
+            let directory = applicationSupport.appendingPathComponent("RecognitionStudyCollection", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let bytes = try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
+            var url = directory.appendingPathComponent("collection-diagnostic.json")
+            try bytes.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var attributes = URLResourceValues()
+            attributes.isExcludedFromBackup = true
+            try url.setResourceValues(attributes)
+        } catch {
+            // Diagnostics must never erase a drawing or change capture state.
+        }
     }
 
     private func clearAccountState() {
@@ -494,6 +611,8 @@ final class RecognitionStudyCollectionController: ObservableObject {
         submittedCount = 0
         receivedCount = 0
         pendingCount = 0
+        pendingCountIsKnown = true
+        lastCaptureDiagnostic = nil
         errorMessage = nil
     }
 

@@ -46,6 +46,8 @@ Record the finished private export's SHA-256 at its trusted source, then verify 
 
 The SQL references real columns rather than inferring labels from a ticket table. Prompt text is available only in the signed grant's `captureTickets`; it is **prompted intent**, not a transcription of the actual handwriting.
 
+The signed prompt's `requestedOrientation` and the envelope's actual `clientObservedOrientation` remain separate recorded facts, but they must match. Staging enforces the same orientation, chart style, pace, size and construction bindings as the current Swift and backend upload contracts. For the initial portrait prompts, capture in portrait; a mismatched rotation is rejected rather than silently relabeled.
+
 ## Stage into a fresh private directory
 
 After the authorized private JSONL file and separately recorded digest are on the PC:

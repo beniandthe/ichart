@@ -374,6 +374,10 @@ def validate_row(row, now):
     exact(surface, "canvasHeight canvasWidth clientObservedOrientation presentedChartStyle presentedConstructionInstruction presentedPaceInstruction presentedSizeInstruction surfaceVersion", "invalid_surface")
     require(surface["surfaceVersion"] == "recognition-study-presented-surface-v1"
             and float_bits(surface["canvasHeight"]) > 0 and float_bits(surface["canvasWidth"]) > 0, "invalid_canvas")
+    require(surface["clientObservedOrientation"] in ("portrait", "landscape")
+            and prompt["requestedOrientation"] in ("portrait", "landscape"), "invalid_orientation")
+    # Preserve the signed request and actual observation separately, while
+    # enforcing the same equality required by the Swift and backend contracts.
     for observed, authoritative in (("clientObservedOrientation", "requestedOrientation"), ("presentedChartStyle", "presentedChartStyle"),
                                    ("presentedConstructionInstruction", "presentedConstruction"), ("presentedPaceInstruction", "presentedPace"),
                                    ("presentedSizeInstruction", "presentedSize")):

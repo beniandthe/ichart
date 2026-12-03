@@ -186,10 +186,15 @@ struct RecognitionStudyCollectionView: View {
             if controller.isBusy { ProgressView("Updating study…") }
             HStack(spacing: 16) {
                 Text("Received this visit: \(controller.receivedCount)")
-                Text("Pending: \(controller.pendingCount)")
+                Text(controller.pendingCountIsKnown ? "Pending: \(controller.pendingCount)" : "Pending: unavailable")
             }
             .font(.footnote.monospacedDigit())
             .accessibilityElement(children: .combine)
+            if let diagnostic = controller.lastCaptureDiagnostic {
+                Text("Capture check: \(diagnostic)")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("study-capture-diagnostic")
+            }
             ViewThatFits(in: .horizontal) {
                 HStack { refreshButton; retryButton }
                 VStack(alignment: .leading) { refreshButton; retryButton }
@@ -280,8 +285,14 @@ struct RecognitionStudyCollectionView: View {
                 .minimumScaleFactor(0.5)
                 .accessibilityLabel("Write chord \(ticket.displayText.rawValue)")
             Text(instruction(for: ticket)).font(.callout)
-            Text("Use Apple Pencil. Rotate to \(ticket.requestedOrientation.rawValue) if comfortable; the actual orientation is recorded.")
+            Text("Use Apple Pencil. This card requires \(ticket.requestedOrientation.rawValue) orientation before sending. Your drawing stays on the pad when you rotate.")
                 .font(.footnote).foregroundStyle(.secondary)
+            if observedOrientation.rawValue != ticket.requestedOrientation.rawValue {
+                Label("Rotate your iPad to \(ticket.requestedOrientation.rawValue) to send this sample. Your drawing will stay here.", systemImage: "rotate.right")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    .accessibilityIdentifier("study-required-orientation")
+            }
             GeometryReader { geometry in
                 ZStack {
                     Color(uiColor: .systemBackground)
@@ -317,7 +328,7 @@ struct RecognitionStudyCollectionView: View {
                 let snapshot = drawing
                 let submittedSize = canvasSize
                 let confirmed = confirmedAsPrompted
-                let orientation: RecognitionStudyObservedOrientation = viewportSize.width > viewportSize.height ? .landscape : .portrait
+                let orientation = observedOrientation
                 Task {
                     if await controller.submit(drawing: snapshot, canvasSize: submittedSize, orientation: orientation, confirmedAsPrompted: confirmed) {
                         confirmedAsPrompted = false
@@ -326,7 +337,7 @@ struct RecognitionStudyCollectionView: View {
                 }
             }
             .buttonStyle(.borderedProminent)
-            .disabled(!controller.canCapture || drawing.strokes.isEmpty || !confirmedAsPrompted)
+            .disabled(!controller.canSubmit(orientation: observedOrientation) || drawing.strokes.isEmpty || !confirmedAsPrompted)
             Text("Received means the server returned a verified receipt. A pending sample is saved only on this iPad until a retry succeeds. Chord cards are self-reported examples, not independently verified training labels.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
@@ -352,6 +363,10 @@ struct RecognitionStudyCollectionView: View {
         default: "Use your natural stroke order; retracing is okay."
         }
         return "Write \(pace), \(size). \(construction)"
+    }
+
+    private var observedOrientation: RecognitionStudyObservedOrientation {
+        viewportSize.width > viewportSize.height ? .landscape : .portrait
     }
 }
 #endif
