@@ -118,6 +118,21 @@ def replace_packet(row, packet):
 
 
 class SafeStagingTests(unittest.TestCase):
+    def test_postgres_variable_fractional_timestamps_keep_exact_microseconds(self):
+        for fraction, micros in [("1", 100000), ("12", 120000), ("123", 123000),
+                                 ("1234", 123400), ("11905", 119050), ("123456", 123456)]:
+            for zone in ["Z", "+00:00"]:
+                with self.subTest(fraction=fraction, zone=zone):
+                    parsed = staging.time_value("2026-12-03T17:03:22." + fraction + zone)
+                    self.assertEqual(parsed.microsecond, micros)
+                    self.assertEqual(parsed.tzinfo, timezone.utc)
+        parsed = staging.time_value("2026-12-03T09:03:22.11905-08:00")
+        self.assertEqual(parsed, datetime(2026, 12, 3, 17, 3, 22, 119050, tzinfo=timezone.utc))
+        with self.assertRaises(staging.StagingError):
+            staging.time_value("2026-99-03T17:03:22.11905+00:00")
+        with self.assertRaises(staging.StagingError):
+            staging.time_value("2026-12-03T17:03:22.119050")
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

@@ -124,7 +124,14 @@ def digest_matches(data, expected, code):
 def time_value(value):
     require(isinstance(value, str), "invalid_timestamp")
     try:
-        result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        # PostgreSQL omits trailing fractional zeros. Python 3.10 and earlier
+        # accept only three or six fractional digits; preserve the exact
+        # microseconds while accepting normal server values such as .11905.
+        normalized = re.sub(
+            r"\.(\d{1,5})(?=(?:Z|[+-]\d{2}:\d{2})$)",
+            lambda match: "." + match.group(1).ljust(6, "0"), value
+        )
+        result = datetime.fromisoformat(normalized.replace("Z", "+00:00"))
         require(result.tzinfo is not None, "timestamp_requires_timezone")
         return result.astimezone(timezone.utc)
     except ValueError:
