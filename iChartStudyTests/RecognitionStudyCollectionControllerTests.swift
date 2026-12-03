@@ -63,6 +63,31 @@ final class RecognitionStudyCollectionControllerTests: XCTestCase {
         XCTAssertTrue(paths.isEmpty)
     }
 
+    func testStartPassFailureRecordsCurrentPhaseWithoutPrivateData() async throws {
+        let text = "Optional personal chord handwriting research.\n"
+        let server = CollectionFlowHTTPStub(replies: [
+            .body(try consentResponse(policyDigest: hash(text)).canonicalData()),
+            .body(try consentResponse(policyDigest: hash(text)).canonicalData()), .offline
+        ])
+        let (controller, auth, directory) = try await makeController(text: text, transport: server)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        await controller.refresh()
+        await controller.startWritingPass()
+        XCTAssertNil(controller.verifiedGrant)
+        XCTAssertEqual(controller.pendingCount, 0)
+        XCTAssertTrue(controller.lastCaptureDiagnostic?.contains("pass-grant-request") == true)
+        XCTAssertTrue(controller.errorMessage?.contains("Start writing pass") == true)
+        let url = directory.appendingPathComponent("diagnostics/collection-diagnostic.json")
+        let bytes = try Data(contentsOf: url)
+        let value = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        XCTAssertEqual(value["phase"] as? String, "pass-grant-request")
+        XCTAssertEqual(value["errorDomain"] as? String, NSURLErrorDomain)
+        let serialized = String(decoding: bytes, as: UTF8.self)
+        for excluded in ["fixture-password", "access-test", "writer@example", directory.path, auth.userID!.uuidString.lowercased()] {
+            XCTAssertFalse(serialized.contains(excluded))
+        }
+    }
+
     func testActualSubmitPreservesWrongOrientationDrawingThenQueuesAndAcknowledgesItAfterRotation() async throws {
         let (controller, server, directory) = try await makeWritingController(uploadReplies: [.automaticReceipt])
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -207,23 +207,26 @@ final class RecognitionStudyCollectionController: ObservableObject {
     func startWritingPass() async {
         guard beginOperation() else { return }
         defer { isBusy = false }
+        var startStage = "pass-account"
         do {
             let owner = try requireSignedInAccount()
             guard !isWithdrawn else { throw RecognitionStudyCollectionError.withdrawalActive }
+            startStage = "pass-consent-status"
             let response = try await consentClient.status(accessToken: currentToken(for: owner))
             try requireCurrentAccount(owner)
             try applyConsentResponse(response)
             try await mirrorServerWithdrawal(response)
             guard hasActiveConsent, let consent else { throw RecognitionStudyCollectionError.consentRequired }
+            startStage = "pass-grant-request"
             let result = try await captureClient.requestGrant(
                 clientRequestID: UUID(), accessToken: currentToken(for: owner),
                 trustedPublicKeysByID: configuration.trustedPublicKeysByID,
-                validationUnixSeconds: Int64(Date().timeIntervalSince1970),
                 actualBundleIdentifier: Bundle.main.bundleIdentifier ?? "",
                 actualBuildNumber: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
             )
             try requireCurrentAccount(owner)
             let grant = result.verifiedGrant
+            startStage = "pass-grant-consent"
             try Self.validateGrantConsent(grant.payload.consentBinding, consent: consent)
             guard grant.payload.captureTickets.contains(where: { $0.promptKind == .isolatedChord }) else {
                 throw RecognitionStudyCollectionError.unsupportedPromptPlan
@@ -232,9 +235,15 @@ final class RecognitionStudyCollectionController: ObservableObject {
             ticketIndex = 0
             submittedCount = 0
             statusMessage = "Write only the prompted chord. Confirm that you wrote it correctly before sending each sample."
+            recordCaptureDiagnostic(phase: "pass-verified")
         } catch {
             verifiedGrant = nil
-            errorMessage = "A verified writing pass could not be started. Refresh your consent and connection, then try again."
+            recordCaptureDiagnostic(phase: startStage, error: error)
+            if error as? RecognitionStudyCaptureGrantContractError == .authorizationNotYetValid {
+                errorMessage = "The writing authorization is not valid yet. Check Settings → General → Date & Time on your iPad, then tap Start writing pass again."
+            } else {
+                errorMessage = "A verified writing pass could not be started. Tap Refresh, then Start writing pass to try again."
+            }
         }
     }
 
@@ -602,6 +611,14 @@ final class RecognitionStudyCollectionController: ObservableObject {
             if let underlying = osError.userInfo[NSUnderlyingErrorKey] as? NSError {
                 record["underlyingErrorDomain"] = String(underlying.domain.prefix(120))
                 record["underlyingErrorCode"] = underlying.code
+            }
+            if let grantError = error as? RecognitionStudyCaptureGrantContractError {
+                switch grantError {
+                case .authorizationNotYetValid: record["grantFailure"] = "not-yet-valid"
+                case .authorizationExpired: record["grantFailure"] = "expired"
+                case .signatureVerificationFailed: record["grantFailure"] = "signature-verification"
+                default: record["grantFailure"] = "other-fixed-contract-check"
+                }
             }
             if case RecognitionStudyPendingCaptureUploadStoreError.corruptArtifact(let reason) = error {
                 let allowedReasons: Set<String> = [
