@@ -1,5 +1,31 @@
 # Project state and next Apple build
 
+## Current starting point — December 3, 2026
+
+The released app is **iChart 2.0.1 (230)**. Its source is merged through
+[PR #121](https://github.com/beniandthe/ichart/pull/121) at
+`fb54feab4dcaa82b0ddb3e581fbd73f4636ef720`. The release candidate and that
+squash merge have the same tree. Main's subsequent native CI and CodeQL runs
+completed successfully.
+
+The public App Store release and coordinated paid-Pro activation are complete.
+The U.S. subscriptions are **$6.99/month** and **$60.00/year**. The temporary
+billing QA environment has been removed after restoring Sandbox notification
+routing. Keep automatic Supabase **Deploy to production OFF**; merging source
+is not permission for another backend rollout.
+
+Start ordinary app work from a clean, current `main`, then create a new
+`codex/` task branch. Keep active RecognitionStudy PRs #122/#123, parked API
+recognition, the mixed historical checkout and private release/device evidence
+separate. Do not resume an old release branch or reuse a QA artifact as the
+customer app. Refresh Apple version/build availability before choosing the
+next distribution identity; leave the released `project.yml` version intact
+until that next release is prepared.
+
+See the [2.0.1 closeout](release-2.0.1-2026-12-03.md) for exact source identity,
+validation and the next-build starting procedure. The checkpoints below are
+historical and do not override this release record.
+
 ## Historical source consolidation baseline — November 26, 2026
 
 At this checkpoint, the normal public-beta candidate was **1.9.4 (199)**.
@@ -18,8 +44,9 @@ and [shared agent workflow](agent-coordination.md) before starting or handing of
 work. Every assistant uses an isolated task branch; unfinished private research
 and the mixed old checkout remain preserved outside the release lane.
 
-Public **Pro — Free** remains the release path. Keep Supabase GitHub **Deploy to
-production OFF** until a separately authorized backend rollout. Paid staging,
+At the November 26 checkpoint, public **Pro — Free** was the release path.
+Keep Supabase GitHub **Deploy to production OFF** until a separately authorized
+backend rollout. Paid staging,
 local plan previews, paused ML work, archives/signing, physical iPad preservation,
 and Apple delivery retain their separate gates. Repository consolidation is not
 an Apple upload or a device-install receipt.
