@@ -99,7 +99,8 @@ class PrivateCaptureFetchTests(unittest.TestCase):
     def fetch(self, mode="valid", output=None, runner=None):
         with mock.patch.dict(os.environ, {**self.env, "PRIVATE_FETCH_TEST_MODE": mode}):
             return fetching.fetch_capture_export(self.workdir, self.grant_hash, output or self.output,
-                                                 runner=runner or self.runner(), now=NOW)
+                                                 runner=runner or self.runner(), now=NOW,
+                                                 windows_acl_reviewed=True)
 
     def reject(self, mode, code, **kwargs):
         with self.assertRaisesRegex(fetching.FetchError, "^" + code + "$"):
@@ -219,7 +220,8 @@ class PrivateCaptureFetchTests(unittest.TestCase):
              redirect_stdout(stdout), redirect_stderr(stderr):
             status = fetching.main(["--supabase-workdir", str(self.workdir),
                                     "--grant-artifact-sha256", self.grant_hash,
-                                    "--output-dir", str(self.output)])
+                                    "--output-dir", str(self.output),
+                                    "--acknowledge-private-windows-acl"])
         self.assertEqual(status, 2)
         self.assertEqual(stdout.getvalue(), "")
         self.assertEqual(stderr.getvalue(), "Private capture fetch failed: supabase_cli_failed\n")
@@ -262,6 +264,48 @@ class PrivateCaptureFetchTests(unittest.TestCase):
             fetching.validate_destination(self.output, self.workdir, platform_name="nt")
         self.assertEqual(fetching.validate_destination(self.output, self.workdir,
                                                        windows_acl_reviewed=True, platform_name="nt"), self.output)
+
+    def test_cli_acl_flag_reaches_real_windows_guard_and_allows_synthetic_roundtrip(self):
+        # Exercise the public flag and real Windows ACL branch on any host.
+        # Only the guard's platform is selected; os.name and pathlib remain
+        # native so this never pretends to exercise Windows process handling.
+        actual_guard = fetching.validate_destination
+        actual_stage = staging.stage
+        attestations = []
+
+        def windows_guard(output, workdir, windows_acl_reviewed=False):
+            attestations.append(windows_acl_reviewed)
+            return actual_guard(output, workdir, windows_acl_reviewed, platform_name="nt")
+
+        def stage_at_fixture_time(*args, **kwargs):
+            kwargs["now"] = NOW
+            return actual_stage(*args, **kwargs)
+
+        argv = ["--supabase-workdir", str(self.workdir), "--grant-artifact-sha256", self.grant_hash,
+                "--output-dir", str(self.output)]
+        with mock.patch.dict(os.environ, {**self.env, "PRIVATE_FETCH_TEST_MODE": "valid"}), \
+             mock.patch.object(fetching, "CLIQueryRunner", return_value=self.runner()), \
+             mock.patch.object(fetching, "validate_destination", side_effect=windows_guard), \
+             mock.patch.object(staging, "stage", side_effect=stage_at_fixture_time):
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                status = fetching.main(argv)
+            self.assertEqual(status, 2)
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertEqual(stderr.getvalue(),
+                             "Private capture fetch failed: windows_private_acl_review_required\n")
+            self.assertFalse(self.marker.exists(), "Unreviewed Windows destinations must fail before any CLI call")
+
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                status = fetching.main(argv + ["--acknowledge-private-windows-acl"])
+            self.assertEqual(status, 0, stderr.getvalue())
+            self.assertEqual(stderr.getvalue(), "")
+            metadata = json.loads(stdout.getvalue())
+            self.assertEqual(metadata["record_count"], 1)
+            self.assertEqual(metadata["eligibility"], staging.ELIGIBILITY)
+            self.assertEqual(len(self.marker.read_text().splitlines()), 2)
+        self.assertEqual(attestations, [False, True])
 
 
 if __name__ == "__main__":
