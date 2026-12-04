@@ -38,6 +38,12 @@ MAX_EPOCHS = 10
 SEED = 17
 LEARNING_RATE = 1e-3
 DISABLED_HEADS = ("validity", "kind")
+EXECUTION_VARIANT = "owner-confirmed-static-avgpool-v1"
+STATE_TENSOR_HASH_CONTRACT = "owner-study-state-tensors-f32-little-endian-v1"
+STATIC_POOL_GEOMETRY = {
+    "trajectory": {"input_spatial": [64], "output_spatial": [8], "kernel": [8]},
+    "raster": {"input_spatial": [12, 32], "output_spatial": [3, 8], "kernel": [4, 4]},
+}
 
 
 class FitError(ValueError):
@@ -166,9 +172,129 @@ def _masked_loss(logits, records, torch):
     return torch.stack(losses).mean()
 
 
+def state_tensor_sha256(state, torch):
+    """Hash sorted, typed, shaped tensor values, never a Torch ZIP/pickle file.
+
+    The experiment's model state is dense float32. Restricting that domain makes
+    the hash contract explicit rather than treating arbitrary tensor storage or
+    serialization metadata as equivalent model values. CPU readback is only for
+    hashing; it is not a CPU training fallback.
+    """
+    need(sys.byteorder == "little", "unsupported_state_hash_byte_order")
+    need(isinstance(state, dict) and bool(state), "invalid_state_hash_mapping")
+    digest = hashlib.sha256((STATE_TENSOR_HASH_CONTRACT + "\0").encode("ascii"))
+    for name in sorted(state):
+        need(isinstance(name, str), "invalid_state_tensor_name")
+        tensor = state[name]
+        need(isinstance(tensor, torch.Tensor) and tensor.layout == torch.strided
+             and tensor.dtype == torch.float32, "unsupported_state_tensor_type")
+        value = tensor.detach().to(device="cpu").contiguous()
+        need(bool(torch.isfinite(value).all().item()), "nonfinite_state_tensor")
+        metadata = json_bytes({"name": name, "dtype": "float32-le", "shape": list(value.shape)})
+        raw = bytes(value.reshape(-1).view(torch.uint8).tolist())
+        for field in (metadata, raw):
+            digest.update(struct.pack("<Q", len(field)))
+            digest.update(field)
+    return digest.hexdigest()
+
+
+def checked_static_pool(torch, input_spatial, output_spatial, channels):
+    """Create one stateless pool with fixed pre- and post-condition checks."""
+    input_spatial, output_spatial = tuple(input_spatial), tuple(output_spatial)
+    need(len(input_spatial) in (1, 2) and len(input_spatial) == len(output_spatial)
+         and type(channels) is int and channels > 0, "invalid_static_pool_contract")
+    need(all(type(before) is int and type(after) is int and before > 0 and after > 0
+             and before % after == 0 for before, after in zip(input_spatial, output_spatial)),
+         "nondivisible_static_pool_contract")
+    kernel = tuple(before // after for before, after in zip(input_spatial, output_spatial))
+    pool = (torch.nn.AvgPool1d(kernel[0], stride=kernel[0]) if len(kernel) == 1
+            else torch.nn.AvgPool2d(kernel, stride=kernel))
+
+    class CheckedStaticPool(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.pool = pool
+
+        def forward(self, value):
+            need(value.ndim == len(input_spatial) + 2 and value.shape[0] > 0
+                 and value.shape[1] == channels and tuple(value.shape[2:]) == input_spatial,
+                 "experimental_pool_input_shape_changed")
+            result = self.pool(value)
+            need(tuple(result.shape) == (value.shape[0], channels, *output_spatial),
+                 "experimental_pool_output_shape_changed")
+            return result
+
+    return CheckedStaticPool()
+
+
+def install_experimental_static_pooling(model, torch):
+    """Patch this experiment instance only; the shared model source stays intact.
+
+    For the frozen, exactly divisible shapes these non-overlapping static
+    averages implement the same mathematical map as the adaptive pools. The
+    variant is recorded because floating-point execution is still a distinct
+    implementation. Unexpected architecture/shape changes fail closed.
+    """
+    need(tuple(FEATURE_SCHEMA.trajectory_shape) == (1, 256, 10)
+         and (FEATURE_SCHEMA.raster_height, FEATURE_SCHEMA.raster_width) == (96, 256),
+         "experimental_static_pool_feature_schema_changed")
+    need(getattr(model, "model_architecture_id", None) == "dual-view-v2-layout-preserving"
+         and len(model.trajectory_encoder) == 7 and len(model.raster_encoder) == 7,
+         "experimental_static_pool_architecture_changed")
+    trajectory_pool, raster_pool = model.trajectory_encoder[-1], model.raster_encoder[-1]
+    need(type(trajectory_pool) is torch.nn.AdaptiveAvgPool1d and trajectory_pool.output_size == 8
+         and type(raster_pool) is torch.nn.AdaptiveAvgPool2d and raster_pool.output_size == (3, 8),
+         "experimental_adaptive_pool_contract_changed")
+    before = tuple((name, str(value.dtype), tuple(value.shape))
+                   for name, value in model.state_dict().items())
+    model.trajectory_encoder[-1] = checked_static_pool(torch, (64,), (8,), model.config.trajectory_channels * 2)
+    model.raster_encoder[-1] = checked_static_pool(torch, (12, 32), (3, 8), model.config.raster_channels * 2)
+    after = tuple((name, str(value.dtype), tuple(value.shape))
+                  for name, value in model.state_dict().items())
+    need(before == after, "experimental_pool_changed_state_signature")
+    return model
+
+
+def _require_compute_device(values, actual_device, code):
+    need(bool(values) and all(value.device == actual_device for value in values), code)
+
+
+def _determinism_environment(torch, requested, actual):
+    cuda = None
+    if requested == "cuda":
+        properties = torch.cuda.get_device_properties(actual)
+        cuda = {"index": int(actual.index), "name": str(properties.name),
+                "compute_capability": [int(properties.major), int(properties.minor)],
+                "total_memory_bytes": int(properties.total_memory),
+                "multiprocessor_count": int(properties.multi_processor_count)}
+    matmul = getattr(getattr(torch.backends, "cuda", None), "matmul", None)
+    cudnn = getattr(torch.backends, "cudnn", None)
+    return {"requested_device": requested, "actual_compute_device": str(actual),
+            "cuda_device": cuda, "all_compute_on_requested_device_verified": True,
+            "verified_compute_categories": ["trajectory", "raster", "model_parameters",
+                                             "factor_logits", "loss", "gradients"],
+            "deterministic_algorithms_enabled": bool(torch.are_deterministic_algorithms_enabled()),
+            "deterministic_warn_only": bool(torch.is_deterministic_algorithms_warn_only_enabled()),
+            "cublas_workspace_config": os.environ.get("CUBLAS_WORKSPACE_CONFIG"),
+            "torch_allow_tf32_cublas_override": os.environ.get("TORCH_ALLOW_TF32_CUBLAS_OVERRIDE"),
+            "nvidia_tf32_override": os.environ.get("NVIDIA_TF32_OVERRIDE"),
+            "cudnn_enabled": bool(cudnn.enabled) if cudnn is not None else None,
+            "cudnn_version": cudnn.version() if cudnn is not None else None,
+            "cudnn_benchmark": bool(cudnn.benchmark) if cudnn is not None else None,
+            "cudnn_deterministic": bool(cudnn.deterministic) if cudnn is not None else None,
+            "cuda_matmul_allow_tf32": bool(matmul.allow_tf32) if matmul is not None and hasattr(matmul, "allow_tf32") else None,
+            "cudnn_allow_tf32": bool(cudnn.allow_tf32) if cudnn is not None and hasattr(cudnn, "allow_tf32") else None,
+            "float32_matmul_precision": torch.get_float32_matmul_precision()
+                if hasattr(torch, "get_float32_matmul_precision") else None}
+
+
 def fit_from_cached(records, feature_bytes, *, epochs=1, seed=SEED, device="cpu"):
     """Optional Torch fit on already verified memory; no checkpoint is loaded."""
     validate_fit_config(epochs, seed, device)
+    # This process-level override can force TF32 despite the backend settings
+    # below. Refuse it before importing Torch or initializing any compute device.
+    need(os.environ.get("TORCH_ALLOW_TF32_CUBLAS_OVERRIDE") != "1",
+         "conflicting_tf32_cublas_override")
     if device == "cuda":
         workspace = os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
         need(workspace in (":4096:8", ":16:8"), "invalid_deterministic_cuda_workspace")
@@ -182,17 +308,32 @@ def fit_from_cached(records, feature_bytes, *, epochs=1, seed=SEED, device="cpu"
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
-    torch.use_deterministic_algorithms(True)
+    torch.use_deterministic_algorithms(True, warn_only=False)
     if hasattr(torch.backends, "cudnn"):
         torch.backends.cudnn.benchmark = False
         torch.backends.cudnn.deterministic = True
+        if hasattr(torch.backends.cudnn, "allow_tf32"):
+            torch.backends.cudnn.allow_tf32 = False
+    matmul = getattr(getattr(torch.backends, "cuda", None), "matmul", None)
+    if matmul is not None and hasattr(matmul, "allow_tf32"):
+        matmul.allow_tf32 = False
+    if hasattr(torch, "set_float32_matmul_precision"):
+        torch.set_float32_matmul_precision("highest")
+    need(torch.are_deterministic_algorithms_enabled()
+         and not torch.is_deterministic_algorithms_warn_only_enabled(),
+         "strict_determinism_not_enabled")
     config = DualViewModelConfig(dropout=0.0)
-    model = DualViewChordModel(config).to(device)
+    model = install_experimental_static_pooling(DualViewChordModel(config), torch).to(device)
     for name in DISABLED_HEADS:
         for parameter in model.heads[name].parameters():
             parameter.requires_grad_(False)
     initial_parameters = {name: parameter.detach().clone() for name, parameter in model.named_parameters()}
+    initial_state_sha256 = state_tensor_sha256(model.state_dict(), torch)
     trajectory, raster = _tensor_inputs(records, feature_bytes, torch, device)
+    actual_device = trajectory.device
+    need(actual_device.type == device, "requested_compute_device_not_used")
+    _require_compute_device([trajectory, raster, *model.parameters()], actual_device,
+                            "input_or_model_compute_device_mismatch")
     optimizer = torch.optim.AdamW((p for p in model.parameters() if p.requires_grad),
                                  lr=LEARNING_RATE, weight_decay=0.0)
     losses = []
@@ -201,10 +342,13 @@ def fit_from_cached(records, feature_bytes, *, epochs=1, seed=SEED, device="cpu"
         model.train()
         optimizer.zero_grad(set_to_none=True)
         logits = model(trajectory, raster)
+        _require_compute_device(list(logits.values()), actual_device, "logit_compute_device_mismatch")
         loss = _masked_loss(logits, records, torch)
+        _require_compute_device([loss], actual_device, "loss_compute_device_mismatch")
         need(bool(torch.isfinite(loss).item()), "fit_nonfinite_loss")
         loss.backward()
         gradients = [p.grad for p in model.parameters() if p.requires_grad and p.grad is not None]
+        _require_compute_device(gradients, actual_device, "gradient_compute_device_mismatch")
         need(gradients and all(bool(torch.isfinite(g).all().item()) for g in gradients),
              "fit_nonfinite_or_missing_gradient")
         changed = changed or any(bool((g != 0).any().item()) for g in gradients)
@@ -218,11 +362,18 @@ def fit_from_cached(records, feature_bytes, *, epochs=1, seed=SEED, device="cpu"
         for name, parameter in model.named_parameters() if not parameter.requires_grad),
         "fit_disabled_head_changed")
     model.eval()
+    final_state_sha256 = state_tensor_sha256(model.state_dict(), torch)
+    need(initial_state_sha256 != final_state_sha256, "fit_normalized_state_did_not_change")
     weights = io.BytesIO()
     # Own newly initialized model tensors only; this command has no load API.
     torch.save({name: value.detach().cpu() for name, value in model.state_dict().items()}, weights)
     return weights.getvalue(), losses, {"torch_version": str(torch.__version__),
         "model_architecture_id": model.model_architecture_id, "model_config": asdict(config),
+        "execution_variant": EXECUTION_VARIANT, "static_pool_geometry": STATIC_POOL_GEOMETRY,
+        "state_tensor_hash_contract": STATE_TENSOR_HASH_CONTRACT,
+        "initial_state_tensor_sha256": initial_state_sha256,
+        "final_state_tensor_sha256": final_state_sha256,
+        "device_verification": _determinism_environment(torch, device, actual_device),
         "parameter_update_verified": True, "disabled_head_parameters_unchanged": True,
         "device": device, "cuda_version": str(torch.version.cuda) if torch.version.cuda else None}
 
@@ -258,6 +409,10 @@ def train(args, *, now=None):
         "seed": args.seed, "epochs": args.epochs, "learning_rate": LEARNING_RATE,
         "batching": "single-whole-owner-batch", "initialization": "fresh-random-no-checkpoint-load",
         "augmentation": None, "disabled_heads": list(DISABLED_HEADS),
+        "execution_variant": EXECUTION_VARIANT, "static_pool_geometry": STATIC_POOL_GEOMETRY,
+        "state_tensor_hash_contract": STATE_TENSOR_HASH_CONTRACT,
+        "requested_compute_device": args.device, "strict_deterministic_algorithms": True,
+        "allow_tf32": False,
         "output_contract_version": OUTPUT_CONTRACT_VERSION, "feature_schema": FEATURE_SCHEMA.as_dict(),
         "label_source": "participant-confirmed-intent-with-self-assessed-match",
         "independent_human_reader_count": 0, "independent_ground_truth": False,
@@ -271,10 +426,17 @@ def train(args, *, now=None):
     weights, losses, environment = fit_from_cached(records, cached, epochs=args.epochs,
                                                   seed=args.seed, device=args.device)
     need(source_identity(args.expected_source_head) == head, "fit_source_changed_during_run")
+    need(environment["execution_variant"] == EXECUTION_VARIANT
+         and environment["state_tensor_hash_contract"] == STATE_TENSOR_HASH_CONTRACT,
+         "fit_execution_variant_not_observed")
     receipt = {"schema_version": RUN_VERSION, "run_protocol_sha256": protocol_sha256,
         "source_head": head, "record_count": len(records), "writer_count": 1,
         "prepared_manifest_sha256": args.expected_manifest_sha256,
         "research_weights_sha256": staging.sha(weights), "epoch_training_losses": losses,
+        "execution_variant": EXECUTION_VARIANT,
+        "state_tensor_hash_contract": STATE_TENSOR_HASH_CONTRACT,
+        "initial_state_tensor_sha256": environment["initial_state_tensor_sha256"],
+        "final_state_tensor_sha256": environment["final_state_tensor_sha256"],
         "training_losses_are_not_accuracy": True, "environment": environment,
         "fit_completed": True, "independent_human_reader_count": 0,
         "independent_ground_truth": False, "strict_corpus_eligible": False,

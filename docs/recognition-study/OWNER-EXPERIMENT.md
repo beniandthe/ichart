@@ -123,6 +123,25 @@ py -3 -B scripts/recognition_study/train_owner_experiment.py `
 
 Preparation completion and a successful fit receipt are separate results. Do not report a fit unless the actual PC ran it and published its artifact hashes. Test-only syntax/serialization checks or an unavailable Torch dependency are not GPU execution evidence.
 
+## Deterministic GPU verification
+
+The experimental runner uses the versioned `owner-confirmed-static-avgpool-v1` execution variant. For the fixed feature shapes, the trajectory encoder reaches length 64 and averages eight disjoint groups of eight values; the raster encoder reaches 12 by 32 and averages a 3 by 8 grid of disjoint 4 by 4 windows. These replace the instantiated experimental model's parameter-free adaptive pools. The runner checks the expected modules and shapes. The shared model and normal corpus pipeline retain their existing architecture contract.
+
+Keep deterministic algorithms enabled with errors enforced, deterministic cuDNN enabled, cuDNN benchmarking disabled and the recorded precision settings. The runner refuses an inherited `TORCH_ALLOW_TF32_CUBLAS_OVERRIDE=1`, which conflicts with its no-TF32 protocol; remove that override in this process before retrying. It records the relevant precision environment and observed backend flags. Configure the cuBLAS workspace before starting the native test or fit process:
+
+```powershell
+$env:CUBLAS_WORKSPACE_CONFIG = ':4096:8'
+py -3 -B -m unittest discover -s scripts/recognition_study -p 'test_*.py' -v
+```
+
+Use the PC's existing PyTorch environment. The CPU pool-equivalence and full-model gradient tests must execute. On the target GPU, the CUDA test must also execute and pass; a CUDA skip or CPU fallback does not verify this GPU path. Unexpected shapes, missing deterministic implementations and device mismatches remain failures.
+
+For the actual ten-capture check, run two separate one-epoch fits with seed 17 and `--device cuda`, using the same exact source, prepared manifest and recipe. Before **each** fit, fetch a new authoritative same-capture-set export into a new private directory and supply its new hash bindings. Use separate fit output directories, such as `owner-first10-gpu-fit-001` and `owner-first10-gpu-fit-002`, preserving the CPU baseline and all previous attempts. A previously prepared pack can be reused only when its exact integrity and implementation checks still pass under this source.
+
+Compare the two fit receipts: both must prove that parameters, inputs, losses and gradients used CUDA, record the actual GPU and determinism settings, and report finite losses, changed learned parameters and unchanged disabled-head parameters. Require identical loss sequences and identical canonical state-tensor SHA-256 values. This digest binds sorted tensor names, dtypes, shapes and raw tensor bytes; the separate serialized weights-file digest serves artifact integrity. Matching serialization digests alone are not the repeatability check.
+
+The comparison establishes observed repeatability on the recorded hardware/software configuration. It does not promise bitwise CPU/GPU equality or reproducibility across future library, driver or hardware changes. The labels remain owner-confirmed development evidence with the same independent-review and production restrictions.
+
 ## Interpretation and independent review
 
 This path permits an explicitly scoped owner-confirmed development experiment; it does not waive independent-reader requirements for the normal corpus. The owner remains one development writer across all aliases. The adapter does not certify the separate legacy alias registry, and these outputs must not be silently mixed into calibration, independent-writer evaluation or the normal full corpus. Preserve the older datasets and 325-sample same-owner descriptive evaluation byte for byte; they cannot establish independent-writer performance after owner training.
