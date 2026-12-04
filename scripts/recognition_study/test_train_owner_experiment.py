@@ -255,7 +255,7 @@ class OwnerExperimentPreflightIntegrationTests(unittest.TestCase):
         original_expanduser = Path.expanduser
         actual_batch = self.fixture.batch
         def expand(path):
-            return actual_batch if str(path) == "~/original-batch" else original_expanduser(path)
+            return actual_batch if path.as_posix() == "~/original-batch" else original_expanduser(path)
         with mock.patch.object(Path, "expanduser", autospec=True, side_effect=expand), \
              mock.patch.object(fit, "source_identity", return_value="a" * 40), \
              mock.patch.object(fit, "fit_from_cached") as actual_fit:

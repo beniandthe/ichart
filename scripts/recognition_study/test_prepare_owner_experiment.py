@@ -232,7 +232,7 @@ class OwnerExperimentPreparationTests(unittest.TestCase):
     def test_tilde_source_alias_does_not_bypass_overlap_guard(self):
         original_expanduser = Path.expanduser
         def expand(path):
-            return self.old_batch if str(path) == "~/original-batch" else original_expanduser(path)
+            return self.old_batch if path.as_posix() == "~/original-batch" else original_expanduser(path)
         with mock.patch.object(Path, "expanduser", expand):
             with self.assertRaisesRegex(experiment.ExperimentError, "output_overlaps_private_source"):
                 experiment._no_overlap(self.old_batch / "child", [Path("~/original-batch")])
