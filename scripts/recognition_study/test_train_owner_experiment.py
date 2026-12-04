@@ -12,6 +12,12 @@ import train_owner_experiment as fit
 import stage_capture_export as staging
 from ichart_recognition_ml.features import InkPoint, InkStroke, encode_feature_artifacts
 
+TORCH_AVAILABLE = importlib.util.find_spec("torch") is not None
+
+
+def _cuda_available():
+    return TORCH_AVAILABLE and fit.importlib.import_module("torch").cuda.is_available()
+
 
 class OwnerExperimentFitTests(unittest.TestCase):
     def setUp(self):
@@ -132,6 +138,108 @@ class OwnerExperimentFitTests(unittest.TestCase):
             with self.assertRaisesRegex(fit.FitError, "torch_not_installed"):
                 fit.fit_from_cached(self.rows, self.features)
 
+    def test_conflicting_tf32_override_refuses_before_torch_import_on_any_device(self):
+        for device in ("cpu", "cuda"):
+            with self.subTest(device=device), \
+                 mock.patch.dict(fit.os.environ, {"TORCH_ALLOW_TF32_CUBLAS_OVERRIDE": "1"}), \
+                 mock.patch.object(fit.importlib, "import_module") as importer:
+                with self.assertRaisesRegex(fit.FitError, "conflicting_tf32_cublas_override"):
+                    fit.fit_from_cached(self.rows, self.features, device=device)
+                importer.assert_not_called()
+
+    def test_execution_variant_is_separate_from_shared_model_identity(self):
+        self.assertEqual(fit.EXECUTION_VARIANT, "owner-confirmed-static-avgpool-v1")
+        self.assertEqual(fit.STATIC_POOL_GEOMETRY["trajectory"]["kernel"], [8])
+        self.assertEqual(fit.STATIC_POOL_GEOMETRY["raster"]["kernel"], [4, 4])
+
+    @unittest.skipUnless(TORCH_AVAILABLE, "native Torch unavailable; run on PC")
+    def test_native_static_pool_forward_and_backward_match_adaptive_float32_and_float64(self):
+        torch = fit.importlib.import_module("torch")
+        generator = torch.Generator().manual_seed(83)
+        for dtype in (torch.float64, torch.float32):
+            tolerance = 1e-12 if dtype == torch.float64 else 1e-6
+            for spatial, target in (((64,), (8,)), ((12, 32), (3, 8))):
+                with self.subTest(spatial=spatial, dtype=dtype):
+                    original = torch.randn((2, 3, *spatial), dtype=dtype,
+                                           generator=generator, requires_grad=True)
+                    replacement = original.detach().clone().requires_grad_(True)
+                    adaptive = (torch.nn.AdaptiveAvgPool1d(target[0]) if len(spatial) == 1
+                                else torch.nn.AdaptiveAvgPool2d(target))
+                    checked = fit.checked_static_pool(torch, spatial, target, 3)
+                    expected, actual = adaptive(original), checked(replacement)
+                    torch.testing.assert_close(actual, expected, rtol=tolerance, atol=tolerance)
+                    upstream = torch.randn(expected.shape, dtype=dtype, generator=generator)
+                    (expected * upstream).sum().backward()
+                    (actual * upstream).sum().backward()
+                    torch.testing.assert_close(replacement.grad, original.grad,
+                                               rtol=tolerance, atol=tolerance)
+                    self.assertFalse(list(checked.parameters()))
+
+    @unittest.skipUnless(TORCH_AVAILABLE, "native Torch unavailable; run on PC")
+    def test_native_cloned_model_outputs_gradients_and_state_signature_match(self):
+        torch = fit.importlib.import_module("torch")
+        from ichart_recognition_ml.models.dual_view import DualViewChordModel, DualViewModelConfig
+        torch.manual_seed(29)
+        config = DualViewModelConfig(trajectory_channels=4, raster_channels=4, fused_width=16, dropout=0.0)
+        adaptive = DualViewChordModel(config)
+        static = deepcopy(adaptive)
+        state_before = {name: tensor.clone() for name, tensor in static.state_dict().items()}
+        fit.install_experimental_static_pooling(static, torch)
+        self.assertEqual(list(state_before), list(static.state_dict()))
+        for name, tensor in static.state_dict().items():
+            self.assertEqual(tensor.shape, state_before[name].shape)
+            self.assertTrue(torch.equal(tensor, state_before[name]))
+        trajectory = torch.randn((2, 1, 256, 10))
+        raster = torch.rand((2, 96, 256, 1))
+        expected, actual = adaptive(trajectory, raster), static(trajectory, raster)
+        for name in expected:
+            torch.testing.assert_close(actual[name], expected[name], rtol=1e-5, atol=1e-6)
+        fit._masked_loss(expected, self.rows, torch).backward()
+        fit._masked_loss(actual, self.rows, torch).backward()
+        error_squared, reference_squared = 0.0, 0.0
+        for (name, old), (new_name, new) in zip(adaptive.named_parameters(), static.named_parameters()):
+            self.assertEqual(name, new_name)
+            if old.grad is None:
+                self.assertIsNone(new.grad)
+            else:
+                torch.testing.assert_close(new.grad, old.grad, rtol=5e-4, atol=2e-6)
+                error_squared += float(((new.grad - old.grad).double() ** 2).sum().item())
+                reference_squared += float((old.grad.double() ** 2).sum().item())
+        self.assertLessEqual(error_squared ** 0.5, 1e-4 * max(reference_squared ** 0.5, 1e-12))
+
+    @unittest.skipUnless(TORCH_AVAILABLE, "native Torch unavailable; run on PC")
+    def test_native_static_pool_rejects_wrong_shape_and_architecture_contract(self):
+        torch = fit.importlib.import_module("torch")
+        from ichart_recognition_ml.models.dual_view import DualViewChordModel, DualViewModelConfig
+        checked = fit.checked_static_pool(torch, (64,), (8,), 3)
+        for shape in ((2, 3, 63), (2, 4, 64), (2, 3, 8, 8)):
+            with self.assertRaisesRegex(fit.FitError, "experimental_pool_input_shape_changed"):
+                checked(torch.zeros(shape))
+        with self.assertRaisesRegex(fit.FitError, "nondivisible_static_pool_contract"):
+            fit.checked_static_pool(torch, (63,), (8,), 3)
+        model = DualViewChordModel(DualViewModelConfig(dropout=0.0))
+        model.raster_encoder[-1] = torch.nn.AdaptiveAvgPool2d((3, 7))
+        with self.assertRaisesRegex(fit.FitError, "experimental_adaptive_pool_contract_changed"):
+            fit.install_experimental_static_pooling(model, torch)
+        model.raster_encoder[-1] = torch.nn.AvgPool2d(4)
+        with self.assertRaisesRegex(fit.FitError, "experimental_adaptive_pool_contract_changed"):
+            fit.install_experimental_static_pooling(model, torch)
+
+    @unittest.skipUnless(TORCH_AVAILABLE, "native Torch unavailable; run on PC")
+    def test_native_state_tensor_hash_ignores_mapping_storage_and_pickle_container(self):
+        torch = fit.importlib.import_module("torch")
+        values = torch.tensor([1.0, 2.0, 3.0, 4.0])
+        state = {"b": values[1:3], "a": values.reshape(2, 2)}
+        rearranged = {"a": values.reshape(2, 2).clone(), "b": torch.tensor([2.0, 3.0])}
+        digest = fit.state_tensor_sha256(state, torch)
+        self.assertEqual(digest, fit.state_tensor_sha256(rearranged, torch))
+        self.assertNotEqual(digest, fit.state_tensor_sha256({"a": values, "b": state["b"]}, torch))
+        self.assertNotEqual(digest, fit.state_tensor_sha256({"a": state["a"], "b": torch.tensor([2.0, 4.0])}, torch))
+        with self.assertRaisesRegex(fit.FitError, "unsupported_state_tensor_type"):
+            fit.state_tensor_sha256({"a": values.double()}, torch)
+        with self.assertRaisesRegex(fit.FitError, "nonfinite_state_tensor"):
+            fit.state_tensor_sha256({"a": torch.tensor([float("nan")])}, torch)
+
     @unittest.skipUnless(importlib.util.find_spec("torch"), "native Torch unavailable; run on PC")
     def test_native_cpu_synthetic_fit_updates_weights_with_finite_loss(self):
         weights, losses, environment = fit.fit_from_cached(self.rows, self.features, epochs=1)
@@ -140,6 +248,36 @@ class OwnerExperimentFitTests(unittest.TestCase):
         self.assertTrue(environment["parameter_update_verified"])
         self.assertTrue(environment["disabled_head_parameters_unchanged"])
         self.assertTrue(all(fit.math.isfinite(item) for item in losses))
+        self.assertEqual(environment["execution_variant"], fit.EXECUTION_VARIANT)
+        self.assertNotEqual(environment["initial_state_tensor_sha256"], environment["final_state_tensor_sha256"])
+        proof = environment["device_verification"]
+        self.assertEqual(proof["requested_device"], "cpu")
+        self.assertEqual(proof["actual_compute_device"], "cpu")
+        self.assertTrue(proof["deterministic_algorithms_enabled"])
+        self.assertFalse(proof["deterministic_warn_only"])
+
+    @unittest.skipUnless(_cuda_available(), "native CUDA unavailable; GPU proof requires PC CUDA")
+    def test_native_cuda_repeat_fit_is_bitwise_deterministic_on_requested_device(self):
+        results = [fit.fit_from_cached(self.rows, self.features, epochs=1, seed=17, device="cuda")
+                   for _ in range(2)]
+        self.assertEqual(results[0][1], results[1][1])
+        first, second = results[0][2], results[1][2]
+        self.assertEqual(first["initial_state_tensor_sha256"], second["initial_state_tensor_sha256"])
+        self.assertEqual(first["final_state_tensor_sha256"], second["final_state_tensor_sha256"])
+        self.assertNotEqual(first["initial_state_tensor_sha256"], first["final_state_tensor_sha256"])
+        for environment in (first, second):
+            proof = environment["device_verification"]
+            self.assertEqual(proof["requested_device"], "cuda")
+            self.assertTrue(proof["actual_compute_device"].startswith("cuda:"))
+            self.assertIsNotNone(proof["cuda_device"])
+            self.assertTrue(proof["all_compute_on_requested_device_verified"])
+            self.assertTrue(proof["deterministic_algorithms_enabled"])
+            self.assertFalse(proof["deterministic_warn_only"])
+            self.assertFalse(proof["cudnn_benchmark"])
+            self.assertTrue(proof["cudnn_deterministic"])
+            self.assertFalse(proof["cuda_matmul_allow_tf32"])
+            self.assertFalse(proof["cudnn_allow_tf32"])
+            self.assertIn(proof["cublas_workspace_config"], (":4096:8", ":16:8"))
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "native Torch unavailable; run on PC")
     def test_native_masked_loss_does_not_backpropagate_disabled_or_missing_heads(self):
@@ -207,7 +345,11 @@ class OwnerExperimentPreflightIntegrationTests(unittest.TestCase):
 
     def test_complete_source_preflight_publishes_only_separate_research_artifacts(self):
         with mock.patch.object(fit, "source_identity", return_value="a" * 40), \
-             mock.patch.object(fit, "fit_from_cached", return_value=(b"synthetic-fit-test-not-model", [1.0], {"test": True})) as actual_fit:
+             mock.patch.object(fit, "fit_from_cached", return_value=(b"synthetic-fit-test-not-model", [1.0], {
+                 "test": True, "execution_variant": fit.EXECUTION_VARIANT,
+                 "state_tensor_hash_contract": fit.STATE_TENSOR_HASH_CONTRACT,
+                 "initial_state_tensor_sha256": "1" * 64,
+                 "final_state_tensor_sha256": "2" * 64})) as actual_fit:
             receipt = fit.train(self.args, now=self.now)
         actual_fit.assert_called_once()
         self.assertTrue(receipt["fit_completed"])
@@ -222,6 +364,10 @@ class OwnerExperimentPreflightIntegrationTests(unittest.TestCase):
         self.assertEqual(protocol["disabled_heads"], ["validity", "kind"])
         self.assertEqual(protocol["authorization_snapshot_at"], self.now.isoformat())
         self.assertEqual(protocol["initialization"], "fresh-random-no-checkpoint-load")
+        self.assertEqual(protocol["execution_variant"], fit.EXECUTION_VARIANT)
+        self.assertEqual(receipt["execution_variant"], fit.EXECUTION_VARIANT)
+        self.assertEqual(receipt["state_tensor_hash_contract"], fit.STATE_TENSOR_HASH_CONTRACT)
+        self.assertEqual(receipt["final_state_tensor_sha256"], "2" * 64)
         self.assertEqual(receipt["run_protocol_sha256"],
                          staging.sha((self.args.output_dir / "run-protocol.json").read_bytes()))
 
