@@ -4,6 +4,8 @@ Use `scripts/recognition_study/fetch_capture_export.py` to retrieve **one explic
 
 This path collects evidence for review. It does not make a training corpus, run training, change a model, deploy a function, or alter consent. Existing training on independently eligible, annotated data can continue separately.
 
+After the writer has saved an actual review, [owner-confirmed development experiments](OWNER-EXPERIMENT.md) provide a separate, explicitly provisional input for isolated offline research. That format preserves the strict corpus eligibility flags as false and requires fresh consent reconciliation. It does not replace independent reviews or qualify calibration, sealed evaluation or a shipping model.
+
 ## Scope and provenance
 
 The initial resumed batch is the owner's explicitly consented **first ten isolated-chord tickets from `coverage-pilot-v2`**, in the standalone `com.ichart.recognitionstudy` app. An export operator must confirm the exact grant UUID belongs to this authorized batch before executing SQL. Do not include another writer, another grant, or realistic-row tickets merely to reach ten records. Both SQL and staging restrict this pilot to ordinals 0–9 and isolated-chord prompts in that plan. The SQL restricts one exact grant and defaults to ten received captures; it can export fewer when fewer have arrived. It does not authorize collection or export by itself. A broader intake needs a deliberate scope change and review.
