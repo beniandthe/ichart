@@ -204,6 +204,9 @@ class WholeChordReviewTests(unittest.TestCase):
         receipt = self.merge([])
         self.assertEqual(receipt["pending_review_count"], 2)
         self.assertEqual(receipt["declared_complete_review_count"], 0)
+        self.assertEqual(receipt["declared_writer_reviewed_count"], 0)
+        self.assertEqual(receipt["declared_writer_prompt_confirmed_count"], 0)
+        self.assertFalse(receipt["participant_facts_complete"])
         self.assertFalse(receipt["training_ready"])
 
     def test_writer_only_roundtrip_keeps_unresolved_and_original_immutable(self):
@@ -211,6 +214,9 @@ class WholeChordReviewTests(unittest.TestCase):
         receipt = self.merge([self.sidecar()], self.root / "merged")
         rows = [json.loads(line) for line in (self.root / "merged/merged-evidence.jsonl").read_text().splitlines()]
         self.assertEqual(receipt["declared_complete_review_count"], 0)
+        self.assertEqual(receipt["declared_writer_reviewed_count"], 2)
+        self.assertEqual(receipt["declared_writer_prompt_confirmed_count"], 2)
+        self.assertTrue(receipt["participant_facts_complete"])
         for row in rows:
             self.assertEqual(row["declared_resolution"], "pending")
             self.assertIsNone(row["declared_visible_result"])
@@ -225,7 +231,10 @@ class WholeChordReviewTests(unittest.TestCase):
         card.update(outcome="not-collected", canonical_label=None, own_handwriting=None,
                     prompt_matches=None, recorded_at=None)
         self.validate(value)
-        self.assertEqual(self.merge([value])["pending_review_count"], 2)
+        receipt = self.merge([value])
+        self.assertEqual(receipt["pending_review_count"], 2)
+        self.assertEqual(receipt["declared_writer_reviewed_count"], 1)
+        self.assertEqual(receipt["declared_writer_prompt_confirmed_count"], 1)
         card["own_handwriting"] = False
         with self.assertRaisesRegex(review.ReviewError, "uncollected_card_claims_evidence"):
             self.validate(value)

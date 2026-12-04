@@ -460,7 +460,15 @@ def merge_reviews(batch_dir, export_path, manifest_sha, capture_set_sha, review_
                            declared_resolution=resolution, declared_visible_result=list(result) if result is not None else None,
                            review_evidence_complete=not blockers, review_blockers=blockers,
                            ground_truth_frozen=False, split_assignment=None, eligibility=dict(staging.ELIGIBILITY)))
+    writer_cards = [row["evidence"]["writer"][0]["card"] for row in merged if row["evidence"]["writer"]]
+    participant_complete = bool(groups["writer"] and all(
+        groups["writer"][0]["participant"][key] is not None for key in ("handedness", "pencil_experience")))
     receipt = dict(schema_version=MERGE_VERSION, record_count=len(records), review_file_count=len(reviews),
+                   declared_writer_reviewed_count=sum(c["outcome"] != "not-collected" for c in writer_cards),
+                   declared_writer_prompt_confirmed_count=sum(
+                       c["outcome"] == "canonical-notation" and c["own_handwriting"] is True
+                       and c["prompt_matches"] is True for c in writer_cards),
+                   participant_facts_complete=participant_complete,
                    declared_complete_review_count=sum(r["review_evidence_complete"] for r in merged),
                    pending_review_count=sum(not r["review_evidence_complete"] for r in merged),
                    reviewer_attestations_independently_verified=False,
