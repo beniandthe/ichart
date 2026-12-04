@@ -124,6 +124,8 @@ The console prints only counts, eligibility flags and integrity hashes suitable 
 
 ## Review before any training use
 
+Use the [private whole-chord review workflow](PC-REVIEW.md) to collect separate writer confirmations and blind reader transcriptions into hash-bound review files. The older blind-ink ownership and single-symbol pages are viewing aids for their respective engineering protocols; their downloads are not whole-chord transcriptions. Review collection and validation do not change corpus eligibility or establish continuing consent.
+
 Copy the review template to a separate private annotation file so the immutable staged batch remains verifiable. Inspect the captured strokes. Record the actual observed chord label or a clear unreadable/negative outcome, who confirmed it and when, and the source-row digest. The owner can confirm what they actually wrote; a prompted `C7` is not proof that the capture contains a readable `C7`. A single owner's confirmation is not two independent reader transcriptions. Leave reader and adjudication evidence absent unless those reviews really occurred.
 
 Fresh captures remain **ineligible for training, calibration and sealed evaluation** until a separately reviewed corpus conversion validates real annotation evidence, the study's current eligibility contract and a stable writer split registry. Do not toggle the staging manifest's eligibility flags, invent reader IDs or set `ground_truth_frozen=true` to satisfy a validator. The staging schema deliberately differs from `CorpusRecord` and does not provide a direct training command. A later private adapter must preserve explicit weak/self-confirmed provenance where allowed and must not treat an existing owner as a new independent writer.
