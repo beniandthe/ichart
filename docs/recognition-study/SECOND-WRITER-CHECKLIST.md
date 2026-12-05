@@ -2,28 +2,41 @@
 
 This checklist governs any handwriting samples from a second participant (non-owner donor). It contains no personal identifiers, credentials, or capture data.
 
-## 1. Separate Explicit Study Consent (Required Before Collection)
-- The owner's personal capture consent (`personal-capture-consent-v1.txt`) covers **only** the owner's own handwriting; it does **not** authorize collecting or processing another person's ink.
-- Present a separate participant consent version to the second writer, capture their explicit signed consent in a **distinct consent record / grant** with its own `signed_grant_sha256`, `policy_presentation_sha256`, retention deadline, and withdrawal/deletion path.
-- Never bundle the second writer's captures into the owner's grant (`24031caab5cefea8e2f639c3f17253512346578d149e7e86c6260d4fb86a5ed9`) or into `owner-first10-fetch-001`.
+> **Readiness status:** Actual donor account setup, server-authored consent/grant issuance, and private writer-registry onboarding remain **unverified**. This checklist does **not** clear collection; separate Mac onboarding verification is required before any second-writer capture session begins.
 
-## 2. Distinct Protected Writer Identity
-- Generate and bind a new protected `writer_id_hash` for the second writer; never reuse or alias any of the 12 reconciled owner aliases (`fb37a1fa...`) or any UJI writer hash.
-- Register the new protected `writer_id_hash` in a private versioned writer/split registry (outside Git/mesh) with verified zero cross-split collisions.
-- Collect truthful participant and device provenance directly from the donor (`handedness`, `pencil_experience`, `device_performance_class`) rather than copying owner metadata or guessing missing strata.
+## 1. Server-Issued Identity & Applicable Study Consent (Required Before Collection)
+- The owner's personal capture consent covers **only** the owner's own handwriting; it does **not** authorize collecting or processing another person's ink.
+- The donor must sign in with their **own authenticated account** so the backend issues a **server-authored consent record and protected writer ID** bound to a trusted export hash.
+  - Never invent a local writer hash.
+  - Never borrow the owner's account or bundle a second writer's captures into the owner's grant or `owner-first10-fetch-001`.
+- Present the **applicable server-enabled study consent presentation** to the donor and capture their explicit acceptance in a **distinct consent record / grant** with its own `signed_grant_sha256`, `policy_presentation_sha256`, retention deadline, and withdrawal/deletion path.
+  - Obtaining a distinct participant acceptance/grant does **not** automatically require a new policy version; any new policy rollout is separately scoped and authorized.
 
-## 3. Declare Intended Split Before Any Training or Model Selection
-- Assign the second writer's permanent split role **before** any training, tuning, or inspection:
-  - **Recommended default:** Reserve as an **untouched independent `sealed-evaluation` candidate** (Windows currently has `0` non-owner natural iPad writers for an unseen-writer benchmark).
-  - If reserved for `sealed-evaluation`, **never** train on, adapt to, select hyperparameters on, or inspect their samples during development.
-  - If instead assigned to `calibration` or `development`, lock that single role permanently across all future corpora; never split one writer across roles.
+## 2. Distinct Protected Writer Identity & Observed Technical Provenance
+- Bind the donor's server-issued protected `writer_id_hash` in a private versioned writer/split registry (outside Git/mesh) with verified zero cross-split collisions.
+- Privately reconcile physical-person aliases in that private registry so one physical person is never split across roles under multiple accounts or aliases.
+- Separate self-reported participant facts from observed technical provenance:
+  - **Donor self-report:** Collect participant facts such as `handedness` and Apple Pencil use (`pencil_experience`) directly from the donor rather than copying owner metadata.
+  - **Observed protocol evidence:** Populate technical provenance (`device_performance_class`, app build / `client_app_context`, `recognition_pipeline_version`, `leakage_check_version`) only from observed capture/app protocol evidence—never from donor guesses or copied owner defaults; leave unobserved technical fields explicitly `null` until captured by protocol.
+
+## 3. Declare Intended Split Candidate Before Any Training or Model Selection
+- Assign and lock the second writer's permanent split role **privately before** any exposure, training, tuning, or inspection:
+  - **Recommended default:** Reserve privately as an **untouched independent `sealed-evaluation` candidate** (Windows currently has `0` non-owner natural iPad writers for an unseen-writer benchmark).
+  - Reserving a writer as a `sealed-evaluation` **candidate** is **not** qualified benchmark admission; full corpus/reader/consent/leakage qualification is still required before any benchmark claim.
+  - While reserved as a `sealed-evaluation` candidate, **never** expose the samples to development engineers, and **never** train on, adapt to, select hyperparameters on, or inspect them during development.
+  - If instead assigned to `calibration` or `development`, lock that single role permanently across all future corpora; never split one physical writer across roles.
 - Keep all second-writer samples completely outside `owner-confirmed-study-development-v1` experiments.
 
-## 4. Independent Human Review & Eligibility Gates
+## 4. Authorized Blind Curation & Eligibility Gates
 - Having a second handwriting donor does **not** by itself satisfy the strict `CorpusRecord` (`writer-independent-ground-truth-v2`) two-independent-human-reader gate.
-- Before strict corpus admission or benchmark reporting, second-writer captures still require:
+- Authorized blind curation is permitted for `sealed-evaluation` candidates **only** while keeping development engineers blind to the candidate samples.
+- Current owner/tooling consent does **not** authorize arbitrary external readers. Any human reader access must:
+  1. Have an explicit consent basis covering reader review,
+  2. Exclude the writer themselves from independent-reader roles, and
+  3. Present ink without prompted-intent text, without model hints, and without other readers' answers.
+- Before strict corpus admission or qualified benchmark reporting, second-writer captures still require:
   1. Per-card writer confirmation (using whole-chord review tooling),
-  2. Two distinct music-literate human reader transcriptions (plus a distinct adjudicator on disagreement),
+  2. Two distinct authorized blind music-literate human reader transcriptions (plus a distinct adjudicator on disagreement),
   3. Fresh exact-batch consent/retention/deletion reconciliation at admission time,
   4. Duplicate/geometry leakage verification against all existing datasets, and
   5. A reviewed staging-to-`CorpusRecord` adapter leaving all eligibility flags `false` until every gate passes.
