@@ -30,7 +30,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / "supabase/migrations"
-QA_MIGRATION = "20261205144547_qa_pro_access_grants.sql"
+QA_MIGRATION = "20261205152335_qa_pro_access_grants.sql"
 TAIL = [
     "20261015203728_free_pro_access.sql",
     "20261015232153_voluntary_free_pro_beta.sql",

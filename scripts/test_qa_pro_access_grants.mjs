@@ -15,7 +15,7 @@ assert.equal(JSON.parse(await readFile(new URL("../package.json", pathToFileURL(
 const { PGlite } = await import(pathToFileURL(modulePath).href);
 const { pgcrypto } = await import(new URL("./contrib/pgcrypto.js", pathToFileURL(modulePath)).href);
 const directory = new URL("../supabase/migrations/", import.meta.url);
-const candidate = "20261205144547_qa_pro_access_grants.sql";
+const candidate = "20261205152335_qa_pro_access_grants.sql";
 const laterPrerequisites = [
   "20261015203728_free_pro_access.sql",
   "20261015232153_voluntary_free_pro_beta.sql",
