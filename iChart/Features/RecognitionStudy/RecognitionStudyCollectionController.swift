@@ -98,6 +98,15 @@ final class RecognitionStudyCollectionController: ObservableObject {
     }
     var grantIsExpired: Bool { grantExpiresAt.map { $0 <= Date() } ?? false }
     var canCapture: Bool { hasActiveConsent && !isWithdrawn && currentTicket != nil && !isBusy && !grantIsExpired }
+    /// Account deletion is separate from study withdrawal. A never-enrolled
+    /// account may also delete itself after a verified status read; it must not
+    /// accept the study merely to gain access to account deletion.
+    var canRequestAccountDeletion: Bool {
+        guard auth.isSignedIn, let owner = auth.userID, accountID == owner,
+              !isBusy, errorMessage == nil, pendingCountIsKnown, pendingCount == 0,
+              !hasActiveConsent else { return false }
+        return consent?.status == .withdrawn || (policy != nil && consent == nil)
+    }
 
     func canSubmit(orientation: RecognitionStudyObservedOrientation) -> Bool {
         canCapture && currentTicket?.requestedOrientation.rawValue == orientation.rawValue

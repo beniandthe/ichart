@@ -1,5 +1,7 @@
 # Blind-reader access terms — review package
 
+> Parked external-reader proposal. Current owner-only review and development/training use the existing owner/tooling consent scope; see [SINGLE-REVIEWER-ENROLLMENT.md](SINGLE-REVIEWER-ENROLLMENT.md). Two independent readers and this broader draft are not prerequisites for that user-authorized route.
+
 **DRAFT — NOT APPROVED, NOT DEPLOYED, NOT ACTIVE.** The participant-facing draft is [blind-reader-access-consent-DRAFT.txt](blind-reader-access-consent-DRAFT.txt). It is a review artifact, not a consent event, rollout request, invitation, reviewer authorization or collection clearance.
 
 The existing presentation `personal-capture-20261202-v1` permits access by the project owner and authorized research tooling. It does not establish external human-reader permission. The new draft states the proposed additional human access explicitly. The active text, app plist, server policy, migrations and acceptance code are unchanged by this package.

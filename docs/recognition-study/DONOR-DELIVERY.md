@@ -1,5 +1,7 @@
 # Standalone donor app delivery
 
+> For the prepared build 56 delivery inputs, see [STANDALONE-DELIVERY-CANDIDATE.md](STANDALONE-DELIVERY-CANDIDATE.md). Current owner-only enrollment uses [SINGLE-REVIEWER-ENROLLMENT.md](SINGLE-REVIEWER-ENROLLMENT.md); the earlier broader reader-access draft is not required for that route.
+
 Status: **reviewable delivery plan; no app delivery or enrollment is authorized by this file.**
 
 The donor uses their own iPad and does not currently have Recognition Study installed. Keep the owner's iPad session untouched. Installing the main iChart app does not install the separate study app.

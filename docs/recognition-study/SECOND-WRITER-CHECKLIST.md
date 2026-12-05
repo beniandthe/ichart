@@ -1,6 +1,6 @@
 # Second-Writer Consent, Writer-Identity, and Split Checklist
 
-This checklist governs any handwriting samples from a second participant (non-owner donor). It contains no personal identifiers, credentials, or capture data.
+This checklist preserves the strict benchmark and earlier sealed-candidate plan for a non-owner donor. It contains no personal identifiers, credentials, or capture data. For current owner-reviewed development/training, use [SINGLE-REVIEWER-ENROLLMENT.md](SINGLE-REVIEWER-ENROLLMENT.md): the user authorized one owner review for that route, so the two-reader benchmark rule below is not its enrollment or training gate. Account, participant consent, protected identity, private development reservation and truthful provenance remain necessary.
 
 > **Readiness status:** Actual donor account setup, server-authored consent/grant issuance, and private writer-registry onboarding remain **unverified**. This checklist does **not** clear collection; separate Mac onboarding verification is required before any second-writer capture session begins.
 

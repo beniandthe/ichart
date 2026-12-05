@@ -1,0 +1,34 @@
+RecognitionStudy: optional handwriting for offline development
+Candidate version: single-reviewer-development-20261205-v1
+
+PARKED OPTIONAL REVISION — NOT THE CURRENT APP OR SERVER PRESENTATION
+The current personal-capture presentation already permits review by the project owner and authorized research tooling for offline development and training. This optional revision is not required to enroll a new donor under that existing scope. It grants no permission until a separately reviewed app/server transition presents and enables these exact bytes and the participant explicitly accepts them.
+
+Purpose and choice
+This separate RecognitionStudy app collects new prompted chord cards that you choose to contribute to develop, train and test iChart's offline handwriting recognizer. Participation is optional and does not change access to the main iChart app. Declining keeps study collection off. Existing charts, Free Ink, backups and earlier engineering sessions are excluded.
+
+What is collected
+When you explicitly accept the enabled presentation and save a study card, the app sends its normalized Pencil stroke trajectory, including point geometry and timing where available, canvas and orientation information, app and operating-system versions, prompt and signed session identifiers to iChart's restricted Supabase study storage. Private session metadata may also record observed device/build and processing facts, along with handedness and Apple Pencil experience you choose to report. Missing facts are not guessed.
+
+Use your own signed-in account and contribute only your own handwriting. A protected writer identifier keeps one person's writing together across accounts or datasets and supports withdrawal. The data is pseudonymous, not anonymous. Do not write names, contact details or other personal information on cards. Confirm that a card matches its prompt before saving; clear and rewrite a mismatched card.
+
+Owner review and offline development
+The iChart project owner may download contributed cards to the project's restricted Mac and Windows research machines, review and label them, prepare development datasets, and train or test offline models using those datasets. Authorized research tooling may assist with this work. The project records the actual single human reviewer and the evidence used; a single review does not establish independent ground truth or a benchmark result.
+
+This development route does not require two additional human reviewers. It does not authorize arbitrary external reviewers, public release of handwriting or individual labels, uploading cards to another service, or use by a cloud recognition vendor. It does not enable API recognition. A contributed card or trained model is not automatically approved for use in the main iChart app.
+
+Writer role and results
+This presentation concerns a declared development role. Once a person's writing is used for development, training, tuning or model selection, that person's data cannot also serve as an untouched independent-writer test set. The project preserves writer-role and provenance records and reports development results as such. Different data-use roles require their own reviewed plan before collection or exposure.
+
+Retention and private copies
+The server sets a 12-month retention deadline for each raw capture and purges expired captures when its scheduled purge next completes successfully. The project owner must remove downloaded raw-card copies and linked card-level research/review data when no longer needed and no later than the corresponding server capture's retention deadline. Server purge does not automatically erase local files; the owner must track and reconcile those copies separately. Restricted account, consent, writer-role, receipt and deletion metadata may remain for integrity, withdrawal and audit purposes.
+
+Withdrawal and contact
+Use Withdraw & Delete Study Data to stop collection, delete this app's pending upload data, request deletion of raw server captures and revoke outstanding grants. If offline, collection stays blocked while the request remains pending until you sign in and retry. Server deletion is complete only when the app shows its acknowledgement.
+
+The project owner must separately stop further review/training use and reconcile downloaded cards, labels, review jobs and derived datasets. Withdrawal does not promise removal of information already learned by trained models; those models require separate review before further use. For questions or help locating a withdrawal request, contact support@useichart.com and identify the request as RecognitionStudy. Do not send passwords or handwriting attachments. A new presentation never retroactively enrolls earlier captures or rewrites an earlier consent record.
+
+Explicit authorization
+I choose to contribute the new raw-stroke cards I submit for the stated offline development uses, including review and labeling by the iChart project owner and processing by authorized research tooling. I understand the protected writer mapping, development role, retention and withdrawal limits, and that participation is optional.
+
+The authorization checkbox starts off. Installation, account creation, sign-in, verbal agreement, diagnostic telemetry permission and chart-backup permission are not study acceptance. Only the participant's explicit acceptance of the exact enabled presentation in the app authorizes that scope.

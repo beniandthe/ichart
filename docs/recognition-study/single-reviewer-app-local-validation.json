@@ -1,0 +1,62 @@
+{
+  "schema_version": "single-reviewer-study-app-local-validation-v1",
+  "observed_at": "2026-12-05T23:28:40.777082+00:00",
+  "source_parent": "b64f92a0b656f3c8db9dc8040ce1bc8b15b270d6",
+  "build": {
+    "bundle_id": "com.ichart.recognitionstudy",
+    "version": "1.2.2",
+    "build": "56"
+  },
+  "native_unit_tests": {
+    "result": "Passed",
+    "totalTestCount": 178,
+    "passedTests": 178,
+    "failedTests": 0,
+    "skippedTests": 0
+  },
+  "result_bundle": "mac-primary:/private/tmp/study-single-reviewer-full-20261205-r2.xcresult",
+  "earlier_failed_result_preserved": "mac-primary:/private/tmp/study-single-reviewer-full-20261205.xcresult",
+  "earlier_failure": "Build-boundary expectations required explicit Study resource allowlist and Release archive update; corrected without adding main app resources",
+  "unsigned_release_archive_succeeded": true,
+  "unsigned_archive_evidence_only": true,
+  "distribution_signature_verified": false,
+  "upload_performed": false,
+  "source_sha256": {
+    "project.yml": "61905089cc88785aa935b9140cc79365fae3566e534b5a308dbd7696df4ea4cd",
+    "iChart/Features/RecognitionStudy/RecognitionStudyAccountSession.swift": "ff432f6f58677b4c7163fe3adf21d31e06cd4a3c297295ee3195c94b2af4ddf3",
+    "iChart/Features/RecognitionStudy/RecognitionStudyCollectionController.swift": "546499a672b38e8ef1ce601271176c6c54b25753d78df3a267e30d6c67ee86f5",
+    "iChart/Features/RecognitionStudy/RecognitionStudyCollectionView.swift": "5b44c4742e6e9128a08965a5d4fe7fe2f17f0e8833f462d85760caa7cd1c1b41",
+    "iChartStudyTests/RecognitionStudyAccountSessionTests.swift": "f2909aa77a194bb24b9a82de9154519f67af41aefd989bf31e5f88c5d2ec3ae1",
+    "iChartStudyTests/RecognitionStudyCollectionControllerTests.swift": "863f1382067e8ef14aa8bddffefa61b056f774139c3f3faeda33cf3c6484cff6",
+    "iChartStudyTests/RecognitionStudyBuildBoundaryTests.swift": "56462326f4002c05f1879de057d4e670769e77ce759b95c08ef01bfe3bba1088",
+    "iChart/Features/RecognitionStudy/RecognitionStudyCollection.plist": "05a9fc98bc84a991adf3cc619e823918c01e3104e868fa8baaf376b9e35882c3",
+    "iChart/Features/RecognitionStudy/Resources/PrivacyInfo.xcprivacy": "db39d1cb9bbe6c7449177bf081ba966b56c24f10927bdef3fd2d7dbf325943dc",
+    "config/RecognitionStudy/ExportOptions-AppStore.plist": "07a5cb5266c13eef24cd6d4db8f875b495c31d078bc7a7fe4ed1c53cc33457af"
+  },
+  "packaged_policy_sha256": "d01068013dd36981c0305f9c8f3961ce1f52426f9e645f03a53a4a5dd4d8d3a3",
+  "packaged_privacy_manifest_sha256": "db39d1cb9bbe6c7449177bf081ba966b56c24f10927bdef3fd2d7dbf325943dc",
+  "packaged_executable_sha256": "697ea10aa3f2d3ac237d53d57cfe317a9848a7c13c16e7c4fd3e9a99c5d61589",
+  "read_only_backend_observations": {
+    "project_ref": "pausvvwoazbvmzyrebwl",
+    "project_status": "ACTIVE_HEALTHY",
+    "enabled_policy_id": "personal-capture-20261202-v1",
+    "enabled_policy_sha256": "d01068013dd36981c0305f9c8f3961ce1f52426f9e645f03a53a4a5dd4d8d3a3",
+    "policy_artifact_hash_matches": true,
+    "email_signup_enabled": true,
+    "email_confirmation_required": true,
+    "account_deletion_function_status": "ACTIVE",
+    "account_deletion_function_version": 45,
+    "account_deletion_verify_jwt": true
+  },
+  "limitations": [
+    "Native unit tests and unsigned working-tree packaging only; no physical donor iPad or interactive end-to-end signup/capture evidence",
+    "New account/deletion HTTP tests use injected transports; no account operation or deletion occurred",
+    "Signed archive/export, App Store Connect app/profile, Apple processing/review and TestFlight availability not established",
+    "Apple browser session requires sign-in; no donor invitation or in-app participant acceptance performed",
+    "Native Windows verification of new single-reviewer Python path pending"
+  ],
+  "strict_eligibility": false,
+  "actual_new_donor_independent_reader_count": 0,
+  "actual_new_donor_capture_count": 0,
+  "api_recognition": "parked"
+}

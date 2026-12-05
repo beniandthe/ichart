@@ -7,6 +7,50 @@ import XCTest
 
 @MainActor
 final class RecognitionStudyCollectionControllerTests: XCTestCase {
+    func testAccountDeletionRequiresVerifiedNeverEnrolledStatusAndKnownEmptyQueue() async throws {
+        let text = "Optional personal chord handwriting research.\n"
+        let server = CollectionFlowHTTPStub(replies: [
+            .body(try consentResponse(policyDigest: hash(text), status: "not-accepted").canonicalData()), .offline
+        ])
+        let (controller, _, directory) = try await makeController(text: text, transport: server)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        XCTAssertFalse(controller.canRequestAccountDeletion, "Initial nil consent is not verified never-enrolled status")
+        await controller.refresh()
+        XCTAssertTrue(controller.canRequestAccountDeletion)
+        XCTAssertEqual(controller.pendingCount, 0)
+        await controller.refresh()
+        XCTAssertFalse(controller.pendingCountIsKnown)
+        XCTAssertFalse(controller.canRequestAccountDeletion, "A stale policy cannot bypass an unknown queue/status read")
+    }
+
+    func testAccountDeletionCannotReuseAnotherWritersVerifiedStatus() async throws {
+        let text = "Optional personal chord handwriting research.\n"
+        let configuration = try makeConfiguration(text: text)
+        let first = "10000000-0000-4000-8000-000000000001"
+        let second = "10000000-0000-4000-8000-000000000002"
+        func token(_ id: String) -> Data {
+            Data(#"{"access_token":"access-test","refresh_token":"refresh-test","token_type":"bearer","expires_in":3600,"user":{"id":"\#(id)"}}"#.utf8)
+        }
+        func user(_ id: String) -> Data { Data(#"{"id":"\#(id)","email":"writer@example.invalid"}"#.utf8) }
+        let authServer = CollectionFlowHTTPStub(replies: [.body(token(first)), .body(user(first)),
+                                                         .body(token(second)), .body(user(second))])
+        let auth = RecognitionStudyAccountSession(configuration: configuration, transport: authServer)
+        let status = try consentResponse(policyDigest: hash(text), status: "not-accepted").canonicalData()
+        let server = CollectionFlowHTTPStub(replies: [.body(status), .body(status)])
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("study-delete-account-scope-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let controller = RecognitionStudyCollectionController(configuration: configuration, auth: auth, transport: server,
+            rootDirectoryProvider: { directory.appendingPathComponent($0.uuidString, isDirectory: true) },
+            diagnosticRootDirectoryProvider: { directory.appendingPathComponent("diagnostics", isDirectory: true) })
+        try await auth.signIn(email: "first@example.invalid", password: "fixture-password")
+        await controller.refresh()
+        XCTAssertTrue(controller.canRequestAccountDeletion)
+        try await auth.signIn(email: "second@example.invalid", password: "fixture-password")
+        XCTAssertFalse(controller.canRequestAccountDeletion, "Another writer's verified status is not sufficient")
+        await controller.refresh()
+        XCTAssertTrue(controller.canRequestAccountDeletion)
+    }
+
     func testRefreshQueueOpenFailureRecordsFixedPhaseAndNumericMetadataBeforeAnyHTTP() async throws {
         let text = "Optional personal chord handwriting research.\n"
         let server = CollectionFlowHTTPStub(replies: [])
@@ -26,6 +70,7 @@ final class RecognitionStudyCollectionControllerTests: XCTestCase {
         await controller.refresh()
         XCTAssertFalse(controller.pendingCountIsKnown)
         XCTAssertFalse(controller.hasActiveConsent)
+        XCTAssertFalse(controller.canRequestAccountDeletion)
         XCTAssertTrue(controller.lastCaptureDiagnostic?.contains("queue-open") == true)
         XCTAssertNotNil(controller.errorMessage)
         let bytes = try Data(contentsOf: diagnosticDirectory.appendingPathComponent("collection-diagnostic.json"))
@@ -73,6 +118,7 @@ final class RecognitionStudyCollectionControllerTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         await controller.refresh()
         await controller.startWritingPass()
+        XCTAssertFalse(controller.canRequestAccountDeletion, "Active participation must be withdrawn first")
         XCTAssertNil(controller.verifiedGrant)
         XCTAssertEqual(controller.pendingCount, 0)
         XCTAssertTrue(controller.lastCaptureDiagnostic?.contains("pass-grant-request") == true)
@@ -199,9 +245,11 @@ final class RecognitionStudyCollectionControllerTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         await controller.refresh()
         XCTAssertTrue(controller.hasActiveConsent)
+        XCTAssertFalse(controller.canRequestAccountDeletion)
         await controller.withdraw()
         XCTAssertTrue(controller.isWithdrawn)
         XCTAssertFalse(controller.hasActiveConsent)
+        XCTAssertFalse(controller.canRequestAccountDeletion, "Local withdrawal intent is not server acknowledgement")
         let store = try await RecognitionStudyPendingCaptureUploadStore.open(rootDirectory: directory)
         let first = try await store.withdrawalBarrierState()
         guard case .pending(let intent) = first else { return XCTFail("Withdrawal must be durable before a network attempt") }
@@ -211,6 +259,7 @@ final class RecognitionStudyCollectionControllerTests: XCTestCase {
         XCTAssertEqual(acknowledged, intent)
         XCTAssertTrue(controller.isWithdrawn)
         XCTAssertFalse(controller.hasActiveConsent)
+        XCTAssertTrue(controller.canRequestAccountDeletion, "Server-acknowledged withdrawal and an empty queue satisfy the study gate")
         let bodies = await server.requestBodies()
         XCTAssertEqual(bodies[1], bodies[2], "Withdrawal retry must reuse the exact idempotency identity")
     }

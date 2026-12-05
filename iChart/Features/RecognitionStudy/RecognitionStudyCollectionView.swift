@@ -9,8 +9,11 @@ struct RecognitionStudyCollectionView: View {
     @ObservedObject private var auth: RecognitionStudyAccountSession
     @State private var email = ""
     @State private var password = ""
+    @State private var passwordConfirmation = ""
+    @State private var creatingAccount = false
     @State private var signingIn = false
     @State private var signInError: String?
+    @State private var accountMessage: String?
     @State private var explicitAuthorization = false
     @State private var confirmedAsPrompted = false
     @State private var drawing = PKDrawing()
@@ -22,6 +25,13 @@ struct RecognitionStudyCollectionView: View {
     @State private var showSignOutConfirmation = false
     @State private var showDeletePendingConfirmation = false
     @State private var showNewPassConfirmation = false
+    @State private var showAccountDeletion = false
+    @State private var accountDeletionID: UUID?
+    @State private var accountDeletionEmail = ""
+    @State private var accountDeletionPassword = ""
+    @State private var accountDeletionConfirmation = ""
+    @State private var deletingAccount = false
+    @State private var accountDeletionError: String?
 
     init(
         configuration: RecognitionStudyCollectionConfiguration,
@@ -39,6 +49,7 @@ struct RecognitionStudyCollectionView: View {
                         introduction
                         if auth.isSignedIn {
                             signedInContent
+                                .disabled(deletingAccount)
                         } else {
                             signInForm
                         }
@@ -54,7 +65,7 @@ struct RecognitionStudyCollectionView: View {
                     if auth.isSignedIn {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button("Sign Out") { showSignOutConfirmation = true }
-                                .disabled(controller.isBusy)
+                                .disabled(controller.isBusy || deletingAccount)
                         }
                     }
                 }
@@ -70,14 +81,19 @@ struct RecognitionStudyCollectionView: View {
                 }
                 .confirmationDialog("Sign out of the study?", isPresented: $showSignOutConfirmation, titleVisibility: .visible) {
                     Button("Sign Out", role: .destructive) {
+                        email = ""
                         password = ""
+                        passwordConfirmation = ""
+                        creatingAccount = false
+                        accountMessage = nil
+                        signInError = nil
                         explicitAuthorization = false
                         confirmedAsPrompted = false
                         canvasCommand = RecognitionStudyCanvasCommand(.clear)
                         Task { await controller.signOut() }
                     }
                 } message: {
-                    Text("Pending samples stay protected for this account. Sign in to the same account to retry them; another account cannot send them.")
+                    Text("The current unsent drawing will be cleared. Finish sending your samples before handing this iPad to another writer. Pending samples stay protected for this account; sign in to the same account to retry them. Another account cannot send them.")
                 }
                 .confirmationDialog("Delete pending samples from this iPad?", isPresented: $showDeletePendingConfirmation, titleVisibility: .visible) {
                     Button("Delete Pending Samples", role: .destructive) {
@@ -97,6 +113,9 @@ struct RecognitionStudyCollectionView: View {
                 } message: {
                     Text("The current unsent drawing will be cleared. Samples already saved in the protected queue are preserved for retry. A new pass requests a fresh signed authorization.")
                 }
+                .sheet(isPresented: $showAccountDeletion, onDismiss: clearAccountDeletionFields) {
+                    accountDeletionSheet
+                }
             }
             .onAppear { viewportSize = geometry.size }
             .onChange(of: geometry.size) { _, value in viewportSize = value }
@@ -112,6 +131,8 @@ struct RecognitionStudyCollectionView: View {
             explicitAuthorization = false
             confirmedAsPrompted = false
             canvasCommand = RecognitionStudyCanvasCommand(.reset)
+            showAccountDeletion = false
+            clearAccountDeletionFields()
         }
         .onChange(of: controller.policy?.presentationSHA256.rawValue) { _, _ in
             explicitAuthorization = false
@@ -126,6 +147,8 @@ struct RecognitionStudyCollectionView: View {
                 .font(.callout)
             Label("Write one prompted chord, check it, then send it. Clear and rewrite any mistaken or ambiguous writing.", systemImage: "pencil.tip")
                 .font(.callout)
+            Text("Sharing this iPad? Each writer uses their own account and makes their own study choice. Finish sending your samples, then Sign Out before the next writer signs in.")
+                .font(.footnote)
         }
         .padding(16)
         .background(.background, in: RoundedRectangle(cornerRadius: 14))
@@ -133,43 +156,92 @@ struct RecognitionStudyCollectionView: View {
 
     private var signInForm: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Sign in with your existing iChart account")
+            Text(creatingAccount ? "Create your own iChart account" : "Sign in with your iChart account")
                 .font(.headline)
-            Text("Signing in does not enroll you. You will review the study information and make a separate choice before collection begins.")
+            Text(creatingAccount
+                 ? "Each writer needs their own account. Use your own email and password. If email confirmation is required, follow the link, then return here to Sign In. Creating an account does not enroll you in the study."
+                 : "Use an existing account, or choose Create Account if you do not have one. Signing in does not enroll you. Review the study information and make a separate choice before collection begins.")
                 .font(.footnote)
+            Picker("Account access", selection: $creatingAccount) {
+                Text("Sign In").tag(false)
+                Text("Create Account").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .disabled(signingIn || controller.isBusy)
+            .accessibilityIdentifier("study-account-access-mode")
+            .onChange(of: creatingAccount) { _, _ in
+                password = ""
+                passwordConfirmation = ""
+                signInError = nil
+            }
             TextField("Email", text: $email)
                 .textContentType(.username)
                 .keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .textFieldStyle(.roundedBorder)
+                .disabled(signingIn || controller.isBusy)
                 .accessibilityIdentifier("study-sign-in-email")
             SecureField("Password", text: $password)
-                .textContentType(.password)
+                .textContentType(creatingAccount ? .newPassword : .password)
                 .textFieldStyle(.roundedBorder)
+                .disabled(signingIn || controller.isBusy)
                 .accessibilityIdentifier("study-sign-in-password")
+            if creatingAccount {
+                SecureField("Confirm password", text: $passwordConfirmation)
+                    .textContentType(.newPassword)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(signingIn || controller.isBusy)
+                    .accessibilityIdentifier("study-create-account-password-confirmation")
+                if !passwordConfirmation.isEmpty && passwordConfirmation != password {
+                    Text("The passwords must match before you can create an account.")
+                        .font(.footnote).foregroundStyle(.red)
+                }
+            }
             Button {
                 let submittedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
                 let submittedPassword = password
+                let requestedCreation = creatingAccount
                 password = ""
+                passwordConfirmation = ""
                 signingIn = true
                 signInError = nil
+                accountMessage = nil
                 Task {
                     do {
-                        try await auth.signIn(email: submittedEmail, password: submittedPassword)
-                        await controller.refresh()
+                        if requestedCreation {
+                            try await auth.createAccount(email: submittedEmail, password: submittedPassword)
+                            creatingAccount = false
+                            accountMessage = "If email confirmation is needed, check your email and follow the link, then return here to Sign In. If you already have an account, use Sign In. Account access does not accept the study consent."
+                        } else {
+                            try await auth.signIn(email: submittedEmail, password: submittedPassword)
+                            await controller.refresh()
+                        }
                     } catch {
-                        signInError = "Sign-in failed. Check your email, password, and connection, then try again."
+                        signInError = requestedCreation
+                            ? "The account request could not be completed. Check your email, password, and connection, then try again. If you already have an account, use Sign In."
+                            : "Sign-in failed. Check your email, password, and connection, then try again."
                     }
                     signingIn = false
                 }
             } label: {
-                if signingIn { ProgressView("Signing in…") }
-                else { Text("Sign In") }
+                if signingIn { ProgressView(creatingAccount ? "Requesting account…" : "Signing in…") }
+                else { Text(creatingAccount ? "Create Account" : "Sign In") }
             }
             .buttonStyle(.borderedProminent)
-            .disabled(signingIn || controller.isBusy || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
-            if let signInError { Text(signInError).foregroundStyle(.red).font(.callout) }
+            .disabled(signingIn || controller.isBusy || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty || (creatingAccount && passwordConfirmation != password))
+            .accessibilityIdentifier(creatingAccount ? "study-create-account-submit" : "study-sign-in-submit")
+            .accessibilityHint(creatingAccount
+                ? "Requests your own account. Email confirmation and a separate sign-in may be required. This does not accept study consent."
+                : "Signs in to your account. Study consent is a separate choice.")
+            if let accountMessage {
+                Text(accountMessage).font(.callout)
+                    .accessibilityIdentifier("study-account-request-status")
+            }
+            if let signInError {
+                Text(signInError).foregroundStyle(.red).font(.callout)
+                    .accessibilityIdentifier("study-account-access-error")
+            }
         }
         .padding(16)
         .background(.background, in: RoundedRectangle(cornerRadius: 14))
@@ -232,6 +304,103 @@ struct RecognitionStudyCollectionView: View {
             Button("Withdraw & Delete Study Data", role: .destructive) { showWithdrawalConfirmation = true }
                 .disabled(controller.isBusy)
         }
+        Divider()
+        Text("Account deletion is separate from withdrawing from the study. To delete your entire iChart account, first withdraw and wait for confirmation, or Refresh to verify that you never enrolled. Pending study samples must be confirmed empty.")
+            .font(.footnote)
+        Button("Delete iChart Account…", role: .destructive) {
+            Task {
+                await controller.refresh()
+                guard controller.canRequestAccountDeletion, let owner = auth.userID,
+                      let address = auth.userEmail else { return }
+                accountDeletionID = owner
+                accountDeletionEmail = address
+                accountDeletionPassword = ""
+                accountDeletionConfirmation = ""
+                accountDeletionError = nil
+                showAccountDeletion = true
+            }
+        }
+        .disabled(!controller.canRequestAccountDeletion || deletingAccount)
+        .accessibilityIdentifier("study-delete-account")
+        .accessibilityHint("Deletes the entire iChart account and associated cloud data after a separate typed confirmation and password check. This is not study withdrawal.")
+    }
+
+    private var accountDeletionSheet: some View {
+        NavigationStack {
+            Form {
+                Section("Delete your entire iChart account") {
+                    Text("This permanently deletes your iChart account and its associated cloud data, not just handwriting study participation. It affects the same account used in the main iChart app. Local charts and files on other devices are separate. Apple subscriptions must be cancelled separately in Apple Settings.")
+                    Text("Account: \(accountDeletionEmail)")
+                        .font(.headline)
+                    if let accountDeletionID {
+                        Text("Account ID: \(accountDeletionID.uuidString.lowercased())")
+                            .font(.caption.monospaced())
+                    }
+                }
+                Section("Confirm your choice") {
+                    SecureField("Current account password", text: $accountDeletionPassword)
+                        .textContentType(.password)
+                        .accessibilityIdentifier("study-delete-account-password")
+                    Text("Type DELETE_MY_ICHART_ACCOUNT to confirm permanent account deletion.")
+                        .font(.footnote)
+                    TextField("DELETE_MY_ICHART_ACCOUNT", text: $accountDeletionConfirmation)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .accessibilityIdentifier("study-delete-account-confirmation")
+                }
+                .disabled(deletingAccount)
+                Section {
+                    Button("Permanently Delete iChart Account", role: .destructive) {
+                        let password = accountDeletionPassword
+                        let confirmation = accountDeletionConfirmation
+                        let expectedOwner = accountDeletionID
+                        accountDeletionPassword = ""
+                        deletingAccount = true
+                        accountDeletionError = nil
+                        Task {
+                            await controller.refresh()
+                            guard controller.canRequestAccountDeletion,
+                                  let expectedOwner, auth.userID == expectedOwner else {
+                                accountDeletionError = "Account deletion is not ready. Refresh and confirm the study is withdrawn or was never enrolled, with Pending: 0."
+                                deletingAccount = false
+                                return
+                            }
+                            do {
+                                try await auth.deleteAccount(expectedUserID: expectedOwner, password: password, confirmation: confirmation)
+                                email = ""
+                                accountMessage = "Account deletion was confirmed. Apple subscriptions must be cancelled separately in Apple Settings."
+                                showAccountDeletion = false
+                            } catch {
+                                accountDeletionError = "Account deletion was not confirmed. Check the current account password and connection, then try again."
+                            }
+                            deletingAccount = false
+                        }
+                    }
+                    .disabled(deletingAccount || accountDeletionPassword.isEmpty || accountDeletionConfirmation != "DELETE_MY_ICHART_ACCOUNT")
+                    .accessibilityIdentifier("study-delete-account-submit")
+                    if deletingAccount { ProgressView("Confirming account deletion…") }
+                    if let accountDeletionError {
+                        Text(accountDeletionError).foregroundStyle(.red)
+                            .accessibilityIdentifier("study-delete-account-error")
+                    }
+                }
+            }
+            .navigationTitle("Delete Account")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { showAccountDeletion = false }
+                        .disabled(deletingAccount)
+                }
+            }
+            .interactiveDismissDisabled(deletingAccount)
+        }
+    }
+
+    private func clearAccountDeletionFields() {
+        accountDeletionID = nil
+        accountDeletionEmail = ""
+        accountDeletionPassword = ""
+        accountDeletionConfirmation = ""
+        accountDeletionError = nil
     }
 
     private var refreshButton: some View {
@@ -248,6 +417,8 @@ struct RecognitionStudyCollectionView: View {
     private var consentCard: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Study information and consent").font(.headline)
+            Text("The project owner reviews and labels the cards you submit for offline development and training. Creating an account or signing in does not enable the study; read the information below and make your own choice.")
+                .font(.callout)
             Text(controller.configuration.consentText)
                 .font(.body)
                 .textSelection(.enabled)

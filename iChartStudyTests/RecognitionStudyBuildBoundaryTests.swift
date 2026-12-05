@@ -111,6 +111,7 @@ final class RecognitionStudyBuildBoundaryTests: XCTestCase {
                 "iChart/Features/RecognitionStudy/RecognitionStudyCollectionController.swift",
                 "iChart/Features/RecognitionStudy/RecognitionStudyCollectionView.swift",
                 "iChart/Features/RecognitionStudy/RecognitionStudyCollection.plist",
+                "iChart/Features/RecognitionStudy/Resources",
                 "iChart/Features/RecognitionStudy/RecognitionStudyCanonicalValues.swift",
                 "iChart/Features/RecognitionStudy/RecognitionStudyCaptureGrant.swift",
                 "iChart/Features/RecognitionStudy/RecognitionStudyAuthorizedCaptureModels.swift",
@@ -162,11 +163,32 @@ final class RecognitionStudyBuildBoundaryTests: XCTestCase {
             )
         )
         XCTAssertFalse(studyScheme.contains("iChartTests"))
-        XCTAssertFalse(studyScheme.contains("config: Release"))
+        XCTAssertTrue(studyScheme.contains("archive:\n      config: Release"))
+        XCTAssertEqual(studyScheme.components(separatedBy: "config: Release").count - 1, 1)
         XCTAssertEqual(
             studyScheme.components(separatedBy: "config: Debug").count - 1,
-            5
+            4
         )
+    }
+
+    func testDistributionUsesOnlyStudyProfileAndExportsWithoutUploading() throws {
+        let exportText = try sourceText(at: "config/RecognitionStudy/ExportOptions-AppStore.plist")
+        let export = try XCTUnwrap(PropertyListSerialization.propertyList(
+            from: Data(exportText.utf8), format: nil
+        ) as? [String: Any])
+        XCTAssertEqual(export["destination"] as? String, "export")
+        XCTAssertEqual(export["method"] as? String, "app-store-connect")
+        XCTAssertEqual(export["signingStyle"] as? String, "manual")
+        XCTAssertEqual(export["manageAppVersionAndBuildNumber"] as? Bool, false)
+        XCTAssertEqual(export["provisioningProfiles"] as? [String: String],
+                       ["com.ichart.recognitionstudy": "Recognition Study App Store"])
+        let privacyText = try sourceText(at: "iChart/Features/RecognitionStudy/Resources/PrivacyInfo.xcprivacy")
+        let privacy = try XCTUnwrap(PropertyListSerialization.propertyList(
+            from: Data(privacyText.utf8), format: nil
+        ) as? [String: Any])
+        XCTAssertEqual(privacy["NSPrivacyTracking"] as? Bool, false)
+        XCTAssertEqual(privacy["NSPrivacyTrackingDomains"] as? [String], [])
+        XCTAssertNotNil(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
     }
 
     func testDedicatedInfoAndCaptureEntryContainNoProductionSystems() throws {

@@ -1,5 +1,7 @@
 # Donor onboarding package — review before operations
 
+> Current owner-reviewed development enrollment is described in [SINGLE-REVIEWER-ENROLLMENT.md](SINGLE-REVIEWER-ENROLLMENT.md) and [SINGLE-REVIEWER-DEVELOPMENT.md](SINGLE-REVIEWER-DEVELOPMENT.md). The user authorized one owner review for that route on December 5. The earlier external-reader proposal and sealed-candidate preference below are preserved package history; they do not impose a two-reader gate on the current development/training route. Actual participant account, consent, identity and delivery checks still apply.
+
 Status: **source and draft review only. No deployment, installation, account action, consent acceptance, reader access or collection is enabled.**
 
 The prospective donor will use their own iPad and reports that Recognition Study is not installed. The owner's existing iPad session is outside this package and must remain untouched. Personal names, account details, device identifiers, identity projections, alias mappings and session files belong only in restricted private storage, never this repository, chats or the agent mesh.

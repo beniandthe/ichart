@@ -1,0 +1,108 @@
+{
+  "schema_version": "single-reviewer-development-mac-synthetic-v1",
+  "observed_at": "2026-12-05T23:24:55.832528+00:00",
+  "source_parent": "b64f92a0b656f3c8db9dc8040ce1bc8b15b270d6",
+  "platform": "Darwin",
+  "python_version": "3.9.6",
+  "tests_run": 212,
+  "passed": 193,
+  "skipped": 19,
+  "failures": 0,
+  "errors": 0,
+  "skips": [
+    {
+      "test": "test_owner_input_sensitivity_audit.OwnerInputSensitivityAuditTests.test_native_cpu_frozen_weight_audit_equivariance_and_privacy",
+      "reason": "PyTorch is not installed"
+    },
+    {
+      "test": "test_owner_input_sensitivity_audit.OwnerInputSensitivityAuditTests.test_native_cuda_frozen_weight_audit_equivariance_and_immutability",
+      "reason": "CUDA is not available"
+    },
+    {
+      "test": "test_owner_input_sensitivity_audit.OwnerInputSensitivityAuditTests.test_permutation_equivariance_distinguishable_rows_catches_misalignment",
+      "reason": "PyTorch is not installed"
+    },
+    {
+      "test": "test_owner_learning_diagnostic.KnownLogitMetricOracleTests.test_known_logit_exact_conditional_denominators_and_alteration_vector_equality",
+      "reason": "PyTorch not installed"
+    },
+    {
+      "test": "test_owner_learning_diagnostic.KnownLogitMetricOracleTests.test_zero_active_conditional_heads_report_active_zero_and_rate_none",
+      "reason": "PyTorch not installed"
+    },
+    {
+      "test": "test_owner_learning_diagnostic.OwnerLearningDiagnosticTests.test_native_cpu_diagnostic_computes_before_after_and_keeps_receipt_content_free",
+      "reason": "PyTorch not installed"
+    },
+    {
+      "test": "test_owner_learning_diagnostic.OwnerLearningDiagnosticTests.test_native_cuda_diagnostic_is_bitwise_deterministic_on_gpu",
+      "reason": "CUDA not available"
+    },
+    {
+      "test": "test_owner_overfit_diagnostic.OwnerOverfitDiagnosticTests.test_native_cpu_end_to_end_publication_and_privacy",
+      "reason": "PyTorch is not installed"
+    },
+    {
+      "test": "test_owner_overfit_diagnostic.OwnerOverfitDiagnosticTests.test_native_cpu_step0_and_step10_anchor_gates_and_privacy",
+      "reason": "PyTorch is not installed"
+    },
+    {
+      "test": "test_owner_overfit_diagnostic.OwnerOverfitDiagnosticTests.test_native_cuda_step10_anchor_matches_and_advances",
+      "reason": "CUDA is not available"
+    },
+    {
+      "test": "test_train_owner_experiment.OwnerExperimentFitTests.test_native_cloned_model_outputs_gradients_and_state_signature_match",
+      "reason": "native Torch unavailable; run on PC"
+    },
+    {
+      "test": "test_train_owner_experiment.OwnerExperimentFitTests.test_native_cpu_synthetic_fit_updates_weights_with_finite_loss",
+      "reason": "native Torch unavailable; run on PC"
+    },
+    {
+      "test": "test_train_owner_experiment.OwnerExperimentFitTests.test_native_cuda_repeat_fit_is_bitwise_deterministic_on_requested_device",
+      "reason": "native CUDA unavailable; GPU proof requires PC CUDA"
+    },
+    {
+      "test": "test_train_owner_experiment.OwnerExperimentFitTests.test_native_masked_loss_does_not_backpropagate_disabled_or_missing_heads",
+      "reason": "native Torch unavailable; run on PC"
+    },
+    {
+      "test": "test_train_owner_experiment.OwnerExperimentFitTests.test_native_state_tensor_hash_ignores_mapping_storage_and_pickle_container",
+      "reason": "native Torch unavailable; run on PC"
+    },
+    {
+      "test": "test_train_owner_experiment.OwnerExperimentFitTests.test_native_static_pool_forward_and_backward_match_adaptive_float32_and_float64",
+      "reason": "native Torch unavailable; run on PC"
+    },
+    {
+      "test": "test_train_owner_experiment.OwnerExperimentFitTests.test_native_static_pool_rejects_wrong_shape_and_architecture_contract",
+      "reason": "native Torch unavailable; run on PC"
+    },
+    {
+      "test": "test_train_single_reviewer_development.SingleReviewerFitTests.test_native_cpu_core_accepts_single_reviewer_tensor_rows",
+      "reason": "native Torch unavailable; run synthetic check on PC"
+    },
+    {
+      "test": "test_train_single_reviewer_development.SingleReviewerFitTests.test_native_cuda_core_accepts_single_reviewer_tensor_rows",
+      "reason": "native Torch unavailable; run synthetic check on PC"
+    }
+  ],
+  "source_sha256": {
+    "prepare_single_reviewer_development.py": "ac521c83694826f5527cc3385e5a33cd17d1c4f436d8c8144eac76058b0bc888",
+    "test_prepare_single_reviewer_development.py": "571b6ad9bce531df0ab33a8e4e69a32df6da7de2794f4f108f30eb0febaa700f",
+    "train_single_reviewer_development.py": "dd76689f2f4bee6bcc3216f55482e8d6ab14c08a77240ea3bc5abf87e30a3392",
+    "test_train_single_reviewer_development.py": "6eea88b3e42c11e4094cf5b5417352a826b97e4707ceea283c336c4fd77087dd"
+  },
+  "label_evidence": "one-actual-review-with-recorded-exposure",
+  "strict_eligibility": false,
+  "independent_ground_truth": false,
+  "actual_new_donor_review_count": 0,
+  "actual_new_donor_capture_count": 0,
+  "real_data_fit_performed": false,
+  "api_recognition": "parked",
+  "limitations": [
+    "synthetic source validation only; native Windows/CUDA verification of new runner pending",
+    "existing owner/strict modules and private artifacts unchanged",
+    "no participant account/consent/capture or Apple operations performed by these tests"
+  ]
+}
