@@ -6,14 +6,14 @@ This checklist governs any handwriting samples from a second participant (non-ow
 
 ## 1. Server-Issued Identity & Applicable Study Consent (Required Before Collection)
 - The owner's personal capture consent covers **only** the owner's own handwriting; it does **not** authorize collecting or processing another person's ink.
-- The donor must sign in with their **own authenticated account** so the backend issues a **server-authored consent record and protected writer ID** bound to a trusted export hash.
+- The donor must **both** sign in with their **own authenticated account** **and** complete explicit study consent acceptance so the backend issues a **server-authored consent record and server-issued protected writer identity**, from which the trusted export derives the donor's `writer_id_hash`.
   - Never invent a local writer hash.
   - Never borrow the owner's account or bundle a second writer's captures into the owner's grant or `owner-first10-fetch-001`.
 - Present the **applicable server-enabled study consent presentation** to the donor and capture their explicit acceptance in a **distinct consent record / grant** with its own `signed_grant_sha256`, `policy_presentation_sha256`, retention deadline, and withdrawal/deletion path.
   - Obtaining a distinct participant acceptance/grant does **not** automatically require a new policy version; any new policy rollout is separately scoped and authorized.
 
 ## 2. Distinct Protected Writer Identity & Observed Technical Provenance
-- Bind the donor's server-issued protected `writer_id_hash` in a private versioned writer/split registry (outside Git/mesh) with verified zero cross-split collisions.
+- Bind the donor's **trusted-export-derived `writer_id_hash`** (anchored to their server-issued protected writer identity) in a private versioned writer/split registry (outside Git/mesh) with verified zero cross-split collisions.
 - Privately reconcile physical-person aliases in that private registry so one physical person is never split across roles under multiple accounts or aliases.
 - Separate self-reported participant facts from observed technical provenance:
   - **Donor self-report:** Collect participant facts such as `handedness` and Apple Pencil use (`pencil_experience`) directly from the donor rather than copying owner metadata.

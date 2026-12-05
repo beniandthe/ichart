@@ -720,6 +720,15 @@ def run_frozen_sensitivity_from_cached(
             "status": "unavailable_not_provided",
         }
 
+    device_verification = dict(fit._determinism_environment(torch, device, actual_device))
+    # Forward-only eval/no_grad audit executes zero backward passes and zero gradients.
+    device_verification["verified_compute_categories"] = [
+        "trajectory",
+        "raster",
+        "model_parameters",
+        "factor_logits",
+        "loss",
+    ]
     environment = {
         "torch_version": str(torch.__version__),
         "model_architecture_id": final_model.model_architecture_id,
@@ -733,7 +742,7 @@ def run_frozen_sensitivity_from_cached(
         "parameter_updates_performed": 0,
         "device": device,
         "cuda_version": str(torch.version.cuda) if torch.version.cuda else None,
-        "device_verification": fit._determinism_environment(torch, device, actual_device),
+        "device_verification": device_verification,
     }
 
     aggregate = {

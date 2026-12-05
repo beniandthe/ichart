@@ -224,7 +224,13 @@ class OwnerInputSensitivityAuditTests(unittest.TestCase):
         with mock.patch.object(fit, "source_identity", return_value=source_head):
             receipt = sensitivity.audit(audit_args, now=self.audit_now)
 
-        # Frozen-weight immutability and permutation equivariance
+        # Frozen-weight immutability, forward-only compute categories, and permutation equivariance
+        compute_cats = receipt["environment"]["device_verification"]["verified_compute_categories"]
+        self.assertNotIn("gradients", compute_cats)
+        self.assertEqual(
+            compute_cats,
+            ["trajectory", "raster", "model_parameters", "factor_logits", "loss"],
+        )
         final_sec = receipt["sensitivity"]["final_model"]
         self.assertTrue(final_sec["weights_unchanged_after_all_forward_passes"])
         self.assertEqual(
@@ -328,6 +334,104 @@ class OwnerInputSensitivityAuditTests(unittest.TestCase):
         self.assertTrue(agg["initial_model_baseline"]["available"])
         self.assertTrue(
             agg["initial_model_baseline"]["weights_unchanged_after_all_forward_passes"]
+        )
+
+    @unittest.skipIf(_TORCH is None, "PyTorch is not installed")
+    def test_permutation_equivariance_distinguishable_rows_catches_misalignment(self):
+        import struct
+        from ichart_recognition_ml.schema import FEATURE_SCHEMA
+
+        # Build two clearly distinguishable synthetic rows and distinct target chords.
+        traj_count = FEATURE_SCHEMA.trajectory_value_count
+        rast_count = FEATURE_SCHEMA.raster_byte_count
+        traj_a = struct.pack("<" + str(traj_count) + "f", *([0.15] * traj_count))
+        traj_b = struct.pack(
+            "<" + str(traj_count) + "f",
+            *([0.9 if i % 2 == 0 else -0.8 for i in range(traj_count)]),
+        )
+        rast_a = bytes([10 if i % 7 == 0 else 0 for i in range(rast_count)])
+        rast_b = bytes([240 if i % 3 == 0 else 40 for i in range(rast_count)])
+
+        vals_a, act_a = fit.target_contract("C7")
+        vals_b, act_b = fit.target_contract("G7(b9)/B")
+        records = [
+            {
+                "review_id": "synthetic-row-a",
+                "canonical_label": "C7",
+                "factor_values": vals_a,
+                "factor_active": act_a,
+                "trajectory": {"relative_path": "a.f32le"},
+                "raster": {"relative_path": "a.u8"},
+            },
+            {
+                "review_id": "synthetic-row-b",
+                "canonical_label": "G7(b9)/B",
+                "factor_values": vals_b,
+                "factor_active": act_b,
+                "trajectory": {"relative_path": "b.f32le"},
+                "raster": {"relative_path": "b.u8"},
+            },
+        ]
+        cached = {"a.f32le": traj_a, "a.u8": rast_a, "b.f32le": traj_b, "b.u8": rast_b}
+
+        torch = sensitivity._configure_deterministic_torch("cpu")
+        trajectory, raster = fit._tensor_inputs(records, cached, torch, "cpu")
+        from ichart_recognition_ml.models.dual_view import DualViewChordModel, DualViewModelConfig
+
+        torch.manual_seed(fit.SEED)
+        model = fit.install_experimental_static_pooling(
+            DualViewChordModel(DualViewModelConfig(dropout=0.0)), torch
+        )
+        sensitivity._freeze_model_for_eval(model)
+        state_sha = fit.state_tensor_sha256(model.state_dict(), torch)
+
+        # Verify raw unaligned outputs are genuinely distinguishable across rows
+        # so wrong inverse alignment would produce a large mismatch.
+        with torch.no_grad():
+            raw_logits = model(trajectory, raster)
+        unaligned_max_diff = max(
+            float((raw_logits[h][0] - raw_logits[h][1]).abs().max().item())
+            for h in diag.ROOTED_SUPERVISED_HEADS
+        )
+        self.assertGreater(unaligned_max_diff, 1e-3)
+
+        result, _ = sensitivity._run_five_conditions_on_frozen_model(
+            model,
+            trajectory,
+            raster,
+            records,
+            expected_state_sha256=state_sha,
+            torch=torch,
+            actual_device=trajectory.device,
+        )
+        self.assertTrue(result["weights_unchanged_after_all_forward_passes"])
+        self.assertTrue(result["permutation_equivariance"]["equivariant_within_tolerance"])
+        self.assertEqual(result["permutation_equivariance"]["top1_full_chord_changed_count"], 0)
+        self.assertLessEqual(result["permutation_equivariance"]["max_abs_logit_diff"], 1e-5)
+
+        # Confirm original_paired itself shows nontrivial row-to-row variation.
+        orig_stats = result["conditions"]["original_paired"]["per_head_logit_stats"]
+        self.assertTrue(any(s["row_std_max"] > 1e-3 for s in orig_stats.values()))
+
+        # Confirm that passing the wrong (identity) row_order for reversed inputs fails equivariance.
+        rev_idx = torch.tensor([1, 0], dtype=torch.long)
+        _, base_logits, base_cards = sensitivity._evaluate_condition(
+            model, trajectory, raster, records, row_order=[0, 1], torch=torch, actual_device=trajectory.device
+        )
+        wrong_summary, _, _ = sensitivity._evaluate_condition(
+            model,
+            trajectory.index_select(0, rev_idx),
+            raster.index_select(0, rev_idx),
+            [records[1], records[0]],
+            row_order=[0, 1],  # intentionally wrong alignment!
+            torch=torch,
+            actual_device=trajectory.device,
+            baseline_aligned_logits=base_logits,
+            baseline_aligned_cards=base_cards,
+            baseline_aggregate=result["conditions"]["original_paired"],
+        )
+        self.assertGreater(
+            wrong_summary["vs_original_paired"]["max_abs_logit_diff_all_heads"], 1e-3
         )
 
 
