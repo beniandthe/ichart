@@ -100,6 +100,9 @@ struct Measure: Identifiable, Codable, Hashable {
     var paperLayout: PaperMeasureLayout? = nil
     var handwrittenRhythmicNotationData: Data? = nil
     var handwrittenRhythmicNotationCoordinateSpace: PersistentInkCoordinateSpace? = nil
+    // A deliberate row-opening style, independent of paper-layout geometry.
+    // Nil retains the historical opening-barline policy for existing charts.
+    var leadingBarlineOverride: BarlineType? = nil
     var barlineAfter: BarlineType
     var chordEvents: [ChordEvent]
     var cueTextIDs: [UUID]
@@ -127,7 +130,8 @@ struct Measure: Identifiable, Codable, Hashable {
         chordEvents: [ChordEvent],
         cueTextIDs: [UUID],
         roadmapObjectIDs: [UUID],
-        authoringState: MeasureAuthoringState = .committed
+        authoringState: MeasureAuthoringState = .committed,
+        leadingBarlineOverride: BarlineType? = nil
     ) {
         self.id = id
         self.index = index
@@ -141,6 +145,7 @@ struct Measure: Identifiable, Codable, Hashable {
             handwrittenRhythmicNotationCoordinateSpace,
             for: self.handwrittenRhythmicNotationData
         )
+        self.leadingBarlineOverride = leadingBarlineOverride
         self.barlineAfter = barlineAfter
         self.chordEvents = chordEvents
         self.cueTextIDs = cueTextIDs
@@ -162,6 +167,7 @@ struct Measure: Identifiable, Codable, Hashable {
         case paperLayout
         case handwrittenRhythmicNotationData
         case handwrittenRhythmicNotationCoordinateSpace
+        case leadingBarlineOverride
         case barlineAfter
         case chordEvents
         case cueTextIDs
@@ -195,6 +201,7 @@ struct Measure: Identifiable, Codable, Hashable {
             ),
             for: handwrittenRhythmicNotationData
         )
+        leadingBarlineOverride = try container.decodeIfPresent(BarlineType.self, forKey: .leadingBarlineOverride)
         barlineAfter = try container.decode(BarlineType.self, forKey: .barlineAfter)
         chordEvents = try container.decode([ChordEvent].self, forKey: .chordEvents)
         cueTextIDs = try container.decode([UUID].self, forKey: .cueTextIDs)
@@ -228,6 +235,7 @@ struct Measure: Identifiable, Codable, Hashable {
             handwrittenRhythmicNotationCoordinateSpace,
             forKey: .handwrittenRhythmicNotationCoordinateSpace
         )
+        try container.encodeIfPresent(leadingBarlineOverride, forKey: .leadingBarlineOverride)
         try container.encode(barlineAfter, forKey: .barlineAfter)
         try container.encode(chordEvents, forKey: .chordEvents)
         try container.encode(cueTextIDs, forKey: .cueTextIDs)
@@ -275,7 +283,7 @@ enum BeatGridPreset: String, Codable, CaseIterable, Hashable {
     case tripletSubdivision
 }
 
-enum BarlineType: String, Codable, CaseIterable, Hashable {
+enum BarlineType: String, Codable, CaseIterable, Hashable, Sendable {
     case single
     case double
     case final

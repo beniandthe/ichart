@@ -20,13 +20,22 @@ struct IChartApp: App {
         #if canImport(UIKit)
         IChartOnlineChordRecognition.configure(clients: supabaseClients)
         #endif
+        #if DEBUG && targetEnvironment(simulator)
+        let pdfConversionUIFixture = IChartPDFConversionUITestFixture.storesIfRequested()
+        let libraryStore = pdfConversionUIFixture?.charts ?? ChartLibraryStore.live()
+        #else
         let libraryStore = ChartLibraryStore.live()
+        #endif
         if IChartProductAccessPolicy.usesCoordinatedActivation {
             // Archived billing has no current account owner yet. Start with a
             // safe local policy before the first frame; phase resolves later.
             libraryStore.applyAccessPolicy(.betaBasic)
         }
+        #if DEBUG && targetEnvironment(simulator)
+        let pdfLibraryStore = pdfConversionUIFixture?.pdfs ?? IChartPDFLibraryStore.live()
+        #else
         let pdfLibraryStore = IChartPDFLibraryStore.live()
+        #endif
         let setlistStore = IChartPDFSetlistStore.live()
         let setlistCloudSyncStore = IChartPDFSetlistCloudSyncStore.live(clients: supabaseClients)
         setlistCloudSyncStore.attach(setlistStore: setlistStore, pdfStore: pdfLibraryStore)

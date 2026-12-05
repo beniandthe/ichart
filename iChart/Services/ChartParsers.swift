@@ -217,6 +217,14 @@ enum ChordSymbolParser {
             index = 1
         }
 
+        // A named major qualifier after an explicit minor prefix denotes
+        // the existing minor-major quality, not a parenthetical alteration.
+        if quality == "-", let alias = minorMajorAlias(in: characters, startIndex: index) {
+            quality = "-△"
+            extensions = [alias.extensionText]
+            index = alias.nextIndex
+        }
+
         while index < characters.count {
             let character = characters[index]
 
@@ -327,6 +335,49 @@ enum ChordSymbolParser {
         )
 
         return (quality, extensions, alterations)
+    }
+
+    private static func minorMajorAlias(
+        in characters: [Character],
+        startIndex: Int
+    ) -> (extensionText: String, nextIndex: Int)? {
+        var index = startIndex
+        while index < characters.count, characters[index].isWhitespace {
+            index += 1
+        }
+        guard index < characters.count else { return nil }
+
+        let isParenthesized = characters[index] == "("
+        if isParenthesized {
+            index += 1
+            while index < characters.count, characters[index].isWhitespace {
+                index += 1
+            }
+        }
+
+        let remainingText = String(characters[index...])
+        guard let prefixLength = majorPrefixLength(in: remainingText) else { return nil }
+        index += prefixLength
+        while index < characters.count, characters[index].isWhitespace {
+            index += 1
+        }
+
+        var extensionText = ""
+        while index < characters.count, characters[index].isNumber {
+            extensionText.append(characters[index])
+            index += 1
+        }
+        guard !extensionText.isEmpty else { return nil }
+
+        if isParenthesized {
+            while index < characters.count, characters[index].isWhitespace {
+                index += 1
+            }
+            guard index < characters.count, characters[index] == ")" else { return nil }
+            index += 1
+        }
+
+        return (extensionText, index)
     }
 
     private static func namedSuffixEndIndex(

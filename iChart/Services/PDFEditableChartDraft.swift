@@ -7,6 +7,11 @@ struct PDFEditableChartDraft: Sendable {
     var staffPageNumbers: [Int]? = nil
     var pdfPageNumbers: [Int]? = nil
     var drawnBarlineRows: Set<Int>? = nil
+    var importedCues: [PDFImportedCue] = []
+    var importedRepeatRanges: [PDFImportedRepeatRange] = []
+    var importedMeasureEvidence: [PDFImportedMeasureEvidence] = []
+    var importedMeasureBarlines: [PDFImportedMeasureBarlines] = []
+    var layoutStyle: ChartLayoutStyle = .simpleChordSheet
 
     var usesDrawnBarlines: Bool {
         drawnBarlineRows.map { !$0.isEmpty } ?? (staffPageNumbers != nil)
@@ -34,6 +39,9 @@ struct PDFEditableChartDraft: Sendable {
     func reviewIssue(forMeasure text: String, rowIndex: Int? = nil) -> String? {
         let preservesEmptyMeasure = rowIndex.map { usesDrawnBarlines(inRow: $0) } ?? usesDrawnBarlines
         if preservesEmptyMeasure && Self.chordTokens(in: text).isEmpty { return nil }
+        if preservesEmptyMeasure && Self.chordTokens(in: text).contains("?") {
+            return "Check this measure against Original PDF. Some visible notation couldn't be read as text."
+        }
         return Self.issue(forMeasure: text)
     }
 
@@ -92,8 +100,8 @@ struct PDFEditableChartDraft: Sendable {
             return "Enter the chords for this measure. Repeat notation needs to be added on the chart."
         }
         guard tokens.count <= 4 else { return "Use up to four space-separated chords in this 4/4 measure." }
-        guard tokens.allSatisfy({ parsedChordToken($0) != nil }) else {
-            return "Check each chord and separate chords with spaces."
+        if let index = tokens.firstIndex(where: { parsedChordToken($0) == nil }) {
+            return "Chord \(index + 1) isn't recognized. Check its spelling, quality, extension or parentheses."
         }
         return nil
     }
@@ -137,8 +145,11 @@ struct PDFEditableChartDraft: Sendable {
         guard !resolvedTitle.isEmpty, !rows.isEmpty, rows.allSatisfy({ !$0.isEmpty }) else {
             throw PDFEditableChartDraftError.noChordRows
         }
-        let maximumMeasures = ChartLayoutStyle.simpleChordSheet.profile.measureDefaults.maximumMeasuresPerSystem
-            ?? Int.max
+        guard ChartLayoutStyle.v1NewChartOptions.contains(layoutStyle) else {
+            throw PDFEditableChartDraftError.unsupportedStructure
+        }
+        let measureDefaults = layoutStyle.profile.measureDefaults
+        let maximumMeasures = measureDefaults.maximumMeasuresPerSystem ?? Int.max
         guard rows.allSatisfy({ $0.count <= maximumMeasures }) else {
             throw PDFEditableChartDraftError.unsupportedStructure
         }
@@ -151,17 +162,53 @@ struct PDFEditableChartDraft: Sendable {
             }
         }
 
+        var barlinesByLocation: [PDFImportedMeasureLocation: PDFImportedMeasureBarlines] = [:]
+        func mergeBarline(_ kind: BarlineType, at location: PDFImportedMeasureLocation, isLeading: Bool) throws {
+            var merged = barlinesByLocation[location] ?? PDFImportedMeasureBarlines(location: location)
+            let existing = isLeading ? merged.leading : merged.trailing
+            guard existing == nil || existing == kind else {
+                throw PDFEditableChartDraftError.unsupportedStructure
+            }
+            if isLeading { merged.leading = kind } else { merged.trailing = kind }
+            barlinesByLocation[location] = merged
+        }
+        for barlines in importedMeasureBarlines {
+            let location = barlines.location
+            guard rows.indices.contains(location.rowIndex),
+                  rows[location.rowIndex].indices.contains(location.measureIndex),
+                  barlines.leading != nil || barlines.trailing != nil else {
+                throw PDFEditableChartDraftError.unsupportedStructure
+            }
+            if let leading = barlines.leading {
+                if location.measureIndex == 0 {
+                    try mergeBarline(leading, at: location, isLeading: true)
+                } else {
+                    let preceding = PDFImportedMeasureLocation(rowIndex: location.rowIndex,
+                        measureIndex: location.measureIndex - 1)
+                    try mergeBarline(leading, at: preceding, isLeading: false)
+                }
+            }
+            if let trailing = barlines.trailing {
+                try mergeBarline(trailing, at: location, isLeading: false)
+            }
+        }
+
         var chart = Chart.blank(title: resolvedTitle, measureCount: rows.flatMap { $0 }.count,
-            layoutStyle: .simpleChordSheet)
+            layoutStyle: layoutStyle)
         chart.sourcePDFLibraryItemID = sourcePDFLibraryItemID
         let initialMeasures = chart.measures
         var measureIndex = 0
         chart.systems = try rows.enumerated().map { rowIndex, row in
             let usesDrawnBarlines = usesDrawnBarlines(inRow: rowIndex)
-            let measures = try row.map { text in
+            let measures = try row.enumerated().map { columnIndex, text in
                 var measure = initialMeasures[measureIndex]
                 measureIndex += 1
                 if usesDrawnBarlines { measure.authoringState = .committed }
+                let location = PDFImportedMeasureLocation(rowIndex: rowIndex, measureIndex: columnIndex)
+                if let barlines = barlinesByLocation[location] {
+                    measure.leadingBarlineOverride = barlines.leading
+                    if let trailing = barlines.trailing { measure.barlineAfter = trailing }
+                }
                 let tokens = Self.chordTokens(in: text)
                 for (chordIndex, token) in tokens.enumerated() {
                     let quarterBeatNumerator = 4 * chordIndex
@@ -177,8 +224,36 @@ struct PDFEditableChartDraft: Sendable {
                 return measure
             }
             return ChartSystem(id: UUID(), index: rowIndex,
-                spacingMode: chart.layoutStyle.profile.measureDefaults.systemSpacingMode,
+                spacingMode: measureDefaults.systemSpacingMode,
                 lineBreakRule: rowIndex == 0 ? .automatic : .forced, measures: measures)
+        }
+        func measureID(at location: PDFImportedMeasureLocation) throws -> UUID {
+            guard chart.systems.indices.contains(location.rowIndex),
+                  chart.systems[location.rowIndex].measures.indices.contains(location.measureIndex) else {
+                throw PDFEditableChartDraftError.unsupportedStructure
+            }
+            return chart.systems[location.rowIndex].measures[location.measureIndex].id
+        }
+        for evidence in importedMeasureEvidence {
+            _ = try measureID(at: evidence.location)
+        }
+        // Source captions belong to the existing cue model, not the chord
+        // grammar. This preserves their text and measure attachment on reopen,
+        // style changes, layout edits and PDF export.
+        for cue in importedCues {
+            let anchor = try measureID(at: cue.location)
+            guard cue.atFraction.isFinite, (0...1).contains(cue.atFraction),
+                  chart.addCueText(cue.text, anchorMeasureID: anchor, position: .above,
+                                   atFraction: cue.atFraction) != nil else {
+                throw PDFEditableChartDraftError.unsupportedStructure
+            }
+        }
+        for span in importedRepeatRanges {
+            let start = try measureID(at: span.start)
+            let end = try measureID(at: span.end)
+            guard chart.addRepeatSpan(startMeasureID: start, endMeasureID: end) != nil else {
+                throw PDFEditableChartDraftError.unsupportedStructure
+            }
         }
         return chart
     }

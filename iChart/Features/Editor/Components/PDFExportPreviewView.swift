@@ -77,10 +77,15 @@ struct PDFExportPreviewView: View {
                     sourcePDFLibraryItemID: pdfItemID,
                     conversionUnavailableMessage: editableChartConversionUnavailableMessage,
                     onSave: onSaveEditableChart)
+                #if DEBUG && targetEnvironment(simulator)
+                let presentedReview = review.frame(width: IChartPDFConversionUITestFixture.reviewWidthLimit)
+                #else
+                let presentedReview = review
+                #endif
                 if #available(iOS 18, *) {
-                    review.presentationSizing(.page)
+                    presentedReview.presentationSizing(.page)
                 } else {
-                    review
+                    presentedReview
                 }
             }
         }
@@ -142,7 +147,7 @@ struct PDFExportPreviewView: View {
                 .tint(IChartInterfaceStyle.actionText)
                 .disabled(!canCreateEditableChart)
                 .accessibilityHint(editableChartConversionUnavailableMessage
-                    ?? "Review the chords and measures, then choose Save as New Chart to create a Simple Chord Sheet.")
+                    ?? "Review the chords and measures, choose Simple Chord Sheet or Rhythm Section Sheet, then choose Save as New Chart.")
                 .accessibilityIdentifier("pdf.preview.create-editable-chart")
                 Text(editableChartConversionUnavailableMessage
                     ?? "Use a text PDF with selectable chords and clear barlines: a printed chord grid or full-width staff rows in one column.")

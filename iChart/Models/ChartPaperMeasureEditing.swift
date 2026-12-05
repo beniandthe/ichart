@@ -216,7 +216,7 @@ extension Chart {
                 var measure = source[id]!
                 measure.paperLayout = PaperMeasureLayout(rowIndex: rowIndex,
                     startFraction: range.lowerBound, endFraction: range.upperBound,
-                    leadingBarline: measure.index == 1 ? .double : .single)
+                    leadingBarline: measure.leadingBarlineOverride ?? (measure.index == 1 ? .double : .single))
                 return measure
             }
             let template = previousSystems.first { system in
