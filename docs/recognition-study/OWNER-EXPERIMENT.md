@@ -142,6 +142,12 @@ Compare the two fit receipts: both must prove that parameters, inputs, losses an
 
 The comparison establishes observed repeatability on the recorded hardware/software configuration. It does not promise bitwise CPU/GPU equality or reproducibility across future library, driver or hardware changes. The labels remain owner-confirmed development evidence with the same independent-review and production restrictions.
 
+## Bounded ten-epoch learning diagnostic
+
+`scripts/recognition_study/owner_learning_diagnostic.py` runs one bounded ten-epoch, seed-17 diagnostic from fresh random weights using the same preflight, fresh-authorization, static-pooling, and strict CUDA determinism checks as `train_owner_experiment.py`. Before epoch 1 and after the final parameter update, it computes masked loss, conditional factor agreement, and full canonical chord predictions using the separately named `research-rooted-chord-only-decoder-v1`, which excludes `repeat` before top-k and ignores the frozen `validity` and `kind` heads so arbitrary disabled-head logits cannot distort predictions. Target labels never constrain decoded identity.
+
+Per-card targets, top-3 predictions, and factor matches stay private in `private-diagnostics.json`; `diagnostic-receipt.json` and stdout emit only content-free aggregate counts, losses, GPU/determinism proof, and SHA-256 hashes. All strict corpus eligibility, calibration, independent evaluation, and shipping flags remain `false`; in-sample agreement on ten single-owner captures is a learning-mechanics diagnostic, not generalization accuracy.
+
 ## Interpretation and independent review
 
 This path permits an explicitly scoped owner-confirmed development experiment; it does not waive independent-reader requirements for the normal corpus. The owner remains one development writer across all aliases. The adapter does not certify the separate legacy alias registry, and these outputs must not be silently mixed into calibration, independent-writer evaluation or the normal full corpus. Preserve the older datasets and 325-sample same-owner descriptive evaluation byte for byte; they cannot establish independent-writer performance after owner training.
