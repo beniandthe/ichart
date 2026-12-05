@@ -227,30 +227,37 @@ class DonorSessionProvenanceTests(unittest.TestCase):
 
     def test_private_input_pins_actual_bytes_and_windows_acl_attestation(self):
         path = self.private_file("registry.json", self.registry_bytes)
-        self.assertEqual(provenance._read_private_json(path, self.registry_sha), self.registry)
-        with self.assertRaises(provenance.ProvenanceError):
-            provenance._read_private_json(path, "f" * 64)
-        with self.assertRaises(provenance.ProvenanceError):
+        self.assertEqual(provenance._read_private_json(path, self.registry_sha,
+                            windows_acl_reviewed=(os.name == "nt")), self.registry)
+        with self.assertRaisesRegex(provenance.ProvenanceError, "^private_input_hash_mismatch$"):
+            provenance._read_private_json(path, "f" * 64,
+                                         windows_acl_reviewed=(os.name == "nt"))
+        with self.assertRaisesRegex(provenance.ProvenanceError, "^windows_private_acl_review_required$"):
             provenance._read_private_json(path, self.registry_sha, platform_name="nt")
         self.assertEqual(provenance._read_private_json(path, self.registry_sha, platform_name="nt",
                             windows_acl_reviewed=True), self.registry)
 
     @unittest.skipIf(os.name == "nt", "POSIX permission semantics only")
-    def test_private_input_rejects_world_readable_and_repository_paths(self):
+    def test_private_input_rejects_world_readable_permissions(self):
         path = self.private_file("registry.json", self.registry_bytes)
         path.chmod(0o644)
-        with self.assertRaises(provenance.ProvenanceError):
-            provenance._read_private_json(path, self.registry_sha)
-        path.chmod(0o600)
-        (self.root / ".git").mkdir()
-        with self.assertRaises(provenance.ProvenanceError):
+        with self.assertRaisesRegex(provenance.ProvenanceError, "^private_input_permissions_required$"):
             provenance._read_private_json(path, self.registry_sha)
 
-    def test_symlink_and_cloud_destinations_are_refused_without_writing(self):
+    def test_private_input_rejects_repository_paths_on_every_platform(self):
+        path = self.private_file("registry.json", self.registry_bytes)
+        (self.root / ".git").mkdir()
+        with self.assertRaisesRegex(provenance.ProvenanceError, "^private_input_in_repository$"):
+            provenance._read_private_json(path, self.registry_sha, windows_acl_reviewed=True)
+
+    def test_cloud_destinations_are_refused_without_writing_on_every_platform(self):
         cloud = self.root / "OneDrive-Synthetic"
         cloud.mkdir()
         with self.assertRaises(provenance.ProvenanceError):
             provenance.publish(self.session, cloud / "output", windows_acl_reviewed=True)
+        self.assertFalse((cloud / "output").exists())
+
+    def test_symlink_destinations_are_refused_without_writing_where_supported(self):
         target = self.root / "real"
         target.mkdir()
         link = self.root / "link"
@@ -327,8 +334,8 @@ class DonorSessionProvenanceTests(unittest.TestCase):
     def test_duplicate_json_keys_and_nonfinite_values_are_refused(self):
         for data in (b'{"private":1,"private":2}', b'{"value":NaN}'):
             path = self.private_file("malformed.json", data)
-            with self.assertRaises(provenance.ProvenanceError):
-                provenance._read_private_json(path, staging.sha(data))
+            with self.assertRaisesRegex(provenance.ProvenanceError, "^private_input_refused$"):
+                provenance._read_private_json(path, staging.sha(data), windows_acl_reviewed=True)
 
 
 if __name__ == "__main__":

@@ -358,7 +358,9 @@ def register(store_dir, identity_path, expected_identity_sha256, physical_person
         except review.ReviewError as error:
             raise RegistryError(str(error)) from None
         for path in snapshot_dir.iterdir():
-            with path.open("rb") as handle:
+            # Windows requires a writable descriptor for FlushFileBuffers.
+            # r+b preserves the published bytes without truncation or rewrite.
+            with path.open("r+b") as handle:
                 os.fsync(handle.fileno())
         _fsync_directory(snapshot_dir)
         _fsync_directory(store / "snapshots")

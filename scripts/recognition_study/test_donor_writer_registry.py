@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
 import threading
@@ -238,6 +239,27 @@ class DonorWriterRegistryTests(unittest.TestCase):
         self.assertEqual((self.store / "CURRENT").read_bytes(), before)
         self.assertEqual(len(list((self.store / "snapshots").iterdir())), 2)
         self.assertFalse((self.store / ".lock").exists())
+
+    def test_snapshot_fsync_uses_writable_handles_before_current_publication(self):
+        real_fsync = os.fsync
+        synced_files = []
+
+        def require_writable_file_descriptor(descriptor):
+            if stat.S_ISREG(os.fstat(descriptor).st_mode):
+                # A zero-byte write checks descriptor access without changing
+                # artifact bytes. This models Windows' writable-handle flush
+                # requirement even when this regression runs on POSIX.
+                os.write(descriptor, b"")
+                synced_files.append(descriptor)
+            real_fsync(descriptor)
+
+        with mock.patch.object(registry.os, "fsync", side_effect=require_writable_file_descriptor):
+            receipt = self.register()
+        self.assertGreaterEqual(len(synced_files), 3)  # Snapshot pair and CURRENT.
+        document, sha = registry.load_current(self.store, windows_acl_reviewed=True)
+        self.assertEqual(sha, receipt["registry_sha256"])
+        self.assertEqual(document["revision"], 1)
+        self.assertEqual(staging.sha(registry._snapshot_path(self.store, 1, sha).read_bytes()), sha)
 
     def test_wrong_pinned_input_and_missing_acknowledgement_are_refused(self):
         path, sha = self.write_private("identity.json", identity())

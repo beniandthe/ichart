@@ -1,0 +1,67 @@
+{
+  "schema_version": "recognition-study-donor-package-windows-fix-mac-validation-v1",
+  "observed_at": "2026-12-05T18:52:40.969439+00:00",
+  "source_parent": "535cb136d0237151eb2dbfdf50aa1e6966233b87",
+  "platform": "Darwin",
+  "architecture": "arm64",
+  "python_version": "3.9.6",
+  "command": "python3 -m unittest discover -s scripts/recognition_study -p 'test_*.py'",
+  "synthetic_only": true,
+  "tests_run": 172,
+  "passed": 155,
+  "skipped": 17,
+  "failures": 0,
+  "errors": 0,
+  "duration_seconds": 2.229,
+  "new_tool_tests_passed": 41,
+  "runner_output_sha256": "97c83910c82658451f11f6a33e82944eed7ef473a307b8ca4f7dc827bc2173ee",
+  "new_tool_sha256": {
+    "donor_writer_registry.py": "929b6b137a0bb298902da67138077f0595101b15cb5249b98cafcd6071561442",
+    "test_donor_writer_registry.py": "407a2c1050baeda66c8747f7ee581d708cbaead2c88e05134e5596dc887a286a",
+    "donor_session_provenance.py": "46ae1f7793571245f844987624c5598bf87f440a3b283cd9e326cdc0dcfeca25",
+    "test_donor_session_provenance.py": "b99f72525b82048af0405ac8ee2788abd9666099910c4bdf5bd0ba5ad32d9d76"
+  },
+  "windows_audit": {
+    "checkpoint_id": "814cb4733db04ece8327d3e58a9fc3ef",
+    "checkpoint_revision": 2,
+    "message_id": "a5d49ba980e14f718e13e88217998cfd",
+    "source_head": "535cb136d0237151eb2dbfdf50aa1e6966233b87",
+    "peer_authored_counts": {
+      "run": 169,
+      "passed": 155,
+      "errors": 10,
+      "skipped": 4,
+      "failures": 0,
+      "native_torch_cuda_passed": 17
+    },
+    "verdict_on_parent": "NEEDS_WINDOWS_FIXES_BEFORE_ACCEPTANCE"
+  },
+  "regression": {
+    "old_source_expected_error_reproduced_on_mac": "OSError EBADF under writable-file-descriptor fsync predicate",
+    "predicate": "zero-byte os.write on regular file descriptors, followed by real os.fsync",
+    "after_fix_registry_tests_passed": 19,
+    "after_fix_provenance_tests_passed": 22
+  },
+  "preservation": {
+    "original_mac_receipt_sha256": "e1495ba57ffba57c882d6fa224e2f8162cea07fc94206d5800d173b791f010c0",
+    "original_mac_receipt_unchanged": true,
+    "original_windows_receipt_not_rewritten": true
+  },
+  "operational_claims": {
+    "deployment_performed": false,
+    "installation_performed": false,
+    "account_actions_performed": false,
+    "consent_accepted": false,
+    "capture_collected": false,
+    "real_registry_or_session_created": false,
+    "strict_eligibility": false,
+    "independent_human_reader_count": 0,
+    "api_recognition": "parked"
+  },
+  "limitations": [
+    "Mac tests only; fresh native Windows re-verification pending",
+    "Existing Torch/CUDA tests skipped on this Mac; no native GPU evidence from this run",
+    "No operational enrollment, private data, fit or probe",
+    "Hash/ACL attestation/identity limits unchanged"
+  ]
+}
