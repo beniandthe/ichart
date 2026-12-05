@@ -245,6 +245,21 @@ class Cluster:
             raise AssertionError("Synthetic SQL failed: " + result.stderr[-4000:])
         return result.stdout.strip()
 
+    def execute_script(self, sql_bytes, timeout):
+        # Linux limits each argv item independently of total ARG_MAX. Stream
+        # large fixtures byte-exactly to psql instead of putting SQL in argv.
+        assert isinstance(sql_bytes, bytes)
+        result = subprocess.run(self.psql_args() + ["--single-transaction", "--file", "-"],
+                                env=self.env, input=sql_bytes, capture_output=True, timeout=timeout)
+        if result.returncode:
+            raise AssertionError("Synthetic SQL script failed: "
+                                 + result.stderr[-4000:].decode("utf-8", "replace"))
+        self.events.append({"event": "script_loaded", "at": now(), "transport": "stdin",
+                            "byteCount": len(sql_bytes),
+                            "sha256": hashlib.sha256(sql_bytes).hexdigest(),
+                            "singleTransaction": True, "onErrorStop": True,
+                            "timeoutSeconds": timeout})
+
     def session(self, name):
         return Session(self, name)
 
@@ -683,8 +698,8 @@ def main():
     try:
         db.start()
         db.query("create schema extensions; create extension pgcrypto with schema extensions;")
-        db.query(bootstrap.read_text(), timeout=45)
-        db.query((MIGRATIONS / QA_MIGRATION).read_text(), timeout=30)
+        db.execute_script(bootstrap.read_bytes(), timeout=45)
+        db.execute_script((MIGRATIONS / QA_MIGRATION).read_bytes(), timeout=30)
         # Match the deployed September ACL rather than retaining the earlier
         # prerequisite's service-role USAGE grant. Every race runs this way.
         db.query("revoke usage on schema private from service_role;")
