@@ -70,6 +70,17 @@ jobs:
           command -v pg_config >/dev/null || { echo "PostgreSQL server binaries are required for coordinated access validation." >&2; exit 1; }
           ICHART_POSTGRES_BIN="$(pg_config --bindir)" node --test scripts/test_coordinated_paid_activation.mjs scripts/test_coordinated_paid_activation_concurrency.mjs
 
+      - name: Verify account-specific QA grants in isolated PostgreSQL
+        env:
+          ICHART_PGLITE_MODULE_PATH: ${{ github.workspace }}/scripts/free-pro-test-dependencies/node_modules/@electric-sql/pglite/dist/index.js
+        run: node --test scripts/test_qa_pro_access_grants.mjs
+
+      - name: Verify QA grants with competing PostgreSQL sessions
+        run: |
+          set -euo pipefail
+          command -v pg_config >/dev/null || { echo "PostgreSQL server binaries are required for QA grant concurrency validation." >&2; exit 1; }
+          ICHART_POSTGRES_BIN="$(pg_config --bindir)" python3 scripts/test_qa_pro_access_concurrency.py
+
       - name: Verify telemetry incident pipeline in isolated PostgreSQL
         run: ICHART_POSTGRES_BIN="$(pg_config --bindir)" node --test scripts/test_telemetry_pipeline.mjs
 
