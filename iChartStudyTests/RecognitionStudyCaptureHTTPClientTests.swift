@@ -78,7 +78,7 @@ final class RecognitionStudyCaptureHTTPClientTests: XCTestCase {
             trustedPublicKeysByID: [
                 TestGrant.signingKeyID: try publicKey()
             ],
-            validationUnixSeconds: TestGrant.validationTime,
+            validationClock: { TestGrant.validationTime },
             actualBundleIdentifier: TestGrant.bundleIdentifier,
             actualBuildNumber: "51"
         )
@@ -120,6 +120,42 @@ final class RecognitionStudyCaptureHTTPClientTests: XCTestCase {
         XCTAssertEqual(sent.request.timeoutInterval, 17, accuracy: 0.001)
     }
 
+    func testGrantClockIsSampledAfterTheResponseCrossesValidityStart() async throws {
+        let configuration = try makeConfiguration()
+        let grant = try signedGrant()
+        let start = grant.payload.notBeforeUnixSeconds
+        let clock = RecognitionStudyGrantTestClock(now: start - 1)
+        let transport = RecognitionStudyCaptureHTTPStub(
+            responses: [try grantResponse(configuration: configuration, grant: grant)],
+            beforeResponse: { clock.advance(to: start) }
+        )
+        let client = RecognitionStudyCaptureHTTPClient(configuration: configuration, transport: transport)
+
+        let result = try await client.requestGrant(
+            clientRequestID: UUID(), accessToken: "access-token",
+            trustedPublicKeysByID: [TestGrant.signingKeyID: try publicKey()],
+            validationClock: { clock.sample() },
+            actualBundleIdentifier: TestGrant.bundleIdentifier, actualBuildNumber: "51"
+        )
+
+        XCTAssertEqual(result.verifiedGrant.payload, grant.payload)
+        XCTAssertEqual(clock.sampledTimes, [start])
+    }
+
+    func testResponseClockStillRejectsAGrantThatIsNotYetValid() async throws {
+        try await assertGrantTimeRejected(
+            responseTime: try signedGrant().payload.notBeforeUnixSeconds - 1,
+            expected: .authorizationNotYetValid
+        )
+    }
+
+    func testResponseClockRejectsAGrantThatExpiresDuringTheRequest() async throws {
+        try await assertGrantTimeRejected(
+            responseTime: try signedGrant().payload.expiresAtUnixSeconds,
+            expected: .authorizationExpired
+        )
+    }
+
     func testGrantRequestRejectsInvalidTokenBeforeTransport() async throws {
         let configuration = try makeConfiguration()
         let transport = RecognitionStudyCaptureHTTPStub(responses: [])
@@ -133,7 +169,7 @@ final class RecognitionStudyCaptureHTTPClientTests: XCTestCase {
                 clientRequestID: UUID(),
                 accessToken: "bad\r\ntoken",
                 trustedPublicKeysByID: [:],
-                validationUnixSeconds: TestGrant.validationTime,
+                validationClock: { TestGrant.validationTime },
                 actualBundleIdentifier: TestGrant.bundleIdentifier,
                 actualBuildNumber: "51"
             )
@@ -409,7 +445,7 @@ final class RecognitionStudyCaptureHTTPClientTests: XCTestCase {
                 trustedPublicKeysByID: [
                     TestGrant.signingKeyID: try publicKey()
                 ],
-                validationUnixSeconds: TestGrant.validationTime,
+                validationClock: { TestGrant.validationTime },
                 actualBundleIdentifier: TestGrant.bundleIdentifier,
                 actualBuildNumber: "51"
             )
@@ -422,6 +458,45 @@ final class RecognitionStudyCaptureHTTPClientTests: XCTestCase {
                 line: line
             )
         }
+    }
+
+    private func assertGrantTimeRejected(
+        responseTime: Int64,
+        expected: RecognitionStudyCaptureGrantContractError
+    ) async throws {
+        let configuration = try makeConfiguration()
+        let grant = try signedGrant()
+        let clock = RecognitionStudyGrantTestClock(now: TestGrant.validationTime)
+        let transport = RecognitionStudyCaptureHTTPStub(
+            responses: [try grantResponse(configuration: configuration, grant: grant)],
+            beforeResponse: { clock.advance(to: responseTime) }
+        )
+        let client = RecognitionStudyCaptureHTTPClient(configuration: configuration, transport: transport)
+        do {
+            _ = try await client.requestGrant(
+                clientRequestID: UUID(), accessToken: "access-token",
+                trustedPublicKeysByID: [TestGrant.signingKeyID: try publicKey()],
+                validationClock: { clock.sample() },
+                actualBundleIdentifier: TestGrant.bundleIdentifier, actualBuildNumber: "51"
+            )
+            XCTFail("Response-time validity must remain strict")
+        } catch {
+            XCTAssertEqual(error as? RecognitionStudyCaptureGrantContractError, expected)
+        }
+        XCTAssertEqual(clock.sampledTimes, [responseTime])
+    }
+
+    private func grantResponse(
+        configuration: RecognitionStudyCaptureHTTPConfiguration,
+        grant: RecognitionStudySignedCaptureGrant
+    ) throws -> RecognitionStudyCaptureHTTPResponse {
+        RecognitionStudyCaptureHTTPResponse(
+            url: configuration.grantURL, statusCode: 201,
+            contentType: RecognitionStudyCaptureHTTPClient.grantMediaType,
+            cacheControl: "private, no-store",
+            authorityArtifactSHA256: try grant.signedArtifactSHA256().rawValue,
+            body: Data(TestGrant.validArtifact.utf8)
+        )
     }
 
     private func makeConfiguration()
@@ -524,9 +599,14 @@ private final class RecognitionStudyCaptureHTTPStub:
     private let lock = NSLock()
     private var responses: [RecognitionStudyCaptureHTTPResponse]
     private var captured: [CapturedRequest] = []
+    private let beforeResponse: @Sendable () -> Void
 
-    init(responses: [RecognitionStudyCaptureHTTPResponse]) {
+    init(
+        responses: [RecognitionStudyCaptureHTTPResponse],
+        beforeResponse: @escaping @Sendable () -> Void = {}
+    ) {
         self.responses = responses
+        self.beforeResponse = beforeResponse
     }
 
     var capturedRequests: [CapturedRequest] {
@@ -539,10 +619,12 @@ private final class RecognitionStudyCaptureHTTPStub:
         _ request: URLRequest,
         maximumResponseByteCount: Int
     ) async throws -> RecognitionStudyCaptureHTTPResponse {
-        try dequeueResponse(
+        let response = try dequeueResponse(
             for: request,
             maximumResponseByteCount: maximumResponseByteCount
         )
+        beforeResponse()
+        return response
     }
 
     private func dequeueResponse(
@@ -562,6 +644,19 @@ private final class RecognitionStudyCaptureHTTPStub:
         }
         return responses.removeFirst()
     }
+}
+
+private final class RecognitionStudyGrantTestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var now: Int64
+    private var samples: [Int64] = []
+
+    init(now: Int64) { self.now = now }
+    func advance(to value: Int64) { lock.withLock { now = value } }
+    func sample() -> Int64 {
+        lock.withLock { samples.append(now); return now }
+    }
+    var sampledTimes: [Int64] { lock.withLock { samples } }
 }
 
 private final class RecognitionStudyCaptureHTTPURLProtocolStub: URLProtocol {
