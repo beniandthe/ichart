@@ -1,0 +1,41 @@
+RecognitionStudy: optional handwriting research with restricted blind human review
+Draft version: blind-reader-access-2026-12-05-draft1
+
+DRAFT — NOT APPROVED, NOT DEPLOYED, NOT ACTIVE
+This document is a proposed replacement study presentation for review. It cannot be accepted as the current study consent, does not authorize access to existing samples, and does not clear collection. The app and server must present and bind an approved final version before enrollment under these terms.
+
+Purpose and choice
+The proposed study collects new prompted chord cards that you choose to contribute to train, test and improve iChart's offline handwriting recognizer. Qualified human readers help establish what the handwriting actually says, independently of the displayed prompt and the recognizer. Participation is optional and does not change access to the main iChart app. Declining keeps this study's collection off. Your existing charts, Free Ink, backups and earlier engineering sessions are not included.
+
+This proposed enrollment path is limited to people aged 18 or older who can make their own participation decision. If another person's authorization would be needed, do not use this path; the study coordinator must establish a separately reviewed participation process. No participant's eligibility is assumed by this draft.
+
+What is collected
+When you explicitly accept the approved presentation and save a study card, the separate RecognitionStudy app sends normalized Pencil stroke trajectory data, including point geometry and timing where available, canvas and orientation information, app and operating-system versions, the prompt, and signed session identifiers to iChart's restricted Supabase study storage. Session records may also include observed device classification, capture and processing versions, and the handedness and Apple Pencil experience you report. The project records which facts were observed and which you supplied; missing facts are not guessed.
+
+Your own signed-in account is linked to a protected writer identifier. This lets the project keep one person's writing together across datasets and handle withdrawal. These records are pseudonymous, not anonymous. Do not write names, contact details or other personal information on cards. Confirm that each card matches its prompt before saving; otherwise clear it and rewrite.
+
+Who may use or review the samples
+The iChart project owner and authorized research tooling may process contributed samples on the project's restricted Mac and Windows research machines for labeling, dataset preparation, offline training and evaluation within the writer role reserved for you. A person reserved as a sealed-evaluation candidate is kept outside training, tuning and model selection; being a candidate is not qualified benchmark admission.
+
+In addition, the project may permit a limited set of authorized music-literate human readers, an authorized blind curator, and a distinct adjudicator to review your contributed handwriting for transcription and quality assessment. Readers may be people other than the project owner. The curator prepares private review jobs; two independent readers transcribe each eligible sample, and an adjudicator may resolve disagreement. Your own confirmation does not replace their independent readings, and you cannot serve as an independent reader of your own samples.
+
+Readers receive pseudonymous review references and the handwriting needed for the assigned task. They do not receive your account name or email, the intended prompt label, recognizer predictions, or another reader's answers. The curator may use the restricted identity and consent mapping needed to administer review. Access to that mapping is separate from reader access. For sealed-evaluation candidates, authorized blind curation is separated from development work: development agents and engineers must not view the candidate handwriting or individual reader answers.
+
+Each human reviewer must first be authorized for the role and agree to confidentiality, restricted use and deletion rules. Review takes place in an approved private review session. Reviewers must not download or export a separate copy, photograph or record the session, identify or contact the writer, reuse the writing for another purpose, share it onward, or upload it to another service. Managed temporary review files remain subject to the project's access and deletion controls. These are access conditions; no system can promise that misuse is technically impossible.
+
+This scope does not permit public release of your handwriting or labels, arbitrary external reviewers, publication of individual examples, or use by a cloud recognition vendor. It does not enable the parked API recognition feature. A sample or trained model is not automatically approved for use in the main app.
+
+Retention and private copies
+The current study retention design sets a 12-month deadline for each raw server capture and purges expired captures when the scheduled purge next completes successfully. Restricted account, consent, assignment and receipt metadata may remain for integrity, withdrawal and audit purposes. The final approved presentation must match the actual deployed retention policy.
+
+Downloaded research and managed review copies are separate files on the project's restricted research machines. The project owner must track and remove those copies and linked reader work when no longer needed or when handling a withdrawal request. Server expiry or deletion does not automatically erase local copies. Reviewers may not retain separate personal copies. The owner maintains a private record of review assignments and reconciles managed copies separately.
+
+Withdrawal
+Use Withdraw & Delete Study Data to stop new study collection, delete this app's pending upload data and request deletion of raw server captures and revocation of outstanding grants. If offline, the app blocks new capture and keeps the deletion request pending until you sign in and retry it. Server deletion is complete only when the app shows its acknowledgement.
+
+The owner must separately stop new review assignments and reconcile previously downloaded samples, review jobs, transcriptions and derived datasets. Withdrawal does not guarantee removal of information already learned by trained models; those models require separate review before further use. No existing sample gains human-reader permission just because this draft or a later policy exists.
+
+Explicit authorization proposed for the approved presentation
+I have read the approved study information. I choose to contribute new raw-stroke cards for the stated offline research uses and authorize the restricted blind human review described here, including authorized curation and adjudication. I understand the pseudonymous writer mapping, retention and withdrawal limits, and that participation is optional.
+
+The authorization checkbox must start off. Sign-in alone, installation, diagnostic telemetry permission, chart-backup permission, an old consent record, or acknowledgement of this draft is not acceptance of these terms. Only the participant's explicit acceptance of the exact approved, server-enabled presentation can authorize the stated new scope. The current Accept & Enable Study control must not be treated as accepting this draft.

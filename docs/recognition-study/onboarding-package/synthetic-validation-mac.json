@@ -1,0 +1,110 @@
+{
+  "schema_version": "recognition-study-donor-package-synthetic-validation-v1",
+  "observed_at": "2026-12-05T17:55:11.401552+00:00",
+  "source_base": "1a9349a92e890554ef1b8ea30066e94516e3beba",
+  "platform": "Darwin",
+  "architecture": "arm64",
+  "python_version": "3.9.6",
+  "command": "python3 -m unittest discover -s scripts/recognition_study -p 'test_*.py'",
+  "synthetic_only": true,
+  "tests_run": 169,
+  "passed": 152,
+  "skipped": 17,
+  "failures": 0,
+  "errors": 0,
+  "skips": [
+    {
+      "test": "test_owner_input_sensitivity_audit.OwnerInputSensitivityAuditTests.test_native_cpu_frozen_weight_audit_equivariance_and_privacy",
+      "reason": "PyTorch is not installed"
+    },
+    {
+      "test": "test_owner_input_sensitivity_audit.OwnerInputSensitivityAuditTests.test_native_cuda_frozen_weight_audit_equivariance_and_immutability",
+      "reason": "CUDA is not available"
+    },
+    {
+      "test": "test_owner_input_sensitivity_audit.OwnerInputSensitivityAuditTests.test_permutation_equivariance_distinguishable_rows_catches_misalignment",
+      "reason": "PyTorch is not installed"
+    },
+    {
+      "test": "test_owner_learning_diagnostic.KnownLogitMetricOracleTests.test_known_logit_exact_conditional_denominators_and_alteration_vector_equality",
+      "reason": "PyTorch not installed"
+    },
+    {
+      "test": "test_owner_learning_diagnostic.KnownLogitMetricOracleTests.test_zero_active_conditional_heads_report_active_zero_and_rate_none",
+      "reason": "PyTorch not installed"
+    },
+    {
+      "test": "test_owner_learning_diagnostic.OwnerLearningDiagnosticTests.test_native_cpu_diagnostic_computes_before_after_and_keeps_receipt_content_free",
+      "reason": "PyTorch not installed"
+    },
+    {
+      "test": "test_owner_learning_diagnostic.OwnerLearningDiagnosticTests.test_native_cuda_diagnostic_is_bitwise_deterministic_on_gpu",
+      "reason": "CUDA not available"
+    },
+    {
+      "test": "test_owner_overfit_diagnostic.OwnerOverfitDiagnosticTests.test_native_cpu_end_to_end_publication_and_privacy",
+      "reason": "PyTorch is not installed"
+    },
+    {
+      "test": "test_owner_overfit_diagnostic.OwnerOverfitDiagnosticTests.test_native_cpu_step0_and_step10_anchor_gates_and_privacy",
+      "reason": "PyTorch is not installed"
+    },
+    {
+      "test": "test_owner_overfit_diagnostic.OwnerOverfitDiagnosticTests.test_native_cuda_step10_anchor_matches_and_advances",
+      "reason": "CUDA is not available"
+    },
+    {
+      "test": "test_train_owner_experiment.OwnerExperimentFitTests.test_native_cloned_model_outputs_gradients_and_state_signature_match",
+      "reason": "native Torch unavailable; run on PC"
+    },
+    {
+      "test": "test_train_owner_experiment.OwnerExperimentFitTests.test_native_cpu_synthetic_fit_updates_weights_with_finite_loss",
+      "reason": "native Torch unavailable; run on PC"
+    },
+    {
+      "test": "test_train_owner_experiment.OwnerExperimentFitTests.test_native_cuda_repeat_fit_is_bitwise_deterministic_on_requested_device",
+      "reason": "native CUDA unavailable; GPU proof requires PC CUDA"
+    },
+    {
+      "test": "test_train_owner_experiment.OwnerExperimentFitTests.test_native_masked_loss_does_not_backpropagate_disabled_or_missing_heads",
+      "reason": "native Torch unavailable; run on PC"
+    },
+    {
+      "test": "test_train_owner_experiment.OwnerExperimentFitTests.test_native_state_tensor_hash_ignores_mapping_storage_and_pickle_container",
+      "reason": "native Torch unavailable; run on PC"
+    },
+    {
+      "test": "test_train_owner_experiment.OwnerExperimentFitTests.test_native_static_pool_forward_and_backward_match_adaptive_float32_and_float64",
+      "reason": "native Torch unavailable; run on PC"
+    },
+    {
+      "test": "test_train_owner_experiment.OwnerExperimentFitTests.test_native_static_pool_rejects_wrong_shape_and_architecture_contract",
+      "reason": "native Torch unavailable; run on PC"
+    }
+  ],
+  "new_tool_test_count": 38,
+  "new_tool_sha256": {
+    "donor_writer_registry.py": "523c02c416481543fa9d76cbd16086007ecce3721a2b83a625d9aadb9b81400c",
+    "test_donor_writer_registry.py": "8397b7252eface8d85c1d560952f5cb339f196e399cc0279e6d5fd5b3eaae589",
+    "donor_session_provenance.py": "46ae1f7793571245f844987624c5598bf87f440a3b283cd9e326cdc0dcfeca25",
+    "test_donor_session_provenance.py": "baab3530f2f0120b8c72a017473704b128f7e394a5f9fc7946a20b329969460c"
+  },
+  "operational_claims": {
+    "deployment_performed": false,
+    "installation_performed": false,
+    "account_actions_performed": false,
+    "study_consent_accepted": false,
+    "real_writer_registered": false,
+    "real_session_prepared": false,
+    "capture_collected": false,
+    "strict_eligibility": false,
+    "independent_human_reader_count": 0,
+    "api_recognition": "parked"
+  },
+  "limitations": [
+    "Mac execution only; Windows execution pending",
+    "Torch/CUDA tests skipped as enumerated; no GPU evidence from this run",
+    "Private synthetic temporary files only; no live identity projection or device/provenance verification",
+    "No participant enrollment, reviewer assignment, policy activation or strict CorpusRecord adapter"
+  ]
+}

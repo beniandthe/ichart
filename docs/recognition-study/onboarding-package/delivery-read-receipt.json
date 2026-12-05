@@ -1,0 +1,48 @@
+{
+  "schema_version": "recognition-study-delivery-read-receipt-v1",
+  "observed_at": "2026-12-05T17:43:45.009075+00:00",
+  "source_head": "1a9349a92e890554ef1b8ea30066e94516e3beba",
+  "bundle_identifier": "com.ichart.recognitionstudy",
+  "operations": "GET only",
+  "authentication": "Existing approved team connection; credentials and token not recorded",
+  "queries": [
+    {
+      "path": "/v1/apps",
+      "filter": {"bundleId": "com.ichart.recognitionstudy"},
+      "http_status": 200,
+      "record_count": 0,
+      "has_next_page": false
+    },
+    {
+      "path": "/v1/bundleIds",
+      "filter": {"identifier": "com.ichart.recognitionstudy"},
+      "http_status": 200,
+      "record_count": 0,
+      "has_next_page": false
+    }
+  ],
+  "prior_failed_observation": {
+    "observed_at": "2026-12-05T17:43:13.393467+00:00",
+    "http_status": 403,
+    "affected_paths": ["/v1/apps", "/v1/bundleIds"],
+    "cause": "Filtered request did not match JWT scope because the filter was omitted from the scope",
+    "resolution": "Reissued short-lived GET-only tokens with the exact filtered scope per Apple documentation; no configuration or Apple resource change"
+  },
+  "conclusion": "No exact Study app or explicit bundle-ID record visible through the approved API connection; existing Study TestFlight delivery is not established",
+  "recommended_planned_route": "Private external TestFlight group after separately authorized standalone registration, signing, archive, upload, processing and review",
+  "unverified": [
+    "possible wildcard development profile",
+    "donor-device registration and profile inclusion",
+    "donor iPad model and iPadOS",
+    "Study Release archive and distribution assets",
+    "TestFlight build processing, review and availability"
+  ],
+  "mutations_performed": false,
+  "installation_performed": false,
+  "account_or_invitation_actions_performed": false,
+  "study_consent_accepted": false,
+  "capture_collected": false,
+  "strict_eligibility": false,
+  "independent_reader_count": 0,
+  "api_recognition": "parked"
+}
