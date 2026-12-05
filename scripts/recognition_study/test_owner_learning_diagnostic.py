@@ -261,5 +261,120 @@ class OwnerLearningDiagnosticTests(unittest.TestCase):
         self.assertEqual(stderr.getvalue().strip(), "owner_learning_diagnostic_refused")
 
 
+class KnownLogitMetricOracleTests(unittest.TestCase):
+    @staticmethod
+    def _peaked_logits_for(label, *, flip_alteration_bit=None, corrupt_slash_bass=False):
+        from ichart_recognition_ml.models.output_contract import OUTPUT_HEADS, factorize_canonical_label
+
+        factorized = factorize_canonical_label(label)
+        logits = {"validity": [1e6, -1e6], "kind": [-1e6, 1e6]}
+        for head in OUTPUT_HEADS:
+            if head.name in ("validity", "kind"):
+                continue
+            n = len(head.labels)
+            if head.is_independent_bernoulli:
+                vec = [10.0 if float(v) > 0.5 else -10.0 for v in factorized.values[head.name]]
+                if flip_alteration_bit is not None:
+                    vec[flip_alteration_bit] = -vec[flip_alteration_bit]
+                logits[head.name] = vec
+            else:
+                idx = int(factorized.values[head.name])
+                if corrupt_slash_bass and head.name in ("slash_bass_letter", "slash_bass_accidental"):
+                    idx = (idx + 1) % n
+                logits[head.name] = [10.0 if i == idx else -10.0 for i in range(n)]
+        return logits
+
+    @staticmethod
+    def _make_record(idx, label):
+        values, active = fit.target_contract(label)
+        return {
+            "review_id": f"{idx:064x}",
+            "source_bindings": {"canonical_packet_sha256": f"{idx + 100:064x}"},
+            "canonical_label": label,
+            "factor_values": values,
+            "factor_active": active,
+        }
+
+    @unittest.skipIf(_TORCH is None, "PyTorch not installed")
+    def test_known_logit_exact_conditional_denominators_and_alteration_vector_equality(self):
+        torch = _TORCH
+        # Card 0: slash chord with exact peaked logits (all 8 active heads match, exact match)
+        # Card 1: non-slash chord with 1 flipped alteration bit & corrupted inactive slash_bass logits
+        #   -> root/quality/extension/slash_presence match, alteration_logits misses (6/7 != 7/7),
+        #      inactive slash_bass_* must NOT enter denominator (active=1, matched=1 from Card 0 only!)
+        records = [
+            self._make_record(1, "C7(b9)/E"),
+            self._make_record(2, "F#-7"),
+        ]
+        per_sample = [
+            self._peaked_logits_for("C7(b9)/E"),
+            self._peaked_logits_for("F#-7", flip_alteration_bit=0, corrupt_slash_bass=True),
+        ]
+
+        class _StubModel(torch.nn.Module):
+            def forward(self, trajectory, raster):
+                return {
+                    head: torch.tensor([s[head] for s in per_sample], dtype=torch.float32)
+                    for head in per_sample[0]
+                }
+
+        dummy_traj = torch.zeros((2, 1, 256, 10), dtype=torch.float32)
+        dummy_rast = torch.zeros((2, 96, 256, 1), dtype=torch.float32)
+        aggregate, private_cards = diag._evaluate_snapshot(
+            _StubModel(), dummy_traj, dummy_rast, records, torch, dummy_traj.device
+        )
+
+        # Exact counts: 1/2
+        self.assertEqual(aggregate["record_count"], 2)
+        self.assertEqual(aggregate["exact_target_agreement_count"], 1)
+        self.assertAlmostEqual(aggregate["exact_target_agreement_rate"], 0.5)
+        self.assertTrue(private_cards[0]["exact_target_match"])
+        self.assertFalse(private_cards[1]["exact_target_match"])
+
+        # Disabled heads must not appear in conditional_factor_agreement
+        cfa = aggregate["conditional_factor_agreement"]
+        self.assertNotIn("validity", cfa)
+        self.assertNotIn("kind", cfa)
+
+        # Whole 7-bit alteration vector equality: Card 0 matches, Card 1 misses (1 bit flipped)
+        self.assertEqual(cfa["alteration_logits"], {"matched": 1, "active": 2, "rate": 0.5})
+
+        # Conditional slash_bass denominators: active=1 (Card 0 only), matched=1 (Card 1's corrupted inactive logits ignored)
+        self.assertEqual(cfa["slash_bass_letter"], {"matched": 1, "active": 1, "rate": 1.0})
+        self.assertEqual(cfa["slash_bass_accidental"], {"matched": 1, "active": 1, "rate": 1.0})
+        self.assertNotIn("slash_bass_letter", private_cards[1]["conditional_factor_matches"])
+        self.assertNotIn("slash_bass_accidental", private_cards[1]["conditional_factor_matches"])
+
+        # All other always-active heads match 2/2
+        for head in ("root_letter", "root_accidental", "quality", "extension", "slash_presence"):
+            self.assertEqual(cfa[head], {"matched": 2, "active": 2, "rate": 1.0})
+
+    @unittest.skipIf(_TORCH is None, "PyTorch not installed")
+    def test_zero_active_conditional_heads_report_active_zero_and_rate_none(self):
+        torch = _TORCH
+        records = [self._make_record(1, "C7"), self._make_record(2, "F#-7")]
+        per_sample = [
+            self._peaked_logits_for("C7", corrupt_slash_bass=True),
+            self._peaked_logits_for("F#-7", corrupt_slash_bass=True),
+        ]
+
+        class _StubModel(torch.nn.Module):
+            def forward(self, trajectory, raster):
+                return {
+                    head: torch.tensor([s[head] for s in per_sample], dtype=torch.float32)
+                    for head in per_sample[0]
+                }
+
+        dummy_traj = torch.zeros((2, 1, 256, 10), dtype=torch.float32)
+        dummy_rast = torch.zeros((2, 96, 256, 1), dtype=torch.float32)
+        aggregate, _ = diag._evaluate_snapshot(
+            _StubModel(), dummy_traj, dummy_rast, records, torch, dummy_traj.device
+        )
+        self.assertEqual(aggregate["exact_target_agreement_count"], 2)
+        cfa = aggregate["conditional_factor_agreement"]
+        self.assertEqual(cfa["slash_bass_letter"], {"matched": 0, "active": 0, "rate": None})
+        self.assertEqual(cfa["slash_bass_accidental"], {"matched": 0, "active": 0, "rate": None})
+
+
 if __name__ == "__main__":
     unittest.main()
