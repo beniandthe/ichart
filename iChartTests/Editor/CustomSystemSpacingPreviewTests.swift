@@ -132,8 +132,9 @@ enum CustomSpacingNativeSupport {
 
     static func mount<Content: View>(_ root: Content, width: CGFloat,
                                     textSize: DynamicTypeSize = .large) async throws -> CustomSpacingMounted {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive })
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }
+        let scene = try XCTUnwrap(scenes.first(where: { $0.windows.contains(where: \.isKeyWindow) }) ?? scenes.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         let content = root.environment(\.dynamicTypeSize, textSize).environment(\.accessibilityEnabled, true)
             .frame(width: width).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -155,13 +156,35 @@ enum CustomSpacingNativeSupport {
 
     static func node(_ id: String, in window: UIWindow) async throws -> NativeAccessibilityLookup.Node {
         for _ in 0..<80 {
+            if !window.isKeyWindow { window.makeKeyAndVisible() }
             window.layoutIfNeeded()
             if let found = try NativeAccessibilityLookup.nodes(in: window).first(where: {
                 $0.identifier == id && !$0.frame(in: window).intersection(window.bounds).isEmpty
             }) { return found }
+            // A SwiftUI AX proxy can omit a native slider from its virtual
+            // children. Keep the exact shipped identifier as the boundary:
+            // only a real UISlider in that identified view subtree qualifies.
+            if id == "custom-spacing-slider", let slider = identifiedNativeSlider(id, in: window) {
+                return NativeAccessibilityLookup.Node(element: slider, owner: slider)
+            }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
+        diagnostics(window, name: "Missing custom spacing control \(id)")
         throw CustomSpacingNativeError.missingControl(id)
+    }
+
+    private static func identifiedNativeSlider(_ id: String, in window: UIWindow) -> UISlider? {
+        var matches = [ObjectIdentifier: UISlider]()
+        for identified in [window] + descendants(window) where identified.accessibilityIdentifier == id {
+            for candidate in [identified] + descendants(identified) {
+                guard let slider = candidate as? UISlider, slider.window === window,
+                      !slider.isHidden, slider.alpha > 0,
+                      !slider.convert(slider.bounds, to: window).intersection(window.bounds).isEmpty else { continue }
+                matches[ObjectIdentifier(slider)] = slider
+            }
+        }
+        guard matches.count == 1 else { return nil }
+        return matches.values.first
     }
 
     static func activate(_ node: NativeAccessibilityLookup.Node) throws {
@@ -173,9 +196,13 @@ enum CustomSpacingNativeSupport {
     static func adjustSlider(in window: UIWindow) async throws {
         let slider = try await node("custom-spacing-slider", in: window)
         XCTAssertTrue(slider.element.accessibilityTraits.contains(.adjustable))
+        let nativeBefore = (slider.element as? UISlider)?.value
         let before = try XCTUnwrap(slider.element.accessibilityValue)
         slider.element.accessibilityDecrement()
         try await wait(window) {
+            if let native = slider.element as? UISlider, let nativeBefore {
+                return native.value < nativeBefore
+            }
             guard let current = try? NativeAccessibilityLookup.nodes(in: window).first(where: {
                 $0.identifier == "custom-spacing-slider"
             }), let value = current.element.accessibilityValue else { return false }
@@ -196,7 +223,39 @@ enum CustomSpacingNativeSupport {
             if condition() { return }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
+        diagnostics(window, name: "Custom spacing workflow did not settle")
         throw CustomSpacingNativeError.didNotSettle
+    }
+
+    private static func diagnostics(_ window: UIWindow, name: String) {
+        let views = [window] + descendants(window)
+        let viewLines = views.prefix(1_500).map { view in
+            "\(type(of: view)) id=\(view.accessibilityIdentifier ?? "-") label=\(view.accessibilityLabel ?? "-") value=\(view.accessibilityValue ?? "-") frame=\(view.convert(view.bounds, to: window)) hidden=\(view.isHidden) alpha=\(view.alpha) adjustable=\(view.accessibilityTraits.contains(.adjustable))"
+        }
+        let nodes = (try? NativeAccessibilityLookup.nodes(in: window)) ?? []
+        let axLines = nodes.prefix(1_500).map { node in
+            "\(type(of: node.element)) id=\(node.identifier ?? "-") label=\(node.element.accessibilityLabel ?? "-") value=\(node.element.accessibilityValue ?? "-") frame=\(node.frame(in: window)) adjustable=\(node.element.accessibilityTraits.contains(.adjustable)) enabled=\(node.isEnabled)"
+        }
+        var controllers = [String]()
+        func describe(_ controller: UIViewController?, depth: Int = 0) {
+            guard let controller, depth < 12 else { return }
+            controllers.append("\(depth):\(type(of: controller)) presenting=\(controller.isBeingPresented) dismissing=\(controller.isBeingDismissed) transition=\(controller.transitionCoordinator != nil)")
+            for child in controller.children { describe(child, depth: depth + 1) }
+            describe(controller.presentedViewController, depth: depth + 1)
+        }
+        describe(window.rootViewController)
+        let text = (["key=\(window.isKeyWindow) hidden=\(window.isHidden) bounds=\(window.bounds) scene=\(String(describing: window.windowScene?.activationState))", "CONTROLLERS"] + controllers
+            + ["VIEWS"] + viewLines + ["ACCESSIBILITY"] + axLines).joined(separator: "\n")
+        XCTContext.runActivity(named: name) { activity in
+            let tree = XCTAttachment(string: text)
+            tree.name = name + " view and accessibility tree"
+            tree.lifetime = .keepAlways
+            activity.add(tree)
+            let screenshot = XCTAttachment(image: windowImage(window))
+            screenshot.name = name + " visible window"
+            screenshot.lifetime = .keepAlways
+            activity.add(screenshot)
+        }
     }
 
     static func windowImage(_ window: UIWindow) -> UIImage {
@@ -229,10 +288,20 @@ final class CustomSpacingMounted {
             await withCheckedContinuation { continuation in host.dismiss(animated: false) { continuation.resume() } }
         }
         window.endEditing(true)
-        await Task.yield()
+        // Finish any presentation transition before dismantling this host.
+        // Do not close or reset windows belonging to another test or the app.
+        for _ in 0..<20 {
+            if host.transitionCoordinator == nil && !host.isBeingPresented && !host.isBeingDismissed { break }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
         window.isHidden = true
+        await Task.yield()
+        try? await Task.sleep(nanoseconds: 20_000_000)
         window.rootViewController = nil
-        previousKey?.makeKeyAndVisible()
+        await Task.yield()
+        if let previousKey, !previousKey.isHidden, previousKey.rootViewController != nil {
+            previousKey.makeKeyAndVisible()
+        }
     }
 }
 

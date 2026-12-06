@@ -1,5 +1,8 @@
 import CoreGraphics
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct LeadSheetPageLayout: Hashable {
     var pageBounds: CGRect
@@ -1151,12 +1154,20 @@ enum LeadSheetPageLayoutEngine {
                 // Keep chord typography and horizontal packing unchanged. The
                 // vertical bands have independent floors for fixed-size text,
                 // clefs and meters rather than clipping them at a raw scale.
-                metrics.customSimpleChordGridHeight = max(56, metrics.simpleChordGridHeight * scale)
+                if layoutStyle == .simpleChordSheet {
+                    metrics.customSimpleChordGridHeight = max(
+                        customSimpleChordMinimumGridHeight, metrics.simpleChordGridHeight * scale
+                    )
+                    let progress = CGFloat((custom - ChartCustomSystemSpacing.scaleRange.lowerBound)
+                        / (1 - ChartCustomSystemSpacing.scaleRange.lowerBound))
+                    metrics.simpleChordTopInset = custom < 1 ? 12 + 12 * progress : 24 * scale
+                }
                 metrics.chordBandHeight = max(36, metrics.chordBandHeight * scale)
                 metrics.staffLineSpacing = max(6, metrics.staffLineSpacing * scale)
                 let minimumCustomHeight: CGFloat
                 if layoutStyle == .simpleChordSheet {
-                    minimumCustomHeight = 30 + metrics.simpleChordGridHeight
+                    minimumCustomHeight = max(86,
+                        metrics.simpleChordTopInset + metrics.simpleChordGridHeight + 6)
                 } else {
                     let staffTopOffset: CGFloat = layoutStyle == .rhythmSectionSheet ? 6 : 2
                     minimumCustomHeight = max(86, ceil(
@@ -1196,6 +1207,28 @@ enum LeadSheetPageLayoutEngine {
             }
 
             return metrics
+        }
+
+        private var customSimpleChordMinimumGridHeight: CGFloat {
+            #if canImport(UIKit)
+            let typography = ChartTypographyResolver(chart: chart)
+            func lineHeight(at size: CGFloat) -> CGFloat {
+                let fallback = UIFont(name: "AvenirNextCondensed-Regular", size: size)
+                    ?? UIFont.systemFont(ofSize: size)
+                return typography.chordTextUIFont(size: size, fallback: fallback).lineHeight
+            }
+            let primarySize = ChartTypographyResolver.simpleChordPrimaryFontSize
+            let rootHeight = lineHeight(at: primarySize)
+            let suffixHeight = lineHeight(at: ChartTypographyResolver.simpleChordSuffixFontSize(primarySize: primarySize))
+            let bassHeight = lineHeight(at: ChartTypographyResolver.simpleChordSlashBassFontSize(primarySize: primarySize))
+            // Match the renderer's fixed-font baseline extents, independent of
+            // the current chord contents, annotation positions or row packing.
+            let naturalHeight = max(rootHeight, rootHeight * 0.16 + suffixHeight,
+                max(0, rootHeight - bassHeight * 0.96) + bassHeight)
+            return naturalHeight.isFinite ? max(68, ceil(naturalHeight + 1)) : 68
+            #else
+            return 68
+            #endif
         }
 
         var headerTitleHorizontalBleed: CGFloat { 34 }
@@ -1895,7 +1928,7 @@ enum LeadSheetPageLayoutEngine {
         let sectionText = chart.sectionLabels.first(where: { measureIDs.contains($0.anchorMeasureID) })?.text
         let roadmapTopReserveHeight: CGFloat = 0
         let chordBandHeight = metrics.chordBandHeight
-        let staffTop = frame.minY + (isSimpleChordSheet ? 24 : chordBandHeight + (isRhythmSectionSheet ? 6 : 2))
+        let staffTop = frame.minY + (isSimpleChordSheet ? metrics.simpleChordTopInset : chordBandHeight + (isRhythmSectionSheet ? 6 : 2))
         let staffLineYPositions = isSimpleChordSheet
             ? []
             : (0..<5).map { staffTop + CGFloat($0) * lineSpacing }
@@ -5607,6 +5640,7 @@ private struct LeadSheetEngravingMetrics {
     var continuationSystemSignatureWidth: CGFloat
     var originalSystemHeight: CGFloat? = nil
     var customSimpleChordGridHeight: CGFloat? = nil
+    var simpleChordTopInset: CGFloat = 24
 
     var simpleChordGridHeight: CGFloat {
         customSimpleChordGridHeight ?? min(76, max(56, (originalSystemHeight ?? systemHeight) - 46))

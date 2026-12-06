@@ -46,6 +46,9 @@ final class CustomSystemSpacingNavigationTests: XCTestCase {
                 try await CustomSpacingNativeSupport.wait(mounted.window) {
                     binding.wrappedValue.customSystemSpacingScale != nil
                         && CustomSpacingNativeSupport.presented(mounted.host) == nil
+                        && !((try? NativeAccessibilityLookup.nodes(in: mounted.window).contains {
+                            $0.element.accessibilityLabel == "Updating system spacing..."
+                        }) ?? true)
                 }
                 let changed = binding.wrappedValue
                 XCTAssertEqual(changed.staffSystemDensity, original.staffSystemDensity)
@@ -67,6 +70,9 @@ final class CustomSystemSpacingNavigationTests: XCTestCase {
     }
 
     private func openCustom(in window: UIWindow) async throws {
+        try await CustomSpacingNativeSupport.wait(window) {
+            CustomSpacingNativeSupport.presented(window.rootViewController) == nil
+        }
         try CustomSpacingNativeSupport.activate(try await menuRow("editor-document-settings", in: window))
         try CustomSpacingNativeSupport.activate(try await menuRow("document-settings-spacing", in: window))
         try CustomSpacingNativeSupport.activate(try await menuRow("document-settings-spacing-custom", in: window))
