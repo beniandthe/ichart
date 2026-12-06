@@ -1390,7 +1390,8 @@ private struct IChartLibraryContent: View {
                     editableChartConversionUnavailableMessage: planAccess.isAccessChecking
                         ? "Plan access is being checked. Reading and sharing this PDF stay available. Use Retry Access Check in Settings before creating an editable chart."
                         : store.editablePDFConversionUnavailableMessage,
-                    onSaveEditableChart: saveConvertedPDFChart
+                    onSaveEditableChart: saveConvertedPDFChart,
+                    onEditableChartReviewDismissed: dismissConvertedPDFPreview
                 )
             } else {
                 NavigationStack {
@@ -2251,8 +2252,14 @@ private struct IChartLibraryContent: View {
               await store.saveConvertedPDFChart(chart) else { return false }
 
         convertedChartToOpen = chart.id
-        selectedPDFLibraryItem = nil
         return true
+    }
+
+    private func dismissConvertedPDFPreview() {
+        // The review has already dismissed. Cancel or a failed save leaves no
+        // pending chart, so neither can close this preview or open an editor.
+        guard convertedChartToOpen != nil else { return }
+        selectedPDFLibraryItem = nil
     }
 
     private func openConvertedPDFChart() {

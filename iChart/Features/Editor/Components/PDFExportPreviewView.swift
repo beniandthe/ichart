@@ -11,6 +11,7 @@ struct PDFExportPreviewView: View {
     var pdfItemID: UUID? = nil
     var editableChartConversionUnavailableMessage: String? = nil
     var onSaveEditableChart: ((Chart) async -> Bool)? = nil
+    var onEditableChartReviewDismissed: (() -> Void)? = nil
     @State private var showingShareSheet = false
     @State private var showingAddToSetlist = false
     @State private var showingEditableChartReview = false
@@ -71,7 +72,9 @@ struct PDFExportPreviewView: View {
         .sheet(isPresented: $showingAddToSetlist) {
             if let pdfItemID { AddPDFToSetlistSheet(pdfItemIDs: [pdfItemID]) }
         }
-        .sheet(isPresented: $showingEditableChartReview) {
+        .sheet(isPresented: $showingEditableChartReview, onDismiss: {
+            onEditableChartReviewDismissed?()
+        }) {
             if let pdfItemID, let onSaveEditableChart {
                 let review = PDFEditableChartReviewView(url: exportedPDF.url, title: exportedPDF.navigationTitle,
                     sourcePDFLibraryItemID: pdfItemID,

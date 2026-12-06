@@ -104,6 +104,44 @@ final class PDFConversionAccessUITests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: exported.url), original)
     }
 
+    func testFailedSaveKeepsReviewUntilSuccessfulRetryDismissesItOnce() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let exported = try fixturePDF(in: root)
+        let original = try Data(contentsOf: exported.url)
+        let access = PDFConversionAccessModel()
+        access.saveSucceeds = false
+        let host = UIHostingController(rootView: PDFConversionPreviewHarness(exported: exported, access: access)
+            .environment(\.accessibilityEnabled, true))
+        let window = try mount(host)
+        defer { close(window) }
+
+        try activate(try await node(identifier: "pdf.preview.create-editable-chart", in: window, buttonsOnly: true))
+        try activate(try await node(identifier: "pdf.editable-chart.save", in: window, buttonsOnly: true, enabled: true))
+        let error = try await node(identifier: "pdf.editable-chart.save-error", in: window)
+        XCTAssertTrue(error.element.accessibilityLabel?.contains("Your edits stay in this review") == true)
+        XCTAssertEqual(access.saveAttempts, 1)
+        XCTAssertTrue(access.savedCharts.isEmpty)
+        XCTAssertEqual(access.reviewDismissals, 0, "A failed save must keep the review open for correction or retry")
+
+        access.saveSucceeds = true
+        try activate(try await node(identifier: "pdf.editable-chart.save", in: window, buttonsOnly: true, enabled: true))
+        for _ in 0..<60 {
+            if access.reviewDismissals == 1 { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(access.saveAttempts, 2)
+        XCTAssertEqual(access.savedCharts.count, 1, "Only the successful retry persists a chart")
+        XCTAssertEqual(access.reviewDismissals, 1, "The parent transition starts once, after the review dismisses")
+        XCTAssertTrue(try NativeAccessibilityLookup.nodes(in: window).allSatisfy {
+            $0.identifier != "pdf.editable-chart.save"
+        }, "The inner review must be gone before the parent handles completion")
+        _ = try await node(identifier: "pdf.preview.create-editable-chart", in: window, buttonsOnly: true)
+        XCTAssertEqual(try Data(contentsOf: exported.url), original)
+        XCTAssertEqual(access.savedCharts.first?.sourcePDFLibraryItemID, access.sourceID)
+    }
+
     private func fixturePDF(in root: URL) throws -> ExportedPDF {
         let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792)).pdfData { context in
             context.beginPage()
@@ -229,6 +267,9 @@ private final class PDFConversionAccessModel: ObservableObject {
     let sourceID = UUID()
     @Published var unavailableMessage: String?
     var savedCharts: [Chart] = []
+    var saveSucceeds = true
+    var saveAttempts = 0
+    var reviewDismissals = 0
 }
 
 @MainActor
@@ -240,8 +281,12 @@ private struct PDFConversionPreviewHarness: View {
         PDFExportPreviewView(exportedPDF: exported, source: .personalImport,
             pdfItemID: access.sourceID, editableChartConversionUnavailableMessage: access.unavailableMessage,
             onSaveEditableChart: { chart in
+                access.saveAttempts += 1
+                guard access.saveSucceeds else { return false }
                 access.savedCharts.append(chart)
                 return true
+            }, onEditableChartReviewDismissed: {
+                access.reviewDismissals += 1
             })
     }
 }

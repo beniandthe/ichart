@@ -515,6 +515,9 @@ struct PDFEditableChartReviewView: View {
             let chart = try draft.makeChart(sourcePDFLibraryItemID: sourcePDFLibraryItemID)
             if await onSave(chart) {
                 didSave = true
+                // Finish this presentation before its parent PDF preview closes
+                // and the library starts the new chart navigation.
+                dismiss()
             } else {
                 errorMessage = "The chart wasn’t saved. Your edits stay in this review while it is open. Try Save as New Chart again."
             }
