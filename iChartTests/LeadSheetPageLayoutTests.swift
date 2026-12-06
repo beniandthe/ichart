@@ -167,10 +167,10 @@ final class LeadSheetPageLayoutTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(layout.pageBounds.height, secondPaperPage.frame.maxY + 30)
     }
 
-    func testThirtyTwoMeasureRhythmChartAutomaticallyPaginatesWithoutStretchingPaper() throws {
+    func testSixtyFourMeasureRhythmChartAutomaticallyPaginatesWithoutStretchingPaper() throws {
         let chart = Chart.blank(
             title: "Fixed Rhythm Pages",
-            measureCount: 32,
+            measureCount: 64,
             layoutStyle: .rhythmSectionSheet
         )
 
@@ -199,10 +199,10 @@ final class LeadSheetPageLayoutTests: XCTestCase {
         }
     }
 
-    func testDenseSimpleChordChartAutomaticallyPaginatesWithoutStretchingPaper() {
+    func testLongSimpleChordChartAutomaticallyPaginatesWithoutStretchingPaper() {
         let chart = Chart.blank(
             title: "Fixed Simple Pages",
-            measureCount: 140,
+            measureCount: 240,
             layoutStyle: .simpleChordSheet
         )
 
@@ -228,7 +228,7 @@ final class LeadSheetPageLayoutTests: XCTestCase {
     func testAutomaticPaginationIsIndependentOfViewportHeight() {
         let chart = Chart.blank(
             title: "Stable Rhythm Pages",
-            measureCount: 32,
+            measureCount: 64,
             layoutStyle: .rhythmSectionSheet
         )
 
@@ -241,6 +241,7 @@ final class LeadSheetPageLayoutTests: XCTestCase {
             pageSize: CGSize(width: 900, height: 3_200)
         )
 
+        XCTAssertGreaterThan(compactViewportLayout.pages.count, 1)
         XCTAssertEqual(compactViewportLayout.pages.count, tallViewportLayout.pages.count)
         XCTAssertEqual(compactViewportLayout.pages.map(\.frame.height), tallViewportLayout.pages.map(\.frame.height))
         let compactMeasureIDsByPage = compactViewportLayout.pages.map { page in
@@ -511,19 +512,26 @@ final class LeadSheetPageLayoutTests: XCTestCase {
         _ = chart.commitOpenMeasure()
         _ = chart.commitOpenMeasure()
 
-        let layout = LeadSheetPageLayoutEngine.pageLayout(
-            for: chart,
-            pageSize: CGSize(width: 900, height: 1400)
-        )
+        let configurations: [(scale: Double?, minimumBandHeight: CGFloat)] = [(nil, 32), (1, 44)]
+        for configuration in configurations {
+            var spacedChart = chart
+            if let scale = configuration.scale {
+                spacedChart.setCustomSystemSpacingScale(scale)
+            }
+            let layout = LeadSheetPageLayoutEngine.pageLayout(
+                for: spacedChart,
+                pageSize: CGSize(width: 900, height: 1400)
+            )
 
-        let firstSystem = try XCTUnwrap(layout.systems.first)
-        let secondSystem = try XCTUnwrap(layout.systems.last)
-        let firstMeasure = try XCTUnwrap(firstSystem.measures.first)
-        let secondMeasure = try XCTUnwrap(secondSystem.measures.first)
+            let firstSystem = try XCTUnwrap(layout.systems.first)
+            let secondSystem = try XCTUnwrap(layout.systems.last)
+            let firstMeasure = try XCTUnwrap(firstSystem.measures.first)
+            let secondMeasure = try XCTUnwrap(secondSystem.measures.first)
 
-        XCTAssertGreaterThanOrEqual(firstMeasure.chordBandFrame.height, 44)
-        XCTAssertLessThan(firstMeasure.chordBandFrame.maxY, firstMeasure.staffFrame.minY)
-        XCTAssertGreaterThan(secondMeasure.chordBandFrame.minY, firstMeasure.staffFrame.maxY)
+            XCTAssertGreaterThanOrEqual(firstMeasure.chordBandFrame.height, configuration.minimumBandHeight)
+            XCTAssertLessThan(firstMeasure.chordBandFrame.maxY, firstMeasure.staffFrame.minY)
+            XCTAssertGreaterThan(secondMeasure.chordBandFrame.minY, firstMeasure.staffFrame.maxY)
+        }
     }
 
     func testOpenFiveLineMeasureUsesSingleOpenMeasureWidthAndNoCommittedBarline() throws {

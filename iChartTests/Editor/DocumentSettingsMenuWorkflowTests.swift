@@ -60,7 +60,7 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
         }
     }
 
-    func testInstrumentAppearanceAndSpacingRowsRetainTheirActionsAndSelection() async throws {
+    func testInstrumentAndAppearanceRowsRetainTheirActionsAndSelection() async throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             for width in [CGFloat(900), 420] {
                 let mounted = try await mountEditor(style: style, width: width)
@@ -95,21 +95,8 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
                         && !self.contains("editor-document-settings-popover", in: mounted.window)
                         && !self.containsLabel("Updating page style...", in: mounted.window)
                 }
-                try await waitForMenuDismissal(in: mounted.window)
-                try activate(try await node("editor-document-settings", in: mounted.window))
-                try activate(try await menuRow("document-settings-spacing", in: mounted.window))
-                let density = StaffSystemDensity.allCases.first { $0 != mounted.binding.wrappedValue.staffSystemDensity }!
-                try activate(try await menuRow("document-settings-spacing-\(density.rawValue)", in: mounted.window))
-                try await wait(mounted.window) {
-                    mounted.binding.wrappedValue.staffSystemDensity == density
-                        && !self.contains("editor-document-settings-popover", in: mounted.window)
-                        && !self.containsLabel("Updating system spacing...", in: mounted.window)
-                }
-                try await waitForMenuDismissal(in: mounted.window)
-                try activate(try await node("editor-document-settings", in: mounted.window))
-                try activate(try await menuRow("document-settings-spacing", in: mounted.window))
-                let selectedDensity = try await menuRow("document-settings-spacing-\(density.rawValue)", in: mounted.window)
-                XCTAssertTrue(selectedDensity.element.accessibilityTraits.contains(.selected))
+                // The direct System Spacing slider is exercised out of process by
+                // CustomSystemSpacingUITests in both styles and widths, including Cancel, Apply, and reopen.
                 XCTAssertEqual(mounted.binding.wrappedValue.measures[0].chordEvents, original.measures[0].chordEvents)
                 await mounted.close()
             }

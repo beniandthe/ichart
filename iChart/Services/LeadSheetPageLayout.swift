@@ -3322,7 +3322,8 @@ enum LeadSheetPageLayoutEngine {
             chart: chart,
             meter: meter,
             staffFrame: staffFrame,
-            staffLineYPositions: staffLineYPositions
+            staffLineYPositions: staffLineYPositions,
+            systemSpacingResolution: visualPolicy.systemSpacingResolution
         ) ?? []
         let cueTextLayouts = cueTextLayouts(
             for: measure,
@@ -4767,7 +4768,8 @@ enum LeadSheetPageLayoutEngine {
         chart: Chart,
         meter: Meter,
         staffFrame: CGRect,
-        staffLineYPositions: [CGFloat]
+        staffLineYPositions: [CGFloat],
+        systemSpacingResolution: SystemSpacingResolution
     ) -> [LeadSheetNoteLayout]? {
         guard let slots = measure.resolvedRhythmSlots(defaultMeter: meter),
               !slots.isEmpty else {
@@ -4798,19 +4800,21 @@ enum LeadSheetPageLayoutEngine {
             case .halfRest:
                 return halfRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions)
             case .quarterRest:
-                return quarterRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions)
+                return quarterRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions, chart: chart, systemSpacingResolution: systemSpacingResolution)
             case .dottedQuarterRest:
                 return quarterRestLayout(
                     centerX: noteCenterX,
                     staffLineYPositions: staffLineYPositions,
+                    chart: chart,
+                    systemSpacingResolution: systemSpacingResolution,
                     isDotted: true
                 )
             case .sixteenthRest:
-                return sixteenthRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions)
+                return sixteenthRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions, chart: chart, systemSpacingResolution: systemSpacingResolution)
             case .eighthRest:
-                return eighthRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions)
+                return eighthRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions, chart: chart, systemSpacingResolution: systemSpacingResolution)
             case .tiedContinuation:
-                return quarterRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions)
+                return quarterRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions, chart: chart, systemSpacingResolution: systemSpacingResolution)
             default:
                 let headStyle = headStyle(for: slot.duration)
                 let noteheadSymbol = slashNoteheadSymbol(for: headStyle)
@@ -4900,7 +4904,8 @@ enum LeadSheetPageLayoutEngine {
         chart: Chart,
         meter: Meter,
         staffFrame: CGRect,
-        staffLineYPositions: [CGFloat]
+        staffLineYPositions: [CGFloat],
+        systemSpacingResolution: SystemSpacingResolution
     ) -> [LeadSheetNoteLayout]? {
         if chart.layoutStyle == .leadSheet,
            let pitchedLayouts = pitchedNoteLayouts(
@@ -4908,7 +4913,8 @@ enum LeadSheetPageLayoutEngine {
             chart: chart,
             meter: meter,
             staffFrame: staffFrame,
-            staffLineYPositions: staffLineYPositions
+            staffLineYPositions: staffLineYPositions,
+            systemSpacingResolution: systemSpacingResolution
            ) {
             return pitchedLayouts
         }
@@ -4918,7 +4924,8 @@ enum LeadSheetPageLayoutEngine {
             chart: chart,
             meter: meter,
             staffFrame: staffFrame,
-            staffLineYPositions: staffLineYPositions
+            staffLineYPositions: staffLineYPositions,
+            systemSpacingResolution: systemSpacingResolution
         )
     }
 
@@ -4927,7 +4934,8 @@ enum LeadSheetPageLayoutEngine {
         chart: Chart,
         meter: Meter,
         staffFrame: CGRect,
-        staffLineYPositions: [CGFloat]
+        staffLineYPositions: [CGFloat],
+        systemSpacingResolution: SystemSpacingResolution
     ) -> [LeadSheetNoteLayout]? {
         guard !measure.pitchedNoteEvents.isEmpty,
               let slots = measure.resolvedRhythmSlots(defaultMeter: meter),
@@ -4937,7 +4945,8 @@ enum LeadSheetPageLayoutEngine {
                 chart: chart,
                 meter: meter,
                 staffFrame: staffFrame,
-                staffLineYPositions: staffLineYPositions
+                staffLineYPositions: staffLineYPositions,
+                systemSpacingResolution: systemSpacingResolution
               ) else {
             return nil
         }
@@ -5207,6 +5216,29 @@ enum LeadSheetPageLayoutEngine {
         )
     }
 
+    private static func compactRestFrame(
+        for symbol: NotationGlyphCatalog.Symbol,
+        centerX: CGFloat,
+        staffLineYPositions: [CGFloat],
+        chart: Chart,
+        systemSpacingResolution: SystemSpacingResolution,
+        legacySize: CGSize
+    ) -> CGRect? {
+        let staffSpace = staffLineYPositions[1] - staffLineYPositions[0]
+        // Displayed layouts share one continuous SMuFL rule at every slider
+        // setting. Only historical source reconstruction keeps old estimates.
+        guard systemSpacingResolution == .current else { return nil }
+        let fallbackScale = staffSpace / 9.8
+        return noteheadFrame(for: symbol,
+            // The rest painter subtracts one point from this frame center.
+            // Its actual glyph is therefore centered on the middle staff line.
+            centeredAt: CGPoint(x: centerX, y: staffLineYPositions[2] + 1),
+            staffSpace: staffSpace, notationFont: chart.notationFont,
+            engravingPreset: chart.engravingPreset,
+            fallbackSize: CGSize(width: legacySize.width * fallbackScale,
+                height: legacySize.height * fallbackScale))
+    }
+
     private static func wholeRestLayout(
         centerX: CGFloat,
         staffLineYPositions: [CGFloat]
@@ -5265,9 +5297,14 @@ enum LeadSheetPageLayoutEngine {
     private static func quarterRestLayout(
         centerX: CGFloat,
         staffLineYPositions: [CGFloat],
+        chart: Chart,
+        systemSpacingResolution: SystemSpacingResolution,
         isDotted: Bool = false
     ) -> LeadSheetNoteLayout {
-        let restFrame = CGRect(
+        let restFrame = compactRestFrame(for: .quarterRest, centerX: centerX,
+            staffLineYPositions: staffLineYPositions, chart: chart,
+            systemSpacingResolution: systemSpacingResolution,
+            legacySize: CGSize(width: 14, height: 28)) ?? CGRect(
             x: centerX - 7,
             y: staffLineYPositions[1] - 1,
             width: 14,
@@ -5294,9 +5331,14 @@ enum LeadSheetPageLayoutEngine {
 
     private static func eighthRestLayout(
         centerX: CGFloat,
-        staffLineYPositions: [CGFloat]
+        staffLineYPositions: [CGFloat],
+        chart: Chart,
+        systemSpacingResolution: SystemSpacingResolution
     ) -> LeadSheetNoteLayout {
-        let restFrame = CGRect(
+        let restFrame = compactRestFrame(for: .eighthRest, centerX: centerX,
+            staffLineYPositions: staffLineYPositions, chart: chart,
+            systemSpacingResolution: systemSpacingResolution,
+            legacySize: CGSize(width: 14, height: 24)) ?? CGRect(
             x: centerX - 7,
             y: staffLineYPositions[1] - 2,
             width: 14,
@@ -5321,9 +5363,14 @@ enum LeadSheetPageLayoutEngine {
 
     private static func sixteenthRestLayout(
         centerX: CGFloat,
-        staffLineYPositions: [CGFloat]
+        staffLineYPositions: [CGFloat],
+        chart: Chart,
+        systemSpacingResolution: SystemSpacingResolution
     ) -> LeadSheetNoteLayout {
-        let restFrame = CGRect(
+        let restFrame = compactRestFrame(for: .sixteenthRest, centerX: centerX,
+            staffLineYPositions: staffLineYPositions, chart: chart,
+            systemSpacingResolution: systemSpacingResolution,
+            legacySize: CGSize(width: 14, height: 24)) ?? CGRect(
             x: centerX - 7,
             y: staffLineYPositions[1] - 2,
             width: 14,

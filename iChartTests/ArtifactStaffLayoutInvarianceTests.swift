@@ -166,18 +166,20 @@ final class ArtifactStaffLayoutInvarianceTests: XCTestCase {
         }
     }
 
-    func testExplicitDensityAndSystemBreakCommandsStillChangeLayout() throws {
+    func testExplicitCustomSpacingAndSystemBreakCommandsStillChangeLayout() throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             for paper in [false, true] {
                 let configuration = Configuration(style: style, paper: paper, density: .standard, readability: .standard)
                 var chart = try fixture(configuration)
                 let before = plan(chart)
-                chart.setStaffSystemDensity(.dense)
-                XCTAssertNotEqual(plan(chart).systems.map(\.frame), before.systems.map(\.frame))
+                chart.setCustomSystemSpacingScale(1.0)
+                XCTAssertEqual(chart.customSystemSpacingScale, 1.0)
+                let expanded = plan(chart)
+                XCTAssertNotEqual(expanded.systems.map(\.frame), before.systems.map(\.frame))
                 let owner = chart.measures[1].id
                 XCTAssertTrue(chart.insertSystemBreak(before: owner))
                 XCTAssertNotEqual(plan(chart).systems.map { $0.measures.compactMap(\.sourceMeasureID) },
-                    before.systems.map { $0.measures.compactMap(\.sourceMeasureID) })
+                    expanded.systems.map { $0.measures.compactMap(\.sourceMeasureID) })
             }
         }
     }

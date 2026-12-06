@@ -61,7 +61,7 @@ final class SavedChartSpacingDefaultReplayTests: XCTestCase {
                 var explicit = chart
                 explicit.customSystemSpacingScale = 0.55
                 let explicitLayout = LeadSheetPageLayoutEngine.pageLayout(for: explicit, pageSize: size)
-                XCTAssertTrue(targetLayout == explicitLayout, "default_not_explicit_minimum")
+                XCTAssertTrue(sameStaffPlan(targetLayout, explicitLayout), "default_not_explicit_minimum")
             } else { report.explicitOverrides += 1 }
             if let saved {
                 report.pageLedgers += 1
@@ -165,6 +165,39 @@ final class SavedChartSpacingDefaultReplayTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// Packed row, placeholder and generated slash/rest IDs are view-only.
+    /// Normalize only those IDs, then compare every remaining layout value.
+    /// Persisted source-measure, chord and pitched-note identities stay intact.
+    private func sameStaffPlan(_ actual: LeadSheetPageLayout, _ expected: LeadSheetPageLayout) -> Bool {
+        guard actual.systems.count == expected.systems.count,
+              Set(actual.systems.map(\.id)).count == actual.systems.count,
+              Set(expected.systems.map(\.id)).count == expected.systems.count else { return false }
+        var normalized = expected
+        let rowIDs = Dictionary(uniqueKeysWithValues: zip(expected.systems, actual.systems).map { ($0.id, $1.id) })
+        guard expected.pages.flatMap(\.systemIDs).allSatisfy({ rowIDs[$0] != nil }) else { return false }
+        for page in normalized.pages.indices {
+            normalized.pages[page].systemIDs = normalized.pages[page].systemIDs.map { rowIDs[$0]! }
+        }
+        for row in normalized.systems.indices {
+            normalized.systems[row].id = actual.systems[row].id
+            guard normalized.systems[row].measures.count == actual.systems[row].measures.count else { return false }
+            for measure in normalized.systems[row].measures.indices {
+                let reference = actual.systems[row].measures[measure]
+                if reference.sourceMeasureID == nil && normalized.systems[row].measures[measure].sourceMeasureID == nil {
+                    normalized.systems[row].measures[measure].id = reference.id
+                }
+                guard normalized.systems[row].measures[measure].noteLayouts.count == reference.noteLayouts.count else { return false }
+                for note in normalized.systems[row].measures[measure].noteLayouts.indices {
+                    if reference.noteLayouts[note].symbolStyle != .pitchedNote
+                        && normalized.systems[row].measures[measure].noteLayouts[note].symbolStyle != .pitchedNote {
+                        normalized.systems[row].measures[measure].noteLayouts[note].id = reference.noteLayouts[note].id
+                    }
+                }
+            }
+        }
+        return actual == normalized
     }
 
     private func same(_ a: CGRect, _ b: CGRect) -> Bool {

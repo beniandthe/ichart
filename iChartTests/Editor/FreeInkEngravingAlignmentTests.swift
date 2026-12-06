@@ -338,17 +338,23 @@ final class FreeInkEngravingAlignmentTests: XCTestCase {
             $0.measureID == inkMeasureID
         }?.staffFrame?.rect)
         let chord = try XCTUnwrap(source.space.chordAnchors?.first { $0.chordID == chordID }?.frame.rect)
+        // Use the real chord/staff gap: compact spacing leaves less room than
+        // the historical preset's fixed six/eight-point fixture offsets.
+        let gap = before.minY - chord.maxY
+        XCTAssertGreaterThan(gap, 4)
+        let cueTop = chord.maxY + gap * 0.4
+        let cueBottom = chord.maxY + gap * 0.65
         let cue = stroke([
-            CGPoint(x: chord.maxX + 29, y: chord.maxY + 6),
-            CGPoint(x: chord.maxX + 34, y: chord.maxY + 8)
+            CGPoint(x: chord.maxX + 29, y: cueTop),
+            CGPoint(x: chord.maxX + 34, y: cueBottom)
         ], seed: 410)
         XCTAssertGreaterThan(cue.renderBounds.midX, chord.maxX + 6)
         XCTAssertLessThan(cue.renderBounds.maxY, before.minY)
         XCTAssertLessThan(cue.renderBounds.maxX, before.maxX)
 
         let paper = PKDrawing(strokes: [
-            stroke([CGPoint(x: before.maxX - 25, y: chord.maxY + 6),
-                CGPoint(x: before.maxX - 17, y: chord.maxY + 8)], seed: 411),
+            stroke([CGPoint(x: before.maxX - 25, y: cueTop),
+                CGPoint(x: before.maxX - 17, y: cueBottom)], seed: 411),
             stroke([CGPoint(x: 24, y: 16), CGPoint(x: 38, y: 16)], seed: 412)
         ])
         XCTAssertGreaterThan(paper.strokes[0].renderBounds.minX, chord.maxX + 80)
@@ -498,7 +504,7 @@ final class FreeInkEngravingAlignmentTests: XCTestCase {
 
     func testLegacyMeasureAnchorsRecoverOriginalStaffGeometryAfterStyleWasAlreadyChanged() throws {
         var chart = makeChart(.leadSheet, preset: .wide)
-        let source = try geometry(chart)
+        let source = try geometry(chart, systemSpacingResolution: .legacyPreset)
         let ink = staffNotation(in: source)
         var legacy = source.space
         legacy.engravingPreset = nil
@@ -526,7 +532,7 @@ final class FreeInkEngravingAlignmentTests: XCTestCase {
 
     func testUnmatchedLegacyLayoutPreservesInkRatherThanGuessingItsOriginalStaff() throws {
         var chart = makeChart(.leadSheet, preset: .wide)
-        let source = try geometry(chart)
+        let source = try geometry(chart, systemSpacingResolution: .legacyPreset)
         let ink = staffNotation(in: source)
         var legacy = source.space
         legacy.engravingPreset = nil
@@ -582,7 +588,7 @@ final class FreeInkEngravingAlignmentTests: XCTestCase {
 
     func testLegacySavedInkLoadedInFreeHandFollowsLaterStyleChangeWithoutRewritingSource() throws {
         var chart = makeChart(.leadSheet, preset: .wide)
-        let source = try geometry(chart)
+        let source = try geometry(chart, systemSpacingResolution: .legacyPreset)
         let original = staffNotation(in: source)
         let originalBytes = original.dataRepresentation()
         var legacy = source.space
@@ -596,7 +602,11 @@ final class FreeInkEngravingAlignmentTests: XCTestCase {
         chart.pageHandwrittenNotationCoordinateSpace = legacy
         let host = try makeHost(chart: chart, mode: .freeHand)
         defer { host.window.isHidden = true }
-        assertSamePoints(original, host.authoring.drawing)
+        // An old preset capture now displays at the compact default on first
+        // load. Its normalized handwritten pitch/row position must survive.
+        let initialDisplay = try geometry(chart)
+        assertStaffPositions(of: original, in: source,
+            match: host.authoring.drawing, in: initialDisplay)
         XCTAssertEqual(host.view.chart.pageHandwrittenNotationData, originalBytes)
         XCTAssertEqual(host.view.chart.pageHandwrittenNotationCoordinateSpace, legacy)
 
@@ -759,8 +769,10 @@ final class FreeInkEngravingAlignmentTests: XCTestCase {
         return chart
     }
 
-    private func geometry(_ chart: Chart, pageSize requestedPageSize: CGSize? = nil) throws -> Geometry {
-        let layout = LeadSheetPageLayoutEngine.pageLayout(for: chart, pageSize: requestedPageSize ?? pageSize)
+    private func geometry(_ chart: Chart, pageSize requestedPageSize: CGSize? = nil,
+        systemSpacingResolution: LeadSheetPageLayoutEngine.SystemSpacingResolution = .current) throws -> Geometry {
+        let layout = LeadSheetPageLayoutEngine.pageLayout(for: chart, pageSize: requestedPageSize ?? pageSize,
+            systemSpacingResolution: systemSpacingResolution)
         let frame = LeadSheetActiveInkScope.pageWritingFrame(for: layout)
         return Geometry(layout: layout, frame: frame,
             space: try XCTUnwrap(LeadSheetPersistentInkCoordinateSpacePolicy.pageCoordinateSpace(
