@@ -40,8 +40,16 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
         XCTAssertFalse(input.isFirstResponder,
             "Selecting a measure leaves the explicit input-mode choice available")
         XCTAssertTrue(input.keyboardModeButton.isEnabled)
+        try await establishKeyboardWindow(for: input, in: mounted)
+        XCTAssertFalse(input.isFirstResponder,
+            "Establishing fixture window ownership must not start the typing session")
         input.keyboardModeButton.sendActions(for: .touchUpInside)
-        try await waitUntil { input.isFirstResponder }
+        do {
+            try await waitUntil { input.isFirstResponder }
+        } catch {
+            attachKeyboardDiagnostics(input, mounted: mounted, stage: "Keyboard focus failed")
+            throw error
+        }
         XCTAssertNil(input.inputView, "Keyboard mode must use the ordinary native input route")
 
         let selection = try XCTUnwrap(input.textRange(from: input.beginningOfDocument,
@@ -87,6 +95,35 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
             "Reviewing, correcting and saving a new chart must leave the original PDF unchanged")
     }
 
+    func testKeyboardFixtureRestoresTheActualFieldsKeyWindowBeforeOneKeyboardAction() async throws {
+        let mounted = try await mount(IChartTypedTextField(placeholder: "Chord", text: .constant("C"),
+            accessibilityIdentifier: "pdf.correction.fixture-field"))
+        defer { mounted.close() }
+        let fieldNode = try await node("pdf.correction.fixture-field", in: mounted.window)
+        let input = try XCTUnwrap(fieldNode.element as? IChartTypedUITextField)
+        let scene = try XCTUnwrap(input.window?.windowScene)
+        let competing = UIWindow(windowScene: scene)
+        competing.rootViewController = UIViewController()
+        competing.makeKeyAndVisible()
+        defer {
+            competing.endEditing(true)
+            competing.isHidden = true
+            competing.rootViewController = nil
+        }
+        XCTAssertTrue(competing.isKeyWindow)
+        XCTAssertFalse(mounted.window.isKeyWindow,
+            "The control must exercise genuinely displaced fixture key ownership")
+        XCTAssertFalse(input.isFirstResponder)
+        try await establishKeyboardWindow(for: input, in: mounted)
+        XCTAssertFalse(input.isFirstResponder,
+            "Establishing fixture window ownership must not start the typing session")
+        XCTAssertTrue(input.window === mounted.window)
+        XCTAssertTrue(mounted.window.isKeyWindow)
+        input.keyboardModeButton.sendActions(for: .touchUpInside)
+        try await waitUntil { input.isFirstResponder }
+        XCTAssertNil(input.inputView)
+    }
+
     private func assertCorrection(in chart: Chart, sourceID: UUID, expected: [ChordSymbol],
                                   file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(chart.sourcePDFLibraryItemID, sourceID, file: file, line: line)
@@ -128,6 +165,59 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
             return host.hasAppeared && window.isKeyWindow && host.view.window === window
         }
         return mounted
+    }
+
+    private func establishKeyboardWindow(for input: IChartTypedUITextField,
+                                         in mounted: Mounted) async throws {
+        let editingWindow = try XCTUnwrap(input.window,
+            "The current correction field must be attached before keyboard focus")
+        var ready = false
+        for _ in 0..<60 {
+            editingWindow.layoutIfNeeded()
+            let controller = editingWindow.rootViewController?.presentedViewController
+                ?? editingWindow.rootViewController
+            if input.window === editingWindow, !editingWindow.isHidden,
+               editingWindow.windowScene?.activationState == .foregroundActive,
+               editingWindow.rootViewController?.viewIfLoaded?.window === editingWindow,
+               controller?.isBeingPresented != true, controller?.isBeingDismissed != true,
+               controller?.transitionCoordinator == nil {
+                ready = true
+                break
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard ready else {
+            attachKeyboardDiagnostics(input, mounted: mounted, stage: "Window not ready")
+            XCTFail("The actual correction field window must finish presentation before Keyboard")
+            throw InteractionFailure.keyboardWindowNotReady
+        }
+        attachKeyboardDiagnostics(input, mounted: mounted, stage: "Before key ownership")
+        editingWindow.makeKey()
+        attachKeyboardDiagnostics(input, mounted: mounted, stage: "After key ownership")
+        guard input.window === editingWindow, editingWindow.isKeyWindow else {
+            XCTFail("The actual correction field window must own key status before Keyboard")
+            throw InteractionFailure.keyboardWindowNotReady
+        }
+    }
+
+    private func attachKeyboardDiagnostics(_ input: IChartTypedUITextField,
+                                           mounted: Mounted, stage: String) {
+        let window = input.window
+        let controller = window?.rootViewController?.presentedViewController
+            ?? window?.rootViewController
+        let details = "stage=\(stage); fieldWindowIsMounted=\(window === mounted.window); "
+            + "key=\(window?.isKeyWindow == true); hidden=\(window?.isHidden == true); "
+            + "scene=\(String(describing: window?.windowScene?.activationState)); "
+            + "attached=\(window != nil && window?.rootViewController?.viewIfLoaded?.window === window); "
+            + "appearing=\(controller?.isBeingPresented == true); "
+            + "dismissing=\(controller?.isBeingDismissed == true); "
+            + "transitioning=\(controller?.transitionCoordinator != nil); "
+            + "enabled=\(input.isEnabled); interactive=\(input.isUserInteractionEnabled); "
+            + "canBecomeFirstResponder=\(input.canBecomeFirstResponder); firstResponder=\(input.isFirstResponder)"
+        let attachment = XCTAttachment(string: details)
+        attachment.name = "PDF correction keyboard window — \(stage)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     private func measureField(in window: UIWindow) async throws -> IChartTypedUITextField {
@@ -172,7 +262,9 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
             if try condition() { return }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
-        XCTAssertTrue(try condition(), file: file, line: line)
+        let satisfied = try condition()
+        XCTAssertTrue(satisfied, file: file, line: line)
+        if !satisfied { throw InteractionFailure.conditionNotMet }
     }
 
     private func attachDiagnostics(_ window: UIWindow, missing: String) {
@@ -194,7 +286,9 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
         add(screenshot)
     }
 
-    private enum InteractionFailure: Error { case missingControl(String) }
+    private enum InteractionFailure: Error {
+        case missingControl(String), keyboardWindowNotReady, conditionNotMet
+    }
 
     @MainActor
     private final class SaveCapture {
