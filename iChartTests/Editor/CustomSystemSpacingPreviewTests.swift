@@ -46,7 +46,7 @@ final class CustomSystemSpacingPreviewTests: XCTestCase {
 
 
     func testNativeControlsStayAbovePaperAndReachableAtNarrowAndAccessibilitySizes() async throws {
-        let configurations: [(CGFloat, DynamicTypeSize)] = [(420, .large), (340, .large), (420, .accessibility3)]
+        let configurations: [(CGFloat, DynamicTypeSize)] = [(420, .large), (340, .large), (340, .accessibility5)]
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             for (width, textSize) in configurations {
                 let original = try CustomSpacingNativeSupport.chart(style: style)
