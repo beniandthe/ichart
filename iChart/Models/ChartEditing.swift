@@ -118,11 +118,20 @@ extension Chart {
     }
 
     mutating func setStaffSystemDensity(_ density: StaffSystemDensity) {
-        guard staffSystemDensity != density else {
+        guard staffSystemDensity != density || customSystemSpacingScale != nil else {
             return
         }
 
         staffSystemDensity = density
+        customSystemSpacingScale = nil
+        updatedAt = .now
+    }
+
+    mutating func setCustomSystemSpacingScale(_ scale: Double) {
+        guard scale.isFinite else { return }
+        let normalized = ChartCustomSystemSpacing.clamp(scale)
+        guard customSystemSpacingScale != normalized else { return }
+        customSystemSpacingScale = normalized
         updatedAt = .now
     }
 

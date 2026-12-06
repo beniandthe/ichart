@@ -696,6 +696,7 @@ struct EditorView: View {
     @State private var showingHeaderSheet = false
     @State private var showingTypographySheet = false
     @State private var showingNotationReadabilitySheet = false
+    @State private var showingCustomSystemSpacingPreview = false
     @State private var documentSettingsMenuPage: DocumentSettingsMenuPage = .root
     @State private var endingEditorRequest: EndingEditorRequest?
     @State private var repeatTargetChoice: RepeatTargetChoice?
@@ -970,6 +971,13 @@ struct EditorView: View {
         .sheet(isPresented: $showingNotationReadabilitySheet) {
             ChartAppearanceSheetView(chart: $chart, panel: .engraving,
                 premiumFontAccess: { store.entitlements.canUsePremiumFonts })
+        }
+        .fullScreenCover(isPresented: $showingCustomSystemSpacingPreview) {
+            CustomSystemSpacingPreviewSheet(chart: chart) { draft in
+                guard draft.originalChart.id == chart.id, draft.hasAdjustedSpacing else { return }
+                activateSelectTool(clearsMeasureSelection: true)
+                runEditorOperation("Updating system spacing...") { draft.apply(to: &chart) }
+            }
         }
         .sheet(item: $endingEditorRequest, onDismiss: handleEndingEditorDismissed) { request in
             EndingEditorSheet(
@@ -1901,14 +1909,20 @@ struct EditorView: View {
             }
 
         case .spacing:
-            documentSettingsMenuNote("Change the gap between systems. Staff and text sizes stay the same; moving text or marks does not change this spacing.")
+            documentSettingsMenuNote("Choose a preset, or use Custom to preview shorter measures and closer systems before Apply. Text and marks keep their sizes; moving them does not change system spacing.")
             ForEach(StaffSystemDensity.allCases, id: \.self) { density in
-                EditorToolMenuRow(density.displayText, preservesValue: true, isSelected: chart.staffSystemDensity == density,
+                EditorToolMenuRow(density.displayText, preservesValue: true,
+                    isSelected: chart.customSystemSpacingScale == nil && chart.staffSystemDensity == density,
                     identifier: "document-settings-spacing-\(density.rawValue)") {
                     activateSelectTool(clearsMeasureSelection: true)
                     runEditorOperation("Updating system spacing...") { chart.setStaffSystemDensity(density) }
                 }
             }
+            EditorToolMenuRow("Custom…", isSelected: chart.customSystemSpacingScale != nil,
+                identifier: "document-settings-spacing-custom") {
+                showingCustomSystemSpacingPreview = true
+            }
+            .accessibilityHint("Preview this chart's pages with a Compact to Spacious slider. Cancel keeps the current spacing; Apply saves your choice.")
         }
     }
 

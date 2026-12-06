@@ -527,6 +527,30 @@ enum StaffSystemDensity: String, Codable, CaseIterable, Hashable, Identifiable {
     }
 }
 
+/// A chart-local vertical layout override. Preset density remains the fallback
+/// for older readers and is ignored by layout while a custom scale is present.
+enum ChartCustomSystemSpacing {
+    static let scaleRange: ClosedRange<Double> = 0.55...1.5
+
+    static func clamp(_ scale: Double) -> Double {
+        guard scale.isFinite else { return 1 }
+        return min(max(scale, scaleRange.lowerBound), scaleRange.upperBound)
+    }
+
+    static func normalizedScale(_ scale: Double?) -> Double? {
+        guard let scale, scale.isFinite else { return nil }
+        return clamp(scale)
+    }
+
+    static func initialScale(for density: StaffSystemDensity) -> Double {
+        switch density {
+        case .standard: return 1
+        case .close: return 0.85
+        case .dense: return 0.65
+        }
+    }
+}
+
 enum NotationReadabilityPreset: String, Codable, CaseIterable, Hashable, Identifiable {
     case standard
     case performance

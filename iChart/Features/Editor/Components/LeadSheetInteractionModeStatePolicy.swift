@@ -357,7 +357,27 @@ enum LeadSheetPersistentInkCoordinateSpacePolicy {
     ) -> Bool {
         guard let sourcePreset = source.engravingPreset,
               let targetPreset = target.engravingPreset else { return false }
-        return sourcePreset != targetPreset
+        if sourcePreset != targetPreset { return true }
+
+        // Custom spacing can change the five staff lines without changing the
+        // engraving preset. Translation or repagination alone is not evidence
+        // of that change; only compare valid, uniquely identified staff heights.
+        let sourceAnchors = source.measureAnchors ?? []
+        let targetAnchors = target.measureAnchors ?? []
+        guard !sourceAnchors.isEmpty, !targetAnchors.isEmpty,
+              Set(sourceAnchors.map(\.measureID)).count == sourceAnchors.count,
+              Set(targetAnchors.map(\.measureID)).count == targetAnchors.count else { return false }
+        let targets = Dictionary(targetAnchors.map { ($0.measureID, $0) },
+            uniquingKeysWith: { first, _ in first })
+        var heightChanged = false
+        for anchor in sourceAnchors {
+            guard let targetAnchor = targets[anchor.measureID] else { continue }
+            guard let sourceStaff = anchor.staffFrame, let targetStaff = targetAnchor.staffFrame,
+                  validFrame(anchor.frame), validFrame(targetAnchor.frame),
+                  validFrame(sourceStaff), validFrame(targetStaff) else { return false }
+            heightChanged = heightChanged || abs(sourceStaff.height - targetStaff.height) > 0.01
+        }
+        return heightChanged
     }
 
     private struct MeasureGeometry {

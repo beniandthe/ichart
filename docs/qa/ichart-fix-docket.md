@@ -1,3 +1,24 @@
+# FIX-069 — Custom System Spacing — December 6, 2026
+
+Add Custom to the chart-title System Spacing choices. It opens an isolated
+page preview with a Compact–Spacious slider, Cancel and Apply. Tighter custom
+spacing reduces both system gaps and measure/staff height so more systems can
+fit. Existing Standard, Closer and Dense presets keep their previous behavior.
+
+The setting is chart-local and applies to the editor and future PDF exports.
+The preview uses the export page geometry and shared page painter, with saved
+ink and headers, without creating a PDF. Preview changes stay local until
+Apply. Cancel keeps the current document. Explicit page starts and musical
+measure/chord order stay intact; moving annotations still cannot change staff
+positions or spacing. Stored source ink remains recoverable through reflow.
+
+Implementation and first local gates are in progress in isolated
+`codex/custom-system-spacing-20261206`, based on merged `24e80d4`.
+Build 239 is a local test candidate, not a public release. See
+[the custom-spacing verification record](fix-069-custom-system-spacing.md).
+
+---
+
 # December 5 — PDF import saved-data acceptance and release handoff
 
 The scoped Build 237 PDF fixes are accepted for the held regressions in both

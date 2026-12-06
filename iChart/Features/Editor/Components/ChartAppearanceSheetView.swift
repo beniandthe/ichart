@@ -355,6 +355,7 @@ enum ChartAppearancePreviewPolicy {
         sample.typography = source.typography
         sample.engravingPreset = source.engravingPreset
         sample.staffSystemDensity = source.staffSystemDensity
+        sample.customSystemSpacingScale = source.customSystemSpacingScale
         sample.staffStyle = source.staffStyle
         sample.defaultClef = source.defaultClef
         for (index, text) in ["Cmaj7", "G7"].enumerated() {

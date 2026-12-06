@@ -1146,6 +1146,35 @@ enum LeadSheetPageLayoutEngine {
         var metrics: LeadSheetEngravingMetrics {
             var metrics = chart.engravingPreset.layoutMetrics
             metrics.originalSystemHeight = metrics.systemHeight
+            if let custom = ChartCustomSystemSpacing.normalizedScale(chart.customSystemSpacingScale) {
+                let scale = CGFloat(custom)
+                // Keep chord typography and horizontal packing unchanged. The
+                // vertical bands have independent floors for fixed-size text,
+                // clefs and meters rather than clipping them at a raw scale.
+                metrics.customSimpleChordGridHeight = max(56, metrics.simpleChordGridHeight * scale)
+                metrics.chordBandHeight = max(36, metrics.chordBandHeight * scale)
+                metrics.staffLineSpacing = max(6, metrics.staffLineSpacing * scale)
+                let minimumCustomHeight: CGFloat
+                if layoutStyle == .simpleChordSheet {
+                    minimumCustomHeight = 30 + metrics.simpleChordGridHeight
+                } else {
+                    let staffTopOffset: CGFloat = layoutStyle == .rhythmSectionSheet ? 6 : 2
+                    minimumCustomHeight = max(86, ceil(
+                        metrics.chordBandHeight + staffTopOffset + metrics.staffLineSpacing * 4 + 14
+                    ))
+                }
+                metrics.systemHeight = max(minimumCustomHeight, metrics.systemHeight * scale)
+                if custom < 1 {
+                    // Spend whitespace before reducing the fixed-size content
+                    // bands. The compact endpoint reaches its actual 6pt gap.
+                    let progress = CGFloat((custom - ChartCustomSystemSpacing.scaleRange.lowerBound)
+                        / (1 - ChartCustomSystemSpacing.scaleRange.lowerBound))
+                    metrics.systemSpacing = 6 + (metrics.systemSpacing - 6) * progress
+                } else {
+                    metrics.systemSpacing *= scale
+                }
+                return metrics
+            }
             let minimumSystemHeight: CGFloat
             if layoutStyle == .simpleChordSheet {
                 minimumSystemHeight = 30 + metrics.simpleChordGridHeight
@@ -5577,9 +5606,10 @@ private struct LeadSheetEngravingMetrics {
     var firstSystemSignatureWidth: CGFloat
     var continuationSystemSignatureWidth: CGFloat
     var originalSystemHeight: CGFloat? = nil
+    var customSimpleChordGridHeight: CGFloat? = nil
 
     var simpleChordGridHeight: CGFloat {
-        min(76, max(56, (originalSystemHeight ?? systemHeight) - 46))
+        customSimpleChordGridHeight ?? min(76, max(56, (originalSystemHeight ?? systemHeight) - 46))
     }
 }
 

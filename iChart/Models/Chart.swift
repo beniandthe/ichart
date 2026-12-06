@@ -390,6 +390,11 @@ struct Chart: Identifiable, Codable, Hashable {
     var stylePreset: StylePreset
     var engravingPreset: EngravingPreset
     var staffSystemDensity: StaffSystemDensity
+    var customSystemSpacingScale: Double? = nil {
+        didSet {
+            customSystemSpacingScale = ChartCustomSystemSpacing.normalizedScale(customSystemSpacingScale)
+        }
+    }
     var notationReadability: NotationReadabilityPreset
     var repeatWings: Bool
     var pageHandwrittenNotationData: Data?
@@ -463,6 +468,7 @@ struct Chart: Identifiable, Codable, Hashable {
         stylePreset: StylePreset,
         engravingPreset: EngravingPreset = .balanced,
         staffSystemDensity: StaffSystemDensity = .standard,
+        customSystemSpacingScale: Double? = nil,
         notationReadability: NotationReadabilityPreset = .standard,
         repeatWings: Bool = false,
         pageHandwrittenNotationData: Data? = nil,
@@ -510,6 +516,7 @@ struct Chart: Identifiable, Codable, Hashable {
         self.stylePreset = stylePreset
         self.engravingPreset = engravingPreset
         self.staffSystemDensity = staffSystemDensity
+        self.customSystemSpacingScale = ChartCustomSystemSpacing.normalizedScale(customSystemSpacingScale)
         self.notationReadability = notationReadability
         self.repeatWings = repeatWings
         self.pageHandwrittenNotationData = normalizedPersistentInkDrawingData(pageHandwrittenNotationData)
@@ -564,6 +571,7 @@ struct Chart: Identifiable, Codable, Hashable {
         case stylePreset
         case engravingPreset
         case staffSystemDensity
+        case customSystemSpacingScale
         case notationReadability
         case repeatWings
         case pageHandwrittenNotationData
@@ -630,6 +638,9 @@ struct Chart: Identifiable, Codable, Hashable {
         // Keep saved page ink aligned with the original layout until the user
         // deliberately chooses a different system density.
         staffSystemDensity = try container.decodeIfPresent(StaffSystemDensity.self, forKey: .staffSystemDensity) ?? .standard
+        customSystemSpacingScale = ChartCustomSystemSpacing.normalizedScale(
+            try container.decodeIfPresent(Double.self, forKey: .customSystemSpacingScale)
+        )
         notationReadability = try container.decodeIfPresent(NotationReadabilityPreset.self, forKey: .notationReadability) ?? .standard
         repeatWings = try container.decodeIfPresent(Bool.self, forKey: .repeatWings) ?? false
         pageHandwrittenNotationData = normalizedPersistentInkDrawingData(

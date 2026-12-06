@@ -131,7 +131,7 @@ struct PDFChartExporter: ChartExporting {
         )
         do {
             let outputURL = outputDirectory.appendingPathComponent(exportFileName(for: chart), isDirectory: false)
-            let renderer = ChartPDFRenderer(chart: chartForPDF(chart), exportContext: context)
+            let renderer = ChartPDFRenderer(chart: Self.chartForPDF(chart), exportContext: context)
             let pdfData = await MainActor.run {
                 renderer.render()
             }
@@ -169,7 +169,7 @@ struct PDFChartExporter: ChartExporting {
         return "\(components.joined(separator: " - ")).pdf"
     }
 
-    private func chartForPDF(_ chart: Chart) -> Chart {
+    static func chartForPDF(_ chart: Chart) -> Chart {
         guard chart.usesPaperMeasureLayout,
               chart.pageHandwrittenNotationData == nil, chart.pageHandwrittenChordData == nil,
               chart.freeInkArticulations.isEmpty, chart.freehandSymbols.isEmpty,
@@ -207,7 +207,8 @@ struct PDFChartExporter: ChartExporting {
     }
 }
 
-private struct ChartPDFRenderer {
+/// Shared fixed-paper painting for export and the read-only spacing preview.
+struct ChartPDFRenderer {
     let chart: Chart
     let exportContext: ChartPDFExportContext
 
@@ -218,11 +219,15 @@ private struct ChartPDFRenderer {
     private let minimumLayoutCanvasHeight: CGFloat = 1_100
     private let iChartCreditStripHeight: CGFloat = 28
 
-    func render() -> Data {
-        let pageLayout = LeadSheetPageLayoutEngine.pageLayout(
+    func layout() -> LeadSheetPageLayout {
+        LeadSheetPageLayoutEngine.pageLayout(
             for: chart,
             pageSize: CGSize(width: layoutCanvasWidth, height: minimumLayoutCanvasHeight)
         )
+    }
+
+    func render() -> Data {
+        let pageLayout = layout()
         let firstPageRect = CGRect(origin: .zero, size: pageLayout.paperFrame.size)
         let format = UIGraphicsPDFRendererFormat()
         format.documentInfo = [
@@ -310,7 +315,7 @@ private struct ChartPDFRenderer {
         NSString(string: forumCredit.footerText).draw(in: footerRect, withAttributes: attributes)
     }
 
-    private func drawLeadSheetPage(
+    func drawLeadSheetPage(
         _ pageLayout: LeadSheetPageLayout,
         paperPage: LeadSheetPaperPageLayout,
         drawsPaper: Bool,
