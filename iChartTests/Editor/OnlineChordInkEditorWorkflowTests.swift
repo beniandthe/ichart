@@ -322,9 +322,70 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
 
     private func drive(style: ChartLayoutStyle, manual: Bool, online: Bool,
                        model: String = "gpt-6-luna", replyDelay: TimeInterval = 0.03) async throws {
+        let beganUptime = DispatchTime.now().uptimeNanoseconds
+        let failuresBefore = testRun?.failureCount ?? 0
         let provider = EditorWorkflowOnlineProvider(isOnline: online, model: model, replyDelay: replyDelay)
         let host = try await mount(style: style, manual: manual, provider: provider)
         defer { host.close() }
+        var completedDrive = false
+        var diagnosticTransitions = [[String: String]]()
+        var previousDiagnosticIdentity: [Int]?
+        func sampleDiagnostic(_ phase: String, force: Bool = false) {
+            let eventCount = events(host.model.chart).count
+            let sourceCount = host.ink.drawing.strokes.count
+            let providerEventCount = provider.diagnosticEventCount
+            let identity = [eventCount, sourceCount, providerEventCount]
+            guard force || identity != previousDiagnosticIdentity else { return }
+            previousDiagnosticIdentity = identity
+            if diagnosticTransitions.count >= 128 {
+                guard force else { return }
+                diagnosticTransitions.removeFirst()
+            }
+            // Inspect detailed state only when one of the cheap counters
+            // changes, or once more for the final failure snapshot.
+            let preview = host.view.chordPreviewState
+            var snapshot: [String: String] = [
+                "phase": phase,
+                "uptimeNanoseconds": String(DispatchTime.now().uptimeNanoseconds),
+                "events": String(eventCount), "sourceStrokes": String(sourceCount),
+                "sourcePoints": String(describing: host.ink.drawing.strokes.map { $0.path.count }),
+                "providerEvents": String(providerEventCount),
+                "draftStages": String(describing: preview.draftChords.map { $0.targetLifecycle?.stage }),
+                "draftActions": String(describing: preview.draftChords.map { $0.recognitionDecision?.action }),
+                "draftStale": String(describing: preview.draftChords.map(\.isStale)),
+                "bars": String(preview.draftBarlines.count),
+                "currentCensus": String(host.view.hasCurrentAutomaticChordCensus),
+                "inkFirstResponder": String(host.ink.isFirstResponder),
+                "hostKeyWindow": String(host.window.isKeyWindow),
+                "inkInHostWindow": String(host.ink.window === host.window),
+                "bounds": String(describing: host.view.bounds)
+            ]
+            #if DEBUG
+            for (key, value) in host.view.chordInkPreparationDebugState where key != "drafts" {
+                snapshot["preparation." + key] = value
+            }
+            #endif
+            diagnosticTransitions.append(snapshot)
+        }
+        defer {
+            if !completedDrive || (testRun?.failureCount ?? 0) > failuresBefore {
+                sampleDiagnostic("final", force: true)
+                let report: [String: Any] = [
+                    "beganUptimeNanoseconds": String(beganUptime),
+                    "style": style.rawValue, "manual": manual, "online": online,
+                    "provider": provider.diagnosticTimeline,
+                    "transitions": diagnosticTransitions
+                ]
+                if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
+                    let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+                    attachment.name = "Online workflow failure timeline"
+                    attachment.lifetime = .keepAlways
+                    add(attachment)
+                    print("ONLINE_WORKFLOW_FAILURE", String(decoding: data, as: UTF8.self))
+                }
+            }
+        }
+        sampleDiagnostic("mounted")
         let geometry = try firstLane(host)
         let c = try captured("CCaptured01", fraction: 0.16, geometry: geometry, seed: 2_101)
         let g = try captured("GCaptured01", fraction: 0.65, geometry: geometry, seed: 2_201)
@@ -335,6 +396,7 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
         host.ink.drawing = LeadSheetPersistentInkColorPolicy.normalizedDrawing(PKDrawing(strokes: source))
         host.view.canvasViewDrawingDidChange(host.ink)
         host.view.canvasViewDidEndUsingTool(host.ink)
+        sampleDiagnostic("entered")
 
         let expected = online
             ? Array(repeating: try XCTUnwrap(ChordRecognitionCompendium.match("Bbmaj7")).displayText, count: 2)
@@ -373,7 +435,8 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
         }
 
         assertTrue(await eventually(timeout: 7) {
-            self.events(host.model.chart).map(\.symbol.displayText) == expected
+            sampleDiagnostic("finish")
+            return self.events(host.model.chart).map(\.symbol.displayText) == expected
                 && host.ink.drawing.strokes.isEmpty
                 && host.window.rootViewController?.presentedViewController == nil
         }, "The shipping \(manual ? "Manual" : "Automatic") path must finish in \(style), online=\(online)")
@@ -413,6 +476,7 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
             from: ChartPersistenceCoders.encoder.encode(host.model.chart))
         XCTAssertEqual(reopened, host.model.chart,
             "Save/reopen must retain boundaries, source archives, chords and provider provenance")
+        completedDrive = true
     }
 
     private struct Geometry { let lane: CGRect; let frame: CGRect }
@@ -577,6 +641,7 @@ private final class OnlineEditorWorkflowChartModel: ObservableObject {
 private final class EditorWorkflowOnlineProvider: OnlineChordInkRecognizing {
     private let lock = NSLock()
     private var captured: [[InkStroke]] = []
+    private var timeline = [[String: String]]()
     private let isOnline: Bool
     private let model: String
     private let replyDelay: TimeInterval
@@ -586,15 +651,35 @@ private final class EditorWorkflowOnlineProvider: OnlineChordInkRecognizing {
         self.replyDelay = replyDelay
     }
     var requests: [[InkStroke]] { lock.lock(); defer { lock.unlock() }; return captured }
+    var diagnosticEventCount: Int { lock.lock(); defer { lock.unlock() }; return timeline.count }
+    var diagnosticTimeline: [[String: String]] { lock.lock(); defer { lock.unlock() }; return timeline }
+
+    private func recordCompletion(ordinal: Int, pointCount: Int) {
+        lock.lock(); defer { lock.unlock() }
+        guard timeline.count < 128 else { return }
+        timeline.append(["phase": "completion", "request": String(ordinal), "points": String(pointCount),
+            "uptimeNanoseconds": String(DispatchTime.now().uptimeNanoseconds)])
+    }
 
     func recognize(strokes: [InkStroke], completion: @escaping (ChordInkRecognitionResult?) -> Void) {
-        lock.lock(); captured.append(strokes); lock.unlock()
+        let pointCount = strokes.reduce(0) { $0 + $1.points.count }
+        lock.lock()
+        captured.append(strokes)
+        let ordinal = captured.count
+        if timeline.count < 128 {
+            timeline.append(["phase": "request", "request": String(ordinal), "points": String(pointCount),
+                "uptimeNanoseconds": String(DispatchTime.now().uptimeNanoseconds)])
+        }
+        lock.unlock()
         let result: ChordInkRecognitionResult? = isOnline ? .init(
             rawCandidates: ["Bbmaj7"], glyphCandidates: [],
             match: ChordRecognitionCompendium.match("Bbmaj7"), confidence: 0,
             onlineEvidence: .init(provider: "openai", model: model)
         ) : nil
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + replyDelay) { completion(result) }
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + replyDelay) { [weak self] in
+            self?.recordCompletion(ordinal: ordinal, pointCount: pointCount)
+            completion(result)
+        }
     }
 }
 

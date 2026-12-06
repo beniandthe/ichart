@@ -290,6 +290,61 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  pdf-keyboard-app-ui:
+    name: PDF keyboard actual-app controls
+    runs-on: macos-26
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Verify actual-app control configuration with mocks
+        run: python3 -B .github/scripts/test_pdf_keyboard_app_ui.py -v
+
+      - name: Install XcodeGen
+        run: .github/scripts/install-xcodegen.sh
+
+      - name: Select exact iPad simulator
+        run: .github/scripts/select-ipad-simulator.sh
+
+      - name: Run isolated offline actual-app PDF Keyboard controls
+        timeout-minutes: 20
+        run: >-
+          python3 -B .github/scripts/run_pdf_keyboard_app_ui.py run
+          --source "$GITHUB_WORKSPACE"
+          --output "$RUNNER_TEMP/pdf-keyboard-actual-app"
+          --destination "$SIMULATOR_DESTINATION"
+
+      - name: Retain source-bound control outcome on every exit
+        if: always()
+        run: >-
+          python3 -B .github/scripts/run_pdf_keyboard_app_ui.py collect
+          --source "$GITHUB_WORKSPACE"
+          --output "$RUNNER_TEMP/pdf-keyboard-actual-app"
+
+      - name: Upload actual-app control evidence on every exit
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pdf-keyboard-actual-app-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/pdf-keyboard-actual-app/proof.json
+            ${{ runner.temp }}/pdf-keyboard-actual-app/source-manifest.json
+            ${{ runner.temp }}/pdf-keyboard-actual-app/*.log
+            ${{ runner.temp }}/pdf-keyboard-actual-app/summary.json
+            ${{ runner.temp }}/pdf-keyboard-actual-app/tests.json
+            ${{ runner.temp }}/pdf-keyboard-actual-app/clarity-project.json
+            ${{ runner.temp }}/pdf-keyboard-actual-app/iChart-Info.plist
+            ${{ runner.temp }}/pdf-keyboard-actual-app/iChart.xcodeproj/project.pbxproj
+            ${{ runner.temp }}/pdf-keyboard-actual-app/iChart.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+            ${{ runner.temp }}/pdf-keyboard-actual-app/iChart.xcresult
+          if-no-files-found: warn
+          retention-days: 7
+
   recognition-research:
     name: Optional parked recognition research contracts
     if: github.event_name == 'workflow_dispatch' && inputs.run_recognition_research

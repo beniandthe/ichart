@@ -5,15 +5,19 @@ import UIKit
 import XCTest
 @testable import iChart
 
-/// Uses the shipping review controls and native UITextInput insertion. This is
-/// not an onscreen-key event test or evidence of physical Apple Pencil Scribble.
+/// In-process review-control binding and persistence contract. Native
+/// UITextInput insertion is not an onscreen-key event. The separate real-app
+/// PDF keyboard CI gate owns OS admission, validation focus and dismissal;
+/// neither harness claims physical Apple Pencil Scribble evidence.
 @MainActor
 final class PDFChordCorrectionInteractionTests: XCTestCase {
     func testMinorMajorCorrectionThroughReviewControlsSavesTwoExactChordsAndReopens() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,
             isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        // Registered first so XCTest's LIFO teardown removes the source only
+        // after the later async fixture teardown has completed dismissal.
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         let source = root.appendingPathComponent("Compound-quality correction.pdf")
         let original = fixturePDF()
         try original.write(to: source)
@@ -30,8 +34,6 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
             })
             .environment(\.accessibilityEnabled, true)
         let mounted = try await mount(review)
-        defer { mounted.close() }
-
         let measure = try await node("pdf.editable-chart.select-measure.1", in: mounted.window,
             buttonsOnly: true)
         try activate(measure)
@@ -40,32 +42,25 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
         XCTAssertFalse(input.isFirstResponder,
             "Selecting a measure leaves the explicit input-mode choice available")
         XCTAssertTrue(input.keyboardModeButton.isEnabled)
-        try await establishKeyboardWindow(for: input, in: mounted)
-        XCTAssertFalse(input.isFirstResponder,
-            "Establishing fixture window ownership must not start the typing session")
-        input.keyboardModeButton.sendActions(for: .touchUpInside)
-        do {
-            try await waitUntil { input.isFirstResponder }
-        } catch {
-            attachKeyboardDiagnostics(input, mounted: mounted, stage: "Keyboard focus failed")
-            throw error
-        }
-        XCTAssertNil(input.inputView, "Keyboard mode must use the ordinary native input route")
-
+        // Correct this bound native input programmatically. Real keyboard
+        // events and first-action focus are asserted in the actual-app gate.
         let selection = try XCTUnwrap(input.textRange(from: input.beginningOfDocument,
             to: input.endOfDocument))
         input.selectedTextRange = selection
         input.insertText("Bbmaj7 Bm(maj7)")
         try await waitUntil { input.text == "Bbmaj7 Bm(maj7)" }
         let currentInput = try await measureField(in: mounted.window)
-        XCTAssertTrue(currentInput === input, "Updating the draft must retain the active native field")
-        XCTAssertTrue(input.isFirstResponder, "Validation must not end the typing session")
+        XCTAssertTrue(currentInput === input, "Updating the draft must retain the same native field")
         XCTAssertEqual(input.text, "Bbmaj7 Bm(maj7)")
 
         let done = try await node("pdf.editable-chart.done-editing", in: mounted.window,
             buttonsOnly: true)
         try activate(done)
-        try await waitUntil { !input.isFirstResponder }
+        try await waitUntil {
+            try NativeAccessibilityLookup.nodes(in: mounted.window).allSatisfy {
+                $0.identifier != "pdf.editable-chart.measure.1"
+            }
+        }
         let expectedChordPreview = "Bb△7   B-△7"
         let expectedSourcePage = "PDF page 1"
         let correctedMeasure = try await node("pdf.editable-chart.select-measure.1", in: mounted.window,
@@ -98,7 +93,6 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
     func testKeyboardFixtureRestoresTheActualFieldsKeyWindowBeforeOneKeyboardAction() async throws {
         let mounted = try await mount(IChartTypedTextField(placeholder: "Chord", text: .constant("C"),
             accessibilityIdentifier: "pdf.correction.fixture-field"))
-        defer { mounted.close() }
         let fieldNode = try await node("pdf.correction.fixture-field", in: mounted.window)
         let input = try XCTUnwrap(fieldNode.element as? IChartTypedUITextField)
         let scene = try XCTUnwrap(input.window?.windowScene)
@@ -149,21 +143,45 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
         }
     }
 
+    /// A UIKit lifecycle fixture, not the app's SwiftUI sheet with page sizing.
+    /// Keep the 820-point review wide enough to retain the native PDF source pane.
     private func mount<Content: View>(_ view: Content) async throws -> Mounted {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
+        let presenter = AppearingPresenterViewController()
         let host = AppearingHostingController(rootView: view)
+        host.modalPresentationStyle = .fullScreen
         let window = UIWindow(windowScene: scene)
-        window.frame = scene.coordinateSpace.bounds
-        window.rootViewController = host
+        window.frame = CGRect(x: 0, y: 0, width: 820, height: 1180)
+        window.rootViewController = presenter
         window.makeKeyAndVisible()
-        let mounted = Mounted(window: window, previousWindow: previous)
-        addTeardownBlock { @MainActor in mounted.close() }
+        let mounted = Mounted(window: window, presenter: presenter, host: host,
+            previousWindow: previous)
+        addTeardownBlock { @MainActor in await mounted.close() }
+        try await waitUntil {
+            window.layoutIfNeeded()
+            return presenter.hasAppeared && window.isKeyWindow
+                && presenter.view.window === window && presenter.transitionCoordinator == nil
+        }
+
+        let presented = XCTestExpectation(description: "UIKit review presentation completed")
+        presenter.present(host, animated: false) { presented.fulfill() }
+        let presentationResult = await XCTWaiter.fulfillment(of: [presented], timeout: 4)
+        guard presentationResult == .completed else {
+            XCTFail("The fixture must complete its one UIKit presentation before interaction")
+            throw InteractionFailure.fixturePresentationNotCompleted
+        }
         try await waitUntil {
             window.layoutIfNeeded()
             return host.hasAppeared && window.isKeyWindow && host.view.window === window
+                && presenter.presentedViewController === host
+                && !host.isBeingPresented && !host.isBeingDismissed
+                && host.transitionCoordinator == nil
         }
+        XCTAssertEqual(window.bounds.width, 820, accuracy: 0.5)
+        XCTAssertEqual(host.view.bounds.width, 820, accuracy: 0.5,
+            "Do not remove the original wide-review/native-PDF-pane configuration")
         return mounted
     }
 
@@ -178,7 +196,7 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
                 ?? editingWindow.rootViewController
             if input.window === editingWindow, !editingWindow.isHidden,
                editingWindow.windowScene?.activationState == .foregroundActive,
-               editingWindow.rootViewController?.viewIfLoaded?.window === editingWindow,
+               controller?.viewIfLoaded?.window === editingWindow,
                controller?.isBeingPresented != true, controller?.isBeingDismissed != true,
                controller?.transitionCoordinator == nil {
                 ready = true
@@ -208,7 +226,8 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
         let details = "stage=\(stage); fieldWindowIsMounted=\(window === mounted.window); "
             + "key=\(window?.isKeyWindow == true); hidden=\(window?.isHidden == true); "
             + "scene=\(String(describing: window?.windowScene?.activationState)); "
-            + "attached=\(window != nil && window?.rootViewController?.viewIfLoaded?.window === window); "
+            + "attached=\(window != nil && controller?.viewIfLoaded?.window === window); "
+            + "rootAttached=\(window != nil && window?.rootViewController?.viewIfLoaded?.window === window); "
             + "appearing=\(controller?.isBeingPresented == true); "
             + "dismissing=\(controller?.isBeingDismissed == true); "
             + "transitioning=\(controller?.transitionCoordinator != nil); "
@@ -287,7 +306,7 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
     }
 
     private enum InteractionFailure: Error {
-        case missingControl(String), keyboardWindowNotReady, conditionNotMet
+        case missingControl(String), keyboardWindowNotReady, conditionNotMet, fixturePresentationNotCompleted
     }
 
     @MainActor
@@ -299,22 +318,50 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
     @MainActor
     private final class Mounted {
         let window: UIWindow
+        let presenter: UIViewController
+        let host: UIViewController
         let previousWindow: UIWindow?
         private var isClosed = false
 
-        init(window: UIWindow, previousWindow: UIWindow?) {
+        init(window: UIWindow, presenter: UIViewController, host: UIViewController,
+             previousWindow: UIWindow?) {
             self.window = window
+            self.presenter = presenter
+            self.host = host
             self.previousWindow = previousWindow
         }
 
-        func close() {
+        func close() async {
             guard !isClosed else { return }
             isClosed = true
             window.endEditing(true)
+            if presenter.presentedViewController != nil {
+                let dismissed = XCTestExpectation(description: "UIKit fixture dismissal completed")
+                presenter.dismiss(animated: false) { dismissed.fulfill() }
+                let dismissalResult = await XCTWaiter.fulfillment(of: [dismissed], timeout: 4)
+                XCTAssertEqual(dismissalResult, .completed,
+                    "Async teardown must await dismissal before discarding its window")
+            }
+            XCTAssertNil(presenter.presentedViewController)
+            XCTAssertNil(host.viewIfLoaded?.window,
+                "The presented review must detach before its source file is removed")
             window.isHidden = true
             window.rootViewController = nil
-            previousWindow?.makeKeyAndVisible()
+            if let previousWindow, !previousWindow.isHidden,
+               previousWindow.rootViewController != nil {
+                previousWindow.makeKey()
+            }
         }
+    }
+}
+
+@MainActor
+private final class AppearingPresenterViewController: UIViewController {
+    private(set) var hasAppeared = false
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        hasAppeared = true
     }
 }
 
