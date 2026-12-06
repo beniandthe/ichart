@@ -135,7 +135,8 @@ final class FreeInkChordAttachmentTests: XCTestCase {
         var chart = Chart.blank(title: "Rhythm chord ink attachment", measureCount: 4,
             layoutStyle: .rhythmSectionSheet)
         if let spacing {
-            XCTAssertTrue(chart.setCustomSystemSpacingScale(spacing))
+            chart.setCustomSystemSpacingScale(spacing)
+            XCTAssertEqual(chart.customSystemSpacingScale, spacing)
         }
         let measureIDs = chart.measures.map(\.id)
         let movedChord = try XCTUnwrap(chart.appendRecognizedChordEvent(
