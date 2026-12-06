@@ -82,6 +82,27 @@ final class CustomSystemSpacingNavigationTests: XCTestCase {
     }
 
     private func menuRow(_ identifier: String, in window: UIWindow) async throws -> NativeAccessibilityLookup.Node {
+        // SwiftUI's popover AX provider materializes only viewport rows. Move
+        // the real presented menu before requiring its offscreen target node.
+        for _ in 0..<16 {
+            window.layoutIfNeeded()
+            let exists = try NativeAccessibilityLookup.nodes(in: window).contains { $0.identifier == identifier }
+            if exists { break }
+            if let panel = CustomSpacingNativeSupport.presented(window.rootViewController)?.view {
+                let scrolls = ([panel] + CustomSpacingNativeSupport.descendants(panel)).compactMap { $0 as? UIScrollView }
+                    .filter { !$0.isHidden && $0.alpha > 0 && $0.bounds.height > 0
+                        && $0.contentSize.height > $0.bounds.height + 1 }
+                for scroll in scrolls {
+                    let maximum = max(-scroll.adjustedContentInset.top,
+                        scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+                    let next = min(maximum, scroll.contentOffset.y + max(60, scroll.bounds.height * 0.6))
+                    if next > scroll.contentOffset.y + 0.5 {
+                        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: next), animated: false)
+                    }
+                }
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
         let found = try await CustomSpacingNativeSupport.node(identifier, in: window)
         if let panel = CustomSpacingNativeSupport.presented(window.rootViewController)?.view {
             for scroll in CustomSpacingNativeSupport.descendants(panel).compactMap({ $0 as? UIScrollView })
@@ -94,6 +115,14 @@ final class CustomSystemSpacingNavigationTests: XCTestCase {
         let visible = try await CustomSpacingNativeSupport.node(identifier, in: window)
         CustomSpacingNativeSupport.assertVisible(visible, in: window)
         XCTAssertGreaterThanOrEqual(visible.frame(in: window).height, 44)
+        if let panel = CustomSpacingNativeSupport.presented(window.rootViewController)?.view {
+            for scroll in ([panel] + CustomSpacingNativeSupport.descendants(panel)).compactMap({ $0 as? UIScrollView })
+                where scroll.contentSize.height > scroll.bounds.height {
+                let frame = window.convert(visible.frame(in: window), to: scroll)
+                XCTAssertTrue(scroll.bounds.insetBy(dx: -1, dy: -1).contains(frame),
+                    "The exact target must be inside the actual menu viewport before activation")
+            }
+        }
         return visible
     }
 }

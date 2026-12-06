@@ -130,9 +130,6 @@ struct CustomSystemSpacingPreviewSheet: View {
                                 CustomSystemSpacingPageView(plan: model.plan, page: page)
                                     .frame(width: width, height: width * page.frame.height / max(1, page.frame.width))
                                     .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
-                                    .accessibilityElement(children: .ignore)
-                                    .accessibilityLabel("Page \(page.index + 1)")
-                                    .accessibilityIdentifier("custom-spacing-page-\(page.index + 1)")
                             }
                         }
                         .padding(.vertical, 20)
@@ -199,13 +196,87 @@ struct CustomSystemSpacingPreviewSheet: View {
     }
 
     private var spacingSlider: some View {
-        Slider(value: Binding(get: { model.selectedScale }, set: { model.updateScale($0) }),
-            in: ChartCustomSystemSpacing.scaleRange,
-            onEditingChanged: { isEditing in if !isEditing { model.finishAdjusting() } })
-            .accessibilityLabel("System spacing")
-            .accessibilityValue("\(Int((model.selectedScale * 100).rounded())) percent")
-            .accessibilityHint("Move toward Compact for shorter measures and closer systems, or Spacious for more space. Apply saves the change; Cancel keeps your current spacing.")
-            .accessibilityIdentifier("custom-spacing-slider")
+        CustomSystemSpacingNativeSlider(
+            value: Binding(get: { model.selectedScale }, set: { model.updateScale($0) }),
+            range: ChartCustomSystemSpacing.scaleRange,
+            onEditingFinished: model.finishAdjusting)
+            .frame(minHeight: 44)
+    }
+}
+
+/// Set identity and adjustable actions on the real UIKit control. Wrapping the
+/// system slider with SwiftUI accessibility modifiers can hide its native node.
+@MainActor
+struct CustomSystemSpacingNativeSlider: UIViewRepresentable {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let onEditingFinished: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeUIView(context: Context) -> CustomSystemSpacingAccessibleSlider {
+        let slider = CustomSystemSpacingAccessibleSlider()
+        slider.addTarget(context.coordinator, action: #selector(Coordinator.valueChanged(_:)), for: .valueChanged)
+        slider.addTarget(context.coordinator, action: #selector(Coordinator.finished(_:)),
+            for: [.touchUpInside, .touchUpOutside, .touchCancel, .editingDidEnd])
+        return slider
+    }
+
+    func updateUIView(_ slider: CustomSystemSpacingAccessibleSlider, context: Context) {
+        context.coordinator.parent = self
+        slider.minimumValue = Float(range.lowerBound)
+        slider.maximumValue = Float(range.upperBound)
+        let scale = value.isFinite ? min(range.upperBound, max(range.lowerBound, value)) : range.lowerBound
+        slider.setValue(Float(scale), animated: false)
+        context.coordinator.lastNativeValue = slider.value
+        slider.isEnabled = context.environment.isEnabled
+        slider.isAccessibilityElement = true
+        slider.accessibilityIdentifier = "custom-spacing-slider"
+        slider.accessibilityLabel = "System spacing"
+        slider.accessibilityValue = "\(Int((scale * 100).rounded())) percent"
+        slider.accessibilityHint = "Move toward Compact for shorter measures and closer systems, or Spacious for more space. Apply saves the change; Cancel keeps your current spacing."
+        slider.accessibilityTraits = slider.isEnabled ? [.adjustable] : [.adjustable, .notEnabled]
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var parent: CustomSystemSpacingNativeSlider
+        var lastNativeValue: Float?
+
+        init(parent: CustomSystemSpacingNativeSlider) { self.parent = parent }
+
+        @objc func valueChanged(_ slider: UISlider) {
+            guard slider.value.isFinite, slider.value != lastNativeValue else { return }
+            lastNativeValue = slider.value
+            // UISlider uses Float. Preserve exact authored Double endpoints,
+            // and do not turn an unchanged thumb tap into a custom setting.
+            let scale: Double
+            if slider.value <= slider.minimumValue { scale = parent.range.lowerBound }
+            else if slider.value >= slider.maximumValue { scale = parent.range.upperBound }
+            else { scale = min(parent.range.upperBound, max(parent.range.lowerBound, Double(slider.value))) }
+            slider.accessibilityValue = "\(Int((scale * 100).rounded())) percent"
+            parent.value = scale
+        }
+
+        @objc func finished(_ slider: UISlider) {
+            valueChanged(slider)
+            parent.onEditingFinished()
+        }
+    }
+}
+
+final class CustomSystemSpacingAccessibleSlider: UISlider {
+    override func accessibilityIncrement() { adjustAccessibilityValue(direction: 1) }
+    override func accessibilityDecrement() { adjustAccessibilityValue(direction: -1) }
+
+    private func adjustAccessibilityValue(direction: Float) {
+        guard isEnabled else { return }
+        let step = (maximumValue - minimumValue) / 20
+        let next = min(maximumValue, max(minimumValue, value + direction * step))
+        guard next != value else { return }
+        setValue(next, animated: false)
+        sendActions(for: .valueChanged)
+        sendActions(for: .editingDidEnd)
     }
 }
 
@@ -218,6 +289,10 @@ struct CustomSystemSpacingPageView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: CustomSystemSpacingPageDrawingView, context: Context) {
+        view.isAccessibilityElement = true
+        view.accessibilityLabel = "Page \(page.index + 1)"
+        view.accessibilityIdentifier = "custom-spacing-page-\(page.index + 1)"
+        view.accessibilityTraits = [.image]
         view.apply(plan: plan, page: page)
     }
 }

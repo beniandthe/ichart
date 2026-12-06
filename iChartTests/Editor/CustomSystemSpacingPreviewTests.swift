@@ -230,7 +230,8 @@ enum CustomSpacingNativeSupport {
     private static func diagnostics(_ window: UIWindow, name: String) {
         let views = [window] + descendants(window)
         let viewLines = views.prefix(1_500).map { view in
-            "\(type(of: view)) id=\(view.accessibilityIdentifier ?? "-") label=\(view.accessibilityLabel ?? "-") value=\(view.accessibilityValue ?? "-") frame=\(view.convert(view.bounds, to: window)) hidden=\(view.isHidden) alpha=\(view.alpha) adjustable=\(view.accessibilityTraits.contains(.adjustable))"
+            let scroll = (view as? UIScrollView).map { " offset=\($0.contentOffset) content=\($0.contentSize) viewport=\($0.bounds)" } ?? ""
+            return "\(type(of: view)) id=\(view.accessibilityIdentifier ?? "-") label=\(view.accessibilityLabel ?? "-") value=\(view.accessibilityValue ?? "-") frame=\(view.convert(view.bounds, to: window)) hidden=\(view.isHidden) alpha=\(view.alpha) adjustable=\(view.accessibilityTraits.contains(.adjustable))\(scroll)"
         }
         let nodes = (try? NativeAccessibilityLookup.nodes(in: window)) ?? []
         let axLines = nodes.prefix(1_500).map { node in
