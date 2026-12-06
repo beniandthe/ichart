@@ -527,10 +527,11 @@ enum StaffSystemDensity: String, Codable, CaseIterable, Hashable, Identifiable {
     }
 }
 
-/// A chart-local vertical layout override. Preset density remains the fallback
-/// for older readers and is ignored by layout while a custom scale is present.
+/// A chart-local vertical override. Nil uses the compact display default;
+/// archived preset density is retained for older readers and ink-source recovery.
 enum ChartCustomSystemSpacing {
     static let scaleRange: ClosedRange<Double> = 0.55...1.5
+    static let defaultScale = scaleRange.lowerBound
 
     static func clamp(_ scale: Double) -> Double {
         guard scale.isFinite else { return 1 }

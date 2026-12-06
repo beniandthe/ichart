@@ -8,38 +8,46 @@ import XCTest
 
 @MainActor
 final class CustomSystemSpacingPreviewTests: XCTestCase {
-    func testOpeningPresetsIsExactAndApplyMergesOnlySpacingIntoTheSameChart() throws {
+    func testOpeningPreservesStoredValuesUsesCompactDefaultAndApplyMergesOnlySpacingIntoTheSameChart() throws {
+        let savedScales: [Double?] = [nil, 0.55, 0.83, 1.3]
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             for density in StaffSystemDensity.allCases {
-                var original = try CustomSpacingNativeSupport.chart(style: style)
-                original.setStaffSystemDensity(density)
-                var draft = CustomSystemSpacingDraft(chart: original)
-                XCTAssertEqual(draft.previewChart, original, "Opening Custom must retain the preset's exact geometry and values")
-                var unchanged = original
-                XCTAssertFalse(draft.apply(to: &unchanged))
-                XCTAssertEqual(unchanged, original)
+                for explicitScale in savedScales {
+                    var original = try CustomSpacingNativeSupport.chart(style: style)
+                    original.setStaffSystemDensity(density)
+                    original.customSystemSpacingScale = explicitScale
+                    var draft = CustomSystemSpacingDraft(chart: original)
+                    XCTAssertEqual(draft.previewChart, original,
+                        "Opening System Spacing must retain every stored value, including legacy density and a nil override")
+                    XCTAssertEqual(draft.selectedScale, explicitScale ?? 0.55)
+                    XCTAssertEqual(draft.previewChart.resolvedSystemSpacingScale, explicitScale ?? 0.55,
+                        "Every legacy density now resolves to the compact default unless an explicit scale was saved")
+                    var unchanged = original
+                    XCTAssertFalse(draft.apply(to: &unchanged))
+                    XCTAssertEqual(unchanged, original)
 
-                draft.updateScale(ChartCustomSystemSpacing.scaleRange.lowerBound)
-                XCTAssertTrue(draft.hasAdjustedSpacing)
-                XCTAssertEqual(draft.originalChart, original)
-                var concurrent = original
-                concurrent.title = "Title edited while the preview was open"
-                concurrent.styleNote = "Keep this newer content"
-                concurrent.systems[0].measures[0].chordEvents[0].rawInput = "new human correction"
-                concurrent.pageHandwrittenNotationData = CustomSpacingNativeSupport.ink(color: .magenta)
-                var expected = concurrent
-                expected.customSystemSpacingScale = draft.selectedScale
-                XCTAssertTrue(draft.apply(to: &concurrent))
-                // The normal setting setter may advance the modification clock.
-                // Every authored value other than this clock must match exactly.
-                concurrent.updatedAt = expected.updatedAt
-                XCTAssertEqual(concurrent, expected)
+                    draft.updateScale(draft.selectedScale == 1.3 ? 0.83 : 1.3)
+                    XCTAssertTrue(draft.hasAdjustedSpacing)
+                    XCTAssertEqual(draft.originalChart, original)
+                    var concurrent = original
+                    concurrent.title = "Title edited while the preview was open"
+                    concurrent.styleNote = "Keep this newer content"
+                    concurrent.systems[0].measures[0].chordEvents[0].rawInput = "new human correction"
+                    concurrent.pageHandwrittenNotationData = CustomSpacingNativeSupport.ink(color: .magenta)
+                    var expected = concurrent
+                    expected.customSystemSpacingScale = draft.selectedScale
+                    XCTAssertTrue(draft.apply(to: &concurrent))
+                    // The normal setting setter may advance the modification clock.
+                    // Every authored value other than this clock must match exactly.
+                    concurrent.updatedAt = expected.updatedAt
+                    XCTAssertEqual(concurrent, expected)
 
-                var otherChart = original
-                otherChart.id = UUID()
-                let otherBefore = otherChart
-                XCTAssertFalse(draft.apply(to: &otherChart))
-                XCTAssertEqual(otherChart, otherBefore, "A stale sheet cannot apply to a different document")
+                    var otherChart = original
+                    otherChart.id = UUID()
+                    let otherBefore = otherChart
+                    XCTAssertFalse(draft.apply(to: &otherChart))
+                    XCTAssertEqual(otherChart, otherBefore, "A stale sheet cannot apply to a different document")
+                }
             }
         }
     }
@@ -64,6 +72,7 @@ final class CustomSystemSpacingPreviewTests: XCTestCase {
                     CustomSpacingNativeSupport.assertVisible(control, in: mounted.window)
                 }
                 XCTAssertTrue(slider.element.accessibilityTraits.contains(.adjustable))
+                XCTAssertEqual(slider.element.accessibilityValue, "55 percent")
                 XCTAssertLessThanOrEqual(helper.frame(in: mounted.window).maxY, slider.frame(in: mounted.window).minY + 1)
                 XCTAssertLessThan(slider.frame(in: mounted.window).maxY, page.frame(in: mounted.window).minY)
                 XCTAssertEqual(probe.chart, original)
@@ -72,7 +81,7 @@ final class CustomSystemSpacingPreviewTests: XCTestCase {
                 try CustomSpacingNativeSupport.activate(cancel)
                 XCTAssertEqual(probe.applyCount, 0)
                 XCTAssertEqual(probe.chart, original, "Cancel must discard the entire spacing transaction")
-                attach(CustomSpacingNativeSupport.windowImage(mounted.window), name: "Spacing controls \(style.rawValue) width\(Int(width)) \(textSize)")
+                attach(CustomSpacingNativeSupport.windowImage(mounted.window), name: "System Spacing controls \(style.rawValue) width\(Int(width)) \(textSize)")
                 await mounted.close()
             }
         }
@@ -98,7 +107,7 @@ private final class CustomSpacingApplyProbe {
     }
 }
 
-/// Shared only by the two new native test files; all content is synthetic.
+/// Helpers for the native component tests; all content is synthetic.
 @MainActor
 enum CustomSpacingNativeSupport {
     static func chart(style: ChartLayoutStyle, rows: Int = 12) throws -> Chart {
@@ -198,10 +207,10 @@ enum CustomSpacingNativeSupport {
         XCTAssertTrue(slider.element.accessibilityTraits.contains(.adjustable))
         let nativeBefore = (slider.element as? UISlider)?.value
         let before = try XCTUnwrap(slider.element.accessibilityValue)
-        slider.element.accessibilityDecrement()
+        slider.element.accessibilityIncrement()
         try await wait(window) {
             if let native = slider.element as? UISlider, let nativeBefore {
-                return native.value < nativeBefore
+                return native.value > nativeBefore
             }
             guard let current = try? NativeAccessibilityLookup.nodes(in: window).first(where: {
                 $0.identifier == "custom-spacing-slider"

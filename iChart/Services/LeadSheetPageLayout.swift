@@ -583,6 +583,13 @@ struct LeadSheetSelectableNote: Identifiable, Hashable {
 }
 
 enum LeadSheetPageLayoutEngine {
+    enum SystemSpacingResolution: Equatable {
+        case current
+        /// Reconstruct pre-default source geometry only. This deliberately
+        /// ignores custom spacing and uses the archived preset density.
+        case legacyPreset
+    }
+
     static func cueTextHorizontalOriginRange(
         for region: CueTextHorizontalPlacement.Region,
         measureID: UUID,
@@ -1141,6 +1148,12 @@ enum LeadSheetPageLayoutEngine {
 
     private struct VisualPolicy {
         let chart: Chart
+        let systemSpacingResolution: SystemSpacingResolution
+
+        init(chart: Chart, systemSpacingResolution: SystemSpacingResolution = .current) {
+            self.chart = chart
+            self.systemSpacingResolution = systemSpacingResolution
+        }
 
         var layoutStyle: ChartLayoutStyle {
             chart.layoutStyle
@@ -1149,7 +1162,8 @@ enum LeadSheetPageLayoutEngine {
         var metrics: LeadSheetEngravingMetrics {
             var metrics = chart.engravingPreset.layoutMetrics
             metrics.originalSystemHeight = metrics.systemHeight
-            if let custom = ChartCustomSystemSpacing.normalizedScale(chart.customSystemSpacingScale) {
+            if systemSpacingResolution == .current {
+                let custom = chart.resolvedSystemSpacingScale
                 let scale = CGFloat(custom)
                 // Keep chord typography and horizontal packing unchanged. The
                 // vertical bands have independent floors for fixed-size text,
@@ -1380,13 +1394,14 @@ enum LeadSheetPageLayoutEngine {
     static func pageLayout(
         for chart: Chart,
         pageSize: CGSize,
-        includesChordInkContinuationLanes: Bool = false
+        includesChordInkContinuationLanes: Bool = false,
+        systemSpacingResolution: SystemSpacingResolution = .current
     ) -> LeadSheetPageLayout {
         let meterContext = MeterChangeContext(
             measures: chart.systems.lazy.flatMap(\.measures),
             defaultMeter: chart.defaultMeter
         )
-        let visualPolicy = VisualPolicy(chart: chart)
+        let visualPolicy = VisualPolicy(chart: chart, systemSpacingResolution: systemSpacingResolution)
         let resolvedPageSize = CGSize(
             width: max(pageSize.width, minimumResponsivePageWidth),
             height: max(pageSize.height, minimumResponsivePageHeight)
@@ -1498,12 +1513,16 @@ enum LeadSheetPageLayoutEngine {
         return applyingCueOffsets(to: clampingAnnotationsToPaper(in: layout), chart: chart)
     }
 
-    static func estimatedCanvasHeight(for chart: Chart, pageSize: CGSize) -> CGFloat {
+    static func estimatedCanvasHeight(
+        for chart: Chart,
+        pageSize: CGSize,
+        systemSpacingResolution: SystemSpacingResolution = .current
+    ) -> CGFloat {
         let meterContext = MeterChangeContext(
             measures: chart.systems.lazy.flatMap(\.measures),
             defaultMeter: chart.defaultMeter
         )
-        let visualPolicy = VisualPolicy(chart: chart)
+        let visualPolicy = VisualPolicy(chart: chart, systemSpacingResolution: systemSpacingResolution)
         let resolvedPageSize = CGSize(
             width: max(pageSize.width, minimumResponsivePageWidth),
             height: max(pageSize.height, minimumResponsivePageHeight)
@@ -1756,7 +1775,6 @@ enum LeadSheetPageLayoutEngine {
         visualPolicy: VisualPolicy,
         meterContext: MeterChangeContext
     ) -> [PackedLeadSheetSystemPlan] {
-        let metrics = visualPolicy.metrics
         // System geometry belongs to the document's authored rows, widths,
         // breaks and chosen density. Painting or moving any artifact must not
         // feed rendered bounds back into row heights or page ownership.
@@ -1765,9 +1783,10 @@ enum LeadSheetPageLayoutEngine {
                 for: chart,
                 paperFrame: paperFrame,
                 firstSystemTop: firstSystemTop,
-                metrics: metrics
+                visualPolicy: visualPolicy
             )
-            : packedSystemPlans(for: chart, maxSystemWidth: paperFrame.width - 68)
+            : packedSystemPlans(for: chart, maxSystemWidth: paperFrame.width - 68,
+                visualPolicy: visualPolicy)
     }
 
     private static func pagedSystemPlans(
@@ -1863,9 +1882,11 @@ enum LeadSheetPageLayoutEngine {
         for chart: Chart,
         paperFrame: CGRect,
         firstSystemTop: CGFloat,
-        metrics: LeadSheetEngravingMetrics
+        visualPolicy: VisualPolicy
     ) -> [PackedLeadSheetSystemPlan] {
-        var plans = packedSystemPlans(for: chart, maxSystemWidth: paperFrame.width - 68)
+        let metrics = visualPolicy.metrics
+        var plans = packedSystemPlans(for: chart, maxSystemWidth: paperFrame.width - 68,
+            visualPolicy: visualPolicy)
         guard !chart.usesPaperMeasureLayout else { return plans }
         guard chart.layoutStyle == .simpleChordSheet,
               chart.hasCompletedInitialSetup,
@@ -1875,7 +1896,7 @@ enum LeadSheetPageLayoutEngine {
 
         let leadingSignatureWidth = leadingSignatureWidth(
             for: chart,
-            visualPolicy: VisualPolicy(chart: chart),
+            visualPolicy: visualPolicy,
             systemIndex: 0
         )
         let bodyWidth = max(1, paperFrame.width - 68 - leadingSignatureWidth - systemTrailingPadding)
@@ -2504,9 +2525,10 @@ enum LeadSheetPageLayoutEngine {
 
     private static func packedSystemPlans(
         for chart: Chart,
-        maxSystemWidth: CGFloat
+        maxSystemWidth: CGFloat,
+        visualPolicy suppliedVisualPolicy: VisualPolicy? = nil
     ) -> [PackedLeadSheetSystemPlan] {
-        let visualPolicy = VisualPolicy(chart: chart)
+        let visualPolicy = suppliedVisualPolicy ?? VisualPolicy(chart: chart)
         if chart.usesPaperMeasureLayout {
             return paperSystemPlans(for: chart, maxSystemWidth: maxSystemWidth, visualPolicy: visualPolicy)
         }

@@ -658,7 +658,7 @@ struct EditorView: View {
     private static let showsChordFixtureCaptureTools = false
 
     private enum DocumentSettingsMenuPage: Equatable {
-        case root, header, key, chartKey, measureKey, instrument, transpose, style, engraving, spacing
+        case root, header, key, chartKey, measureKey, instrument, transpose, style, engraving
 
         var title: String {
             switch self {
@@ -671,7 +671,6 @@ struct EditorView: View {
             case .transpose: "Transpose"
             case .style: "Style"
             case .engraving: "Engraving"
-            case .spacing: "System Spacing"
             }
         }
 
@@ -1745,7 +1744,6 @@ struct EditorView: View {
         case .transpose: pictograph = .transpose
         case .style: pictograph = .appearance
         case .engraving: pictograph = .engraving
-        case .spacing: pictograph = .staffSpacing
         case .root: pictograph = .systemSymbol(systemImage)
         }
         let valueText: String?
@@ -1802,8 +1800,12 @@ struct EditorView: View {
             }
             documentSettingsNavigationRow("Engraving", systemImage: "slider.horizontal.3", page: .engraving,
                 identifier: "document-settings-engraving")
-            documentSettingsNavigationRow("System Spacing", systemImage: "arrow.up.and.down", page: .spacing,
-                identifier: "document-settings-spacing")
+            EditorToolMenuRow("System Spacing", systemImage: "arrow.up.and.down",
+                pictograph: .staffSpacing,
+                identifier: "document-settings-spacing") {
+                showingCustomSystemSpacingPreview = true
+            }
+            .accessibilityHint("Preview System Spacing with a Compact to Spacious slider. Cancel keeps the current spacing; Apply saves your choice.")
 
         case .header:
             documentSettingsMenuNote("Choose Typed for the title, credit and style note, or Handwritten to write in the page header. Switching keeps both versions; Clear Handwritten Header removes the handwriting.")
@@ -1908,21 +1910,6 @@ struct EditorView: View {
                 showingNotationReadabilitySheet = true
             }
 
-        case .spacing:
-            documentSettingsMenuNote("Choose a preset, or use Custom to preview shorter measures and closer systems before Apply. Text and marks keep their sizes; moving them does not change system spacing.")
-            ForEach(StaffSystemDensity.allCases, id: \.self) { density in
-                EditorToolMenuRow(density.displayText, preservesValue: true,
-                    isSelected: chart.customSystemSpacingScale == nil && chart.staffSystemDensity == density,
-                    identifier: "document-settings-spacing-\(density.rawValue)") {
-                    activateSelectTool(clearsMeasureSelection: true)
-                    runEditorOperation("Updating system spacing...") { chart.setStaffSystemDensity(density) }
-                }
-            }
-            EditorToolMenuRow("Custom…", isSelected: chart.customSystemSpacingScale != nil,
-                identifier: "document-settings-spacing-custom") {
-                showingCustomSystemSpacingPreview = true
-            }
-            .accessibilityHint("Preview this chart's pages with a Compact to Spacious slider. Cancel keeps the current spacing; Apply saves your choice.")
         }
     }
 

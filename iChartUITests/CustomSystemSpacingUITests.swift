@@ -28,22 +28,23 @@ final class CustomSystemSpacingUITests: XCTestCase {
 
         for title in fixtureTitles {
             openFixture(title, in: app)
-            let slider = openCustomSpacing(in: app)
+            let slider = openSystemSpacing(in: app)
             let original = try XCTUnwrap(slider.value as? String)
+            XCTAssertEqual(original, "55 percent", "New fixture charts start at the most compact spacing")
             XCTAssertTrue(app.staticTexts["custom-spacing-guidance"].exists)
             XCTAssertTrue(app.staticTexts["custom-spacing-page-count"].exists)
             XCTAssertTrue(app.otherElements["custom-spacing-page-1"].exists
                 || app.images["custom-spacing-page-1"].exists,
                 "The preview must include an actual rendered paper page")
-            slider.adjust(toNormalizedSliderPosition: 0.1)
+            slider.adjust(toNormalizedSliderPosition: 0.6)
             waitForValue(slider, differentFrom: original)
-            attach(app, name: "\(title) adjusted custom preview, \(narrow ? "narrow editor" : "regular editor")")
+            attach(app, name: "\(title) adjusted System Spacing preview, \(narrow ? "narrow editor" : "regular editor")")
             tapSheetAction("custom-spacing-cancel", in: app)
 
-            let cancelledSlider = openCustomSpacing(in: app)
+            let cancelledSlider = openSystemSpacing(in: app)
             XCTAssertEqual(cancelledSlider.value as? String, original,
                 "Cancel must leave the chart's original spacing in place")
-            cancelledSlider.adjust(toNormalizedSliderPosition: 0.1)
+            cancelledSlider.adjust(toNormalizedSliderPosition: 0.6)
             waitForValue(cancelledSlider, differentFrom: original)
             let appliedValue = try XCTUnwrap(cancelledSlider.value as? String)
             tapSheetAction("custom-spacing-apply", in: app)
@@ -55,11 +56,11 @@ final class CustomSystemSpacingUITests: XCTestCase {
             exit.tap()
             XCTAssertTrue(app.buttons["Select charts"].waitForExistence(timeout: 10))
             openFixture(title, in: app)
-            let reopenedSlider = openCustomSpacing(in: app)
+            let reopenedSlider = openSystemSpacing(in: app)
             XCTAssertEqual(reopenedSlider.value as? String, appliedValue,
                 "Apply must survive closing the editor and reopening the saved chart")
             XCTAssertNotEqual(reopenedSlider.value as? String, original)
-            attach(app, name: "\(title) reopened applied custom spacing, \(narrow ? "narrow editor" : "regular editor")")
+            attach(app, name: "\(title) reopened applied System Spacing, \(narrow ? "narrow editor" : "regular editor")")
             tapSheetAction("custom-spacing-cancel", in: app)
             requireHittable(exit, in: app)
             exit.tap()
@@ -68,7 +69,7 @@ final class CustomSystemSpacingUITests: XCTestCase {
     }
 
     @MainActor
-    private func openCustomSpacing(in app: XCUIApplication) -> XCUIElement {
+    private func openSystemSpacing(in app: XCUIApplication) -> XCUIElement {
         let title = app.buttons["editor-document-settings"]
         requireHittable(title, in: app)
         title.tap()
@@ -83,15 +84,23 @@ final class CustomSystemSpacingUITests: XCTestCase {
             menu.swipeUp()
         }
         requireHittable(spacing, in: app)
+        assertRetiredSpacingOptionsAreAbsent(in: app)
         spacing.tap()
-        let custom = app.buttons["document-settings-spacing-custom"]
-        requireHittable(custom, in: app)
-        custom.tap()
         let slider = app.sliders["custom-spacing-slider"]
         requireHittable(slider, in: app)
+        XCTAssertTrue(app.navigationBars["System Spacing"].exists)
+        assertRetiredSpacingOptionsAreAbsent(in: app)
         requireHittable(app.buttons["custom-spacing-cancel"], in: app)
         requireHittable(app.buttons["custom-spacing-apply"], in: app)
         return slider
+    }
+
+    @MainActor
+    private func assertRetiredSpacingOptionsAreAbsent(in app: XCUIApplication) {
+        for suffix in ["standard", "close", "dense", "custom"] {
+            XCTAssertFalse(app.buttons["document-settings-spacing-\(suffix)"].exists,
+                "System Spacing opens its slider directly, without the former preset/Custom choices")
+        }
     }
 
     @MainActor
@@ -146,7 +155,7 @@ final class CustomSystemSpacingUITests: XCTestCase {
         if narrow { app.launchArguments.append("-iChartEditorUINarrow") }
         return app
         #else
-        throw XCTSkip("Custom spacing interaction uses disposable Simulator fixtures only.")
+        throw XCTSkip("System Spacing interaction uses disposable Simulator fixtures only.")
         #endif
     }
 

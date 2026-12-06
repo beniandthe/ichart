@@ -1,7 +1,7 @@
 import Foundation
 
-/// A settings-only transaction. Opening the preview preserves the exact preset
-/// layout; a preset's slider approximation becomes Custom only after a change.
+/// A settings-only transaction. Opening the preview preserves the chart;
+/// a slider adjustment changes only the draft until Apply.
 struct CustomSystemSpacingDraft {
     let originalChart: Chart
     private(set) var selectedScale: Double
@@ -9,8 +9,7 @@ struct CustomSystemSpacingDraft {
 
     init(chart: Chart) {
         originalChart = chart
-        selectedScale = ChartCustomSystemSpacing.normalizedScale(chart.customSystemSpacingScale)
-            ?? ChartCustomSystemSpacing.initialScale(for: chart.staffSystemDensity)
+        selectedScale = chart.resolvedSystemSpacingScale
     }
 
     var previewChart: Chart {
@@ -61,13 +60,13 @@ final class CustomSystemSpacingPreviewModel: ObservableObject {
     @Published private(set) var selectedScale: Double
     @Published private(set) var plan: CustomSystemSpacingPreviewPlan
     private var pendingPreview: Task<Void, Never>?
-    private var displayedScale: Double?
+    private var displayedScale: Double
 
     init(chart: Chart) {
         let draft = CustomSystemSpacingDraft(chart: chart)
         self.draft = draft
         selectedScale = draft.selectedScale
-        displayedScale = chart.customSystemSpacingScale
+        displayedScale = chart.resolvedSystemSpacingScale
         plan = CustomSystemSpacingPreviewPlan(chart: chart)
     }
 
@@ -139,7 +138,7 @@ struct CustomSystemSpacingPreviewSheet: View {
                 }
                 .background(Color(uiColor: .secondarySystemBackground))
             }
-            .navigationTitle("Custom System Spacing")
+            .navigationTitle("System Spacing")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

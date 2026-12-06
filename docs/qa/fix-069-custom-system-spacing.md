@@ -4,7 +4,7 @@ Date: December 6, 2026. Owner: iChart Fix Docket.
 Base: merged canonical `24e80d41e7a1288d7ad4671025d34997692ac879`.
 Branch: `codex/custom-system-spacing-20261206`.
 
-## Behavior and guidance
+## Build 239 behavior and guidance (accepted history)
 
 The chart-title menu's System Spacing section retains Standard, Closer and
 Dense, and adds Custom. Custom opens a full-screen page-only preview with a
@@ -39,11 +39,16 @@ this feature.
 
 ## Verification state
 
-Implementation is in progress. Required focused gates cover legacy decoding,
+The user accepted Build 239 on December 6, 2026. Its local targeted checks and
+physical installation/preservation receipts are retained privately. The requested
+[compact-default follow-up](fix-069-system-spacing-default.md) supersedes the
+preset/Custom interface above. The original focused gates cover legacy decoding,
 custom roundtrip, finite/clamped values, preset reset, increased compact row
 capacity, monotonic layout, explicit page starts, annotation invariance, saved
 ink pitch/attachment, source archives, draft Cancel/Apply, normal menu entry,
 shared preview/PDF geometry and native controls at narrow/larger text sizes.
 
-Build 239 is a local candidate. No physical iPad result, installation, public
-push, backend change or release is claimed by this implementation record.
+Build 239 was installed with fresh stopped backups and strict pre/post-launch
+preservation checks. No public push, backend change or release was performed
+for that device retest. The follow-up candidate has its own checks and fresh
+installation prerequisites.

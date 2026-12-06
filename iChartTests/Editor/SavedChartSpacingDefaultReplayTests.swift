@@ -1,0 +1,209 @@
+#if canImport(UIKit) && canImport(PencilKit)
+import CryptoKit
+import Foundation
+import PencilKit
+import UIKit
+import XCTest
+@testable import iChart
+
+/// Opt-in private input. Assertions/reports deliberately contain no customer
+/// titles, music, IDs, coordinates or drawing data. Source files are read only.
+@MainActor
+final class SavedChartSpacingDefaultReplayTests: XCTestCase {
+    func testExplicitSavedLibraryDefaultAndLegacyInkRecovery() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let input = env["ICHART_SPACING_REPLAY_INPUT"],
+              let output = env["ICHART_SPACING_REPLAY_REPORT"] else {
+            throw XCTSkip("Explicit private spacing replay input/report required")
+        }
+        let source = URL(fileURLWithPath: input).standardizedFileURL.resolvingSymlinksInPath()
+        let destination = URL(fileURLWithPath: output).standardizedFileURL.resolvingSymlinksInPath()
+        let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL
+        guard destination != source,
+              !destination.path.hasPrefix(source.deletingLastPathComponent().path + "/"),
+              !destination.path.hasPrefix(checkout.path + "/") else {
+            throw ReplayError.unsafeOutput
+        }
+        let bytes = try Data(contentsOf: source)
+        let digest = sha(bytes)
+        if let expected = env["ICHART_SPACING_REPLAY_EXPECTED_SHA256"] {
+            XCTAssertTrue(digest == expected, "source_hash_mismatch")
+        }
+        let snapshot = try ChartPersistenceCoders.decoder.decode(ChartLibrarySnapshot.self, from: bytes)
+        if let value = env["ICHART_SPACING_REPLAY_EXPECTED_COUNT"], let expected = Int(value) {
+            XCTAssertTrue(snapshot.charts.count == expected, "cohort_count_mismatch")
+        }
+        var report = Report(chartCount: snapshot.charts.count, sourceSHA256: digest)
+        defer {
+            do {
+                let data = try JSONEncoder().encode(report)
+                try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
+                    withIntermediateDirectories: true)
+                try data.write(to: destination, options: .atomic)
+            } catch { XCTFail("aggregate_report_write_failed") }
+        }
+        let before = snapshot
+        for chart in snapshot.charts {
+            let original = chart
+            if chart.layoutStyle == .simpleChordSheet { report.simple += 1 }
+            if chart.layoutStyle == .rhythmSectionSheet { report.rhythm += 1 }
+            let saved = chart.pageHandwrittenNotationCoordinateSpace
+            let width = saved.flatMap {
+                LeadSheetPageLayoutEngine.canvasWidth(forPageWritingWidth: CGFloat($0.width),
+                    layoutStyle: chart.layoutStyle)
+            } ?? 932
+            let size = CGSize(width: width, height: LeadSheetFreeInkDocumentLayoutPolicy.portraitPageHeight)
+            let targetLayout = LeadSheetPageLayoutEngine.pageLayout(for: chart, pageSize: size)
+            if chart.customSystemSpacingScale == nil {
+                report.nilOverrides += 1
+                XCTAssertTrue(chart.resolvedSystemSpacingScale == 0.55, "default_resolution")
+                var explicit = chart
+                explicit.customSystemSpacingScale = 0.55
+                let explicitLayout = LeadSheetPageLayoutEngine.pageLayout(for: explicit, pageSize: size)
+                XCTAssertTrue(targetLayout == explicitLayout, "default_not_explicit_minimum")
+            } else { report.explicitOverrides += 1 }
+            if let saved {
+                report.pageLedgers += 1
+                let resolved = LeadSheetFreeInkStaffGeometryPolicy.sourceCoordinateSpace(saved, chart: chart)
+                guard let resolved else {
+                    report.unresolved += 1
+                    XCTFail("source_ledger_disappeared")
+                    continue
+                }
+                XCTAssertTrue(resolved.width == saved.width && resolved.height == saved.height,
+                    "source_size_changed")
+                XCTAssertTrue(resolved.chordAnchors == saved.chordAnchors, "source_chord_ledger_changed")
+                XCTAssertTrue(resolved.measureAnchors?.map(\.measureID) == saved.measureAnchors?.map(\.measureID),
+                    "source_measure_identity_changed")
+                XCTAssertTrue(resolved.measureAnchors?.map(\.frame) == saved.measureAnchors?.map(\.frame),
+                    "source_writing_frames_changed")
+                let rich = saved.engravingPreset != nil
+                    && saved.measureAnchors?.isEmpty == false
+                    && saved.measureAnchors?.allSatisfy { $0.staffFrame != nil } == true
+                if chart.layoutStyle == .simpleChordSheet || rich {
+                    XCTAssertTrue(resolved == saved, "authoritative_source_ledger_changed")
+                    if rich { report.richLedgers += 1 }
+                } else if chart.layoutStyle == .rhythmSectionSheet {
+                    report.legacyRhythm += 1
+                    let matches = historicalMatches(saved, chart: chart, size: size)
+                    if matches.count == 1 {
+                        report.legacyUnique += 1
+                        XCTAssertTrue(resolved.engravingPreset == matches.first, "recovered_profile_mismatch")
+                        XCTAssertTrue(resolved.measureAnchors?.allSatisfy { $0.staffFrame != nil } == true,
+                            "matched_legacy_staff_frames_missing")
+                    } else {
+                        if matches.isEmpty { report.legacyUnmatched += 1 }
+                        else { report.legacyAmbiguous += 1 }
+                        report.unresolved += 1
+                        XCTAssertTrue(resolved == saved, "uncertain_source_was_guessed")
+                        XCTFail("actual_legacy_source_mapping_unresolved")
+                    }
+                }
+                if let archive = chart.pageHandwrittenNotationData {
+                    let drawing = try PKDrawing(data: archive)
+                    let targetFrame = LeadSheetActiveInkScope.pageWritingFrame(for: targetLayout)
+                    let targetSpace = LeadSheetPersistentInkCoordinateSpacePolicy.pageCoordinateSpace(
+                        for: targetLayout, relativeTo: targetFrame)
+                    guard let projected = LeadSheetPersistentInkCoordinateSpacePolicy.drawing(
+                        from: archive, sourceCoordinateSpace: resolved, targetCoordinateSpace: targetSpace) else {
+                        report.unresolved += 1
+                        XCTFail("saved_page_drawing_projection_failed")
+                        continue
+                    }
+                    report.projectedDrawings += 1
+                    report.projectedStrokes += drawing.strokes.count
+                    XCTAssertTrue(projected.strokes.count == drawing.strokes.count, "stroke_count_changed")
+                    for (a, b) in zip(drawing.strokes, projected.strokes) {
+                        XCTAssertTrue(a.randomSeed == b.randomSeed && a.path.count == b.path.count,
+                            "stroke_identity_or_path_count_changed")
+                        XCTAssertTrue(zip(a.path, b.path).allSatisfy { x, y in
+                            x.location == y.location && x.timeOffset == y.timeOffset
+                                && x.size == y.size && x.opacity == y.opacity && x.force == y.force
+                                && x.azimuth == y.azimuth && x.altitude == y.altitude
+                        }, "raw_stroke_points_changed")
+                    }
+                }
+            }
+            XCTAssertTrue(chart == original, "layout_or_projection_mutated_chart")
+        }
+        XCTAssertTrue(snapshot == before, "snapshot_mutated")
+        let encoded = try ChartPersistenceCoders.encoder.encode(snapshot)
+        let rawBefore = try archiveDigests(in: JSONSerialization.jsonObject(with: bytes))
+        let rawAfter = try archiveDigests(in: JSONSerialization.jsonObject(with: encoded))
+        report.rawArchiveFields = rawBefore.count
+        XCTAssertTrue(rawBefore == rawAfter, "saved_raw_archive_bytes_changed")
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        let repository = FileChartRepository(url: temporary.appendingPathComponent("library-state.json"))
+        try repository.saveSnapshot(snapshot)
+        let reopened = try repository.loadSnapshot()
+        XCTAssertTrue(reopened == snapshot, "isolated_save_reopen_changed_snapshot")
+        XCTAssertTrue(try Data(contentsOf: source) == bytes, "read_only_source_changed")
+        report.completed = true
+    }
+
+    private func historicalMatches(_ saved: PersistentInkCoordinateSpace, chart: Chart,
+        size: CGSize) -> [EngravingPreset] {
+        guard let anchors = saved.measureAnchors, !anchors.isEmpty,
+              Set(anchors.map(\.measureID)).count == anchors.count else { return [] }
+        return EngravingPreset.allCases.filter { preset in
+            if let authored = saved.engravingPreset, authored != preset { return false }
+            var candidate = chart
+            candidate.engravingPreset = preset
+            let layout = LeadSheetPageLayoutEngine.pageLayout(for: candidate, pageSize: size,
+                systemSpacingResolution: .legacyPreset)
+            let frame = layout.paperEnvelope.insetBy(dx: LeadSheetPageLayoutEngine.pageInkWritingInset,
+                dy: LeadSheetPageLayoutEngine.pageInkWritingInset)
+            let candidates = LeadSheetPersistentInkCoordinateSpacePolicy.measureAnchors(in: layout,
+                relativeTo: frame)
+            guard Set(candidates.map(\.measureID)).count == candidates.count else { return false }
+            return anchors.allSatisfy { source in
+                candidates.contains { target in
+                    source.measureID == target.measureID && same(source.frame.rect, target.frame.rect)
+                        && (source.staffFrame.map { old in target.staffFrame.map { same(old.rect, $0.rect) } ?? false } ?? true)
+                }
+            }
+        }
+    }
+
+    private func same(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) <= 0.01 && abs(a.minY - b.minY) <= 0.01
+            && abs(a.width - b.width) <= 0.01 && abs(a.height - b.height) <= 0.01
+    }
+
+    private func archiveDigests(in object: Any, path: String = "root") throws -> [String: String] {
+        var result: [String: String] = [:]
+        if let object = object as? [String: Any] {
+            for (key, value) in object {
+                let child = path + "." + key
+                if key.lowercased().hasSuffix("data"), let text = value as? String {
+                    guard let bytes = Data(base64Encoded: text) else { throw ReplayError.invalidArchive }
+                    result[child] = sha(bytes)
+                }
+                result.merge(try archiveDigests(in: value, path: child)) { first, _ in first }
+            }
+        } else if let array = object as? [Any] {
+            for (index, value) in array.enumerated() {
+                result.merge(try archiveDigests(in: value, path: path + "[\(index)]")) { first, _ in first }
+            }
+        }
+        return result
+    }
+
+    private func sha(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private struct Report: Encodable {
+        var chartCount: Int
+        var sourceSHA256: String
+        var completed = false
+        var simple = 0, rhythm = 0, nilOverrides = 0, explicitOverrides = 0
+        var pageLedgers = 0, richLedgers = 0, legacyRhythm = 0
+        var legacyUnique = 0, legacyUnmatched = 0, legacyAmbiguous = 0, unresolved = 0
+        var projectedDrawings = 0, projectedStrokes = 0, rawArchiveFields = 0
+    }
+    private enum ReplayError: Error { case unsafeOutput, invalidArchive }
+}
+#endif

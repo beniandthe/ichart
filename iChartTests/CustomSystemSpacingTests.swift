@@ -14,13 +14,15 @@ final class CustomSystemSpacingTests: XCTestCase {
     private let styles: [ChartLayoutStyle] = [.simpleChordSheet, .rhythmSectionSheet]
     private let pageSize = CGSize(width: 932, height: 1_100)
 
-    func testLegacyMissingOrNullCustomValueKeepsEveryPresetGeometryUnchanged() throws {
+    func testLegacyMissingOrNullCustomValueKeepsStoredPresetButUsesCompactDefault() throws {
         for style in styles {
             for density in StaffSystemDensity.allCases {
                 var chart = makeRows(style: style)
                 chart.setStaffSystemDensity(density)
                 XCTAssertNil(chart.customSystemSpacingScale)
-                let before = layout(chart)
+                var explicitDefault = chart
+                explicitDefault.setCustomSystemSpacingScale(ChartCustomSystemSpacing.defaultScale)
+                let before = layout(explicitDefault)
                 let bytes = try ChartPersistenceCoders.encoder.encode(chart)
                 let original = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
                 for explicitNull in [false, true] {
@@ -30,6 +32,7 @@ final class CustomSystemSpacingTests: XCTestCase {
                     let legacy = try ChartPersistenceCoders.decoder.decode(Chart.self,
                         from: JSONSerialization.data(withJSONObject: object))
                     XCTAssertNil(legacy.customSystemSpacingScale)
+                    XCTAssertEqual(legacy.resolvedSystemSpacingScale, ChartCustomSystemSpacing.defaultScale)
                     XCTAssertEqual(legacy.staffSystemDensity, density)
                     XCTAssertEqual(legacy.systems, chart.systems)
                     assertSameStaffPlan(layout(legacy), before)
@@ -70,25 +73,27 @@ final class CustomSystemSpacingTests: XCTestCase {
         }
     }
 
-    func testSelectingTheAlreadyCurrentPresetClearsCustomAndRestoresThatPreset() {
+    func testClearingCustomKeepsStoredLegacyPresetButReturnsToCompactDefault() {
         for style in styles {
             for density in StaffSystemDensity.allCases {
                 var chart = makeRows(style: style)
                 chart.setStaffSystemDensity(density)
-                let preset = chart
-                let presetLayout = layout(preset)
-                chart.setCustomSystemSpacingScale(ChartCustomSystemSpacing.scaleRange.lowerBound)
+                let legacy = chart
+                let defaultLayout = layout(legacy)
+                chart.setCustomSystemSpacingScale(0.9)
                 XCTAssertNotNil(chart.customSystemSpacingScale)
                 XCTAssertEqual(chart.staffSystemDensity, density)
                 chart.setStaffSystemDensity(density)
                 XCTAssertNil(chart.customSystemSpacingScale,
-                    "Tapping the selected preset must exit Custom as well")
-                XCTAssertEqual(chart.systems, preset.systems)
-                assertSameStaffPlan(layout(chart), presetLayout)
+                    "The retained model setter must clear an override without reviving old UI geometry")
+                XCTAssertEqual(chart.resolvedSystemSpacingScale, ChartCustomSystemSpacing.defaultScale)
+                XCTAssertEqual(chart.systems, legacy.systems)
+                assertSameStaffPlan(layout(chart), defaultLayout)
                 let next = density == .dense ? StaffSystemDensity.standard : .dense
                 chart.setCustomSystemSpacingScale(0.7)
                 chart.setStaffSystemDensity(next)
-                var reference = preset
+                XCTAssertEqual(chart.resolvedSystemSpacingScale, ChartCustomSystemSpacing.defaultScale)
+                var reference = legacy
                 reference.setStaffSystemDensity(next)
                 XCTAssertNil(chart.customSystemSpacingScale)
                 assertSameStaffPlan(layout(chart), layout(reference))
@@ -141,11 +146,11 @@ final class CustomSystemSpacingTests: XCTestCase {
         let maximum = ChartCustomSystemSpacing.scaleRange.upperBound
         for style in styles {
             var chart = makeRows(style: style, count: 24)
-            chart.setStaffSystemDensity(.dense)
-            let dense = layout(chart)
-            let denseSystem = try XCTUnwrap(dense.systems.first)
-            let denseMeasure = try XCTUnwrap(denseSystem.measures.first)
-            let originalPaper = try XCTUnwrap(dense.pages.first?.frame.size)
+            chart.setCustomSystemSpacingScale(1)
+            let fullSize = layout(chart)
+            let fullSizeSystem = try XCTUnwrap(fullSize.systems.first)
+            let fullSizeMeasure = try XCTUnwrap(fullSizeSystem.measures.first)
+            let originalPaper = try XCTUnwrap(fullSize.pages.first?.frame.size)
             var previousCapacity = Int.max
             var previousPageCount = 0
             var previousHeight: CGFloat = 0
@@ -162,9 +167,9 @@ final class CustomSystemSpacingTests: XCTestCase {
                     chart.measures.map(\.id), "Tighter pages must not omit or merge systems")
                 XCTAssertTrue(current.pages.allSatisfy { $0.frame.size == originalPaper })
                 if scale == minimum {
-                    XCTAssertGreaterThan(capacity, 7, "Custom must exceed the existing Dense page capacity")
-                    XCTAssertLessThan(first.frame.height, denseSystem.frame.height)
-                    XCTAssertLessThan(firstMeasure.frame.height, denseMeasure.frame.height,
+                    XCTAssertGreaterThan(capacity, 7, "Compact spacing must fit more than seven plain systems")
+                    XCTAssertLessThan(first.frame.height, fullSizeSystem.frame.height)
+                    XCTAssertLessThan(firstMeasure.frame.height, fullSizeMeasure.frame.height,
                         "Compact Custom must reduce the row height as well as the gap")
                     let tall = LeadSheetPageLayoutEngine.pageLayout(for: chart,
                         pageSize: CGSize(width: pageSize.width, height: 3_200))
@@ -179,30 +184,32 @@ final class CustomSystemSpacingTests: XCTestCase {
         }
     }
 
-    func testFirstCompactStepFromDenseCannotLosePageCapacityOrIncreaseRowStride() throws {
+    func testMakingExplicitCustomSpacingMoreCompactCannotLoseCapacityOrIncreaseRowStride() throws {
         for style in styles {
             for engraving in EngravingPreset.allCases {
-                var chart = makeRows(style: style, count: 24)
-                chart.setEngravingPreset(engraving)
-                chart.setStaffSystemDensity(.dense)
-                let before = layout(chart)
-                let beforeFirst = try XCTUnwrap(before.systems.first)
-                let beforeSecond = try XCTUnwrap(before.systems.dropFirst().first)
-                let beforeCapacity = try XCTUnwrap(before.pages.first?.systemIDs.count)
-                chart.setCustomSystemSpacingScale(
-                    ChartCustomSystemSpacing.initialScale(for: .dense) - 0.001)
-                let after = layout(chart)
-                let afterFirst = try XCTUnwrap(after.systems.first)
-                let afterSecond = try XCTUnwrap(after.systems.dropFirst().first)
-                let afterCapacity = try XCTUnwrap(after.pages.first?.systemIDs.count)
-                XCTAssertGreaterThanOrEqual(afterCapacity, beforeCapacity,
-                    "The first Compact slider step from Dense must not fit fewer rows in \(style.rawValue)/\(engraving.rawValue)")
-                XCTAssertLessThanOrEqual(afterSecond.frame.minY - afterFirst.frame.minY,
-                    beforeSecond.frame.minY - beforeFirst.frame.minY + 0.001,
-                    "Moving toward Compact must not enlarge the distance between rows")
-                XCTAssertEqual(after.pages.first?.frame.size, before.pages.first?.frame.size)
-                XCTAssertEqual(after.systems.flatMap(\.measures).compactMap(\.sourceMeasureID),
-                    chart.measures.map(\.id))
+                for initial in [0.65, 0.85] {
+                    var chart = makeRows(style: style, count: 24)
+                    chart.setEngravingPreset(engraving)
+                    chart.setCustomSystemSpacingScale(initial)
+                    let before = layout(chart)
+                    let beforeFirst = try XCTUnwrap(before.systems.first)
+                    let beforeSecond = try XCTUnwrap(before.systems.dropFirst().first)
+                    let beforeCapacity = try XCTUnwrap(before.pages.first?.systemIDs.count)
+                    chart.setCustomSystemSpacingScale(initial - 0.001)
+                    let after = layout(chart)
+                    let afterFirst = try XCTUnwrap(after.systems.first)
+                    let afterSecond = try XCTUnwrap(after.systems.dropFirst().first)
+                    let afterCapacity = try XCTUnwrap(after.pages.first?.systemIDs.count)
+                    XCTAssertEqual(chart.customSystemSpacingScale, initial - 0.001)
+                    XCTAssertGreaterThanOrEqual(afterCapacity, beforeCapacity,
+                        "An explicit Compact slider step must not fit fewer rows in \(style.rawValue)/\(engraving.rawValue)")
+                    XCTAssertLessThanOrEqual(afterSecond.frame.minY - afterFirst.frame.minY,
+                        beforeSecond.frame.minY - beforeFirst.frame.minY + 0.001,
+                        "Moving toward Compact must not enlarge the distance between rows")
+                    XCTAssertEqual(after.pages.first?.frame.size, before.pages.first?.frame.size)
+                    XCTAssertEqual(after.systems.flatMap(\.measures).compactMap(\.sourceMeasureID),
+                        chart.measures.map(\.id))
+                }
             }
         }
     }

@@ -1,3 +1,18 @@
+# December 6 — FIX-069 compact default and direct System Spacing
+
+The user accepted Build 239 and requested the compact endpoint as the default
+for all charts, with the former presets removed from the interface. System
+Spacing now opens the slider directly. Existing explicit slider choices are
+preserved; charts without one resolve to the compact default. Stored legacy
+preset metadata remains available only for historical ink reconstruction.
+
+Build 240 is the local follow-up candidate. Default-resolution, legacy ink,
+source preservation, direct entry, Cancel/Apply and reopen gates are pending.
+See [the follow-up verification record](fix-069-system-spacing-default.md).
+The accepted Build 239 source, app and device backups remain sealed separately.
+
+---
+
 # FIX-069 — Custom System Spacing — December 6, 2026
 
 Add Custom to the chart-title System Spacing choices. It opens an isolated

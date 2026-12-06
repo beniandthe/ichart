@@ -12,6 +12,7 @@ enum LeadSheetFreeInkStaffGeometryPolicy {
               chart.layoutStyle != .simpleChordSheet,
               let sourceAnchors = space.measureAnchors,
               !sourceAnchors.isEmpty,
+              Set(sourceAnchors.map(\.measureID)).count == sourceAnchors.count,
               !(space.engravingPreset != nil && sourceAnchors.allSatisfy { $0.staffFrame != nil }),
               space.width.isFinite,
               space.height.isFinite,
@@ -36,31 +37,10 @@ enum LeadSheetFreeInkStaffGeometryPolicy {
                 pageSize: CGSize(
                     width: canvasWidth,
                     height: LeadSheetFreeInkDocumentLayoutPolicy.portraitPageHeight
-                )
+                ),
+                systemSpacingResolution: .legacyPreset
             )
-            let inset = LeadSheetPageLayoutEngine.pageInkWritingInset
-            let writingFrame = layout.paperEnvelope.insetBy(dx: inset, dy: inset)
-            let candidateAnchors = layout.systems.flatMap { system -> [PersistentInkMeasureAnchor] in
-                guard system.staffLineYPositions.count == 5 else {
-                    return []
-                }
-                return system.measures.compactMap { measure in
-                    guard let measureID = measure.sourceMeasureID else {
-                        return nil
-                    }
-                    return PersistentInkMeasureAnchor(
-                        measureID: measureID,
-                        frame: measure.chordWritingFrame.offsetBy(
-                            dx: -writingFrame.minX,
-                            dy: -writingFrame.minY
-                        ),
-                        staffFrame: measure.staffFrame.insetBy(dx: 0, dy: 2).offsetBy(
-                            dx: -writingFrame.minX,
-                            dy: -writingFrame.minY
-                        )
-                    )
-                }
-            }
+            let candidateAnchors = staffAnchors(in: layout)
 
             // Every saved frame must agree. A partial nearest-layout match can
             // move handwriting to a different pitch or a different system.
@@ -78,12 +58,24 @@ enum LeadSheetFreeInkStaffGeometryPolicy {
             }
         }
 
-        // Current-style legacy spaces keep the established paper-coordinate
-        // behavior. Missing or ambiguous evidence never authorizes a guess.
-        guard matches.count == 1,
-              let match = matches.first,
-              match.preset != chart.engravingPreset else {
+        // Missing or ambiguous evidence never authorizes a guess. The compact
+        // display default can also change staff geometry within the same preset.
+        guard matches.count == 1, let match = matches.first else {
             return space
+        }
+        if match.preset == chart.engravingPreset {
+            let currentLayout = LeadSheetPageLayoutEngine.pageLayout(for: chart,
+                pageSize: CGSize(width: canvasWidth,
+                    height: LeadSheetFreeInkDocumentLayoutPolicy.portraitPageHeight))
+            let current = Dictionary(staffAnchors(in: currentLayout).map { ($0.measureID, $0) },
+                uniquingKeysWith: { first, _ in first })
+            let pairs = match.anchors.compactMap { recovered -> (CGRect, CGRect)? in
+                guard let before = recovered.staffFrame?.rect,
+                      let after = current[recovered.measureID]?.staffFrame?.rect else { return nil }
+                return (before, after)
+            }
+            guard pairs.count == match.anchors.count,
+                  pairs.contains(where: { !framesMatch($0.0, $0.1) }) else { return space }
         }
 
         space.engravingPreset = match.preset
@@ -93,6 +85,21 @@ enum LeadSheetFreeInkStaffGeometryPolicy {
             return enriched
         }
         return space
+    }
+
+    private static func staffAnchors(in layout: LeadSheetPageLayout) -> [PersistentInkMeasureAnchor] {
+        let frame = layout.paperEnvelope.insetBy(dx: LeadSheetPageLayoutEngine.pageInkWritingInset,
+            dy: LeadSheetPageLayoutEngine.pageInkWritingInset)
+        return layout.systems.flatMap { system -> [PersistentInkMeasureAnchor] in
+            guard system.staffLineYPositions.count == 5 else { return [] }
+            return system.measures.compactMap { measure in
+                guard let id = measure.sourceMeasureID else { return nil }
+                return PersistentInkMeasureAnchor(measureID: id,
+                    frame: measure.chordWritingFrame.offsetBy(dx: -frame.minX, dy: -frame.minY),
+                    staffFrame: measure.staffFrame.insetBy(dx: 0, dy: 2)
+                        .offsetBy(dx: -frame.minX, dy: -frame.minY))
+            }
+        }
     }
 
     private static func framesMatch(_ lhs: CGRect, _ rhs: CGRect) -> Bool {

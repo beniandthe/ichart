@@ -395,6 +395,12 @@ struct Chart: Identifiable, Codable, Hashable {
             customSystemSpacingScale = ChartCustomSystemSpacing.normalizedScale(customSystemSpacingScale)
         }
     }
+    /// Resolve the current display without erasing a legacy preset's saved
+    /// provenance, which is still needed to recover older handwriting geometry.
+    var resolvedSystemSpacingScale: Double {
+        ChartCustomSystemSpacing.normalizedScale(customSystemSpacingScale)
+            ?? ChartCustomSystemSpacing.defaultScale
+    }
     var notationReadability: NotationReadabilityPreset
     var repeatWings: Bool
     var pageHandwrittenNotationData: Data?
@@ -635,8 +641,8 @@ struct Chart: Identifiable, Codable, Hashable {
         freehandSymbols = []
         stylePreset = try container.decode(StylePreset.self, forKey: .stylePreset)
         engravingPreset = try container.decodeIfPresent(EngravingPreset.self, forKey: .engravingPreset) ?? .balanced
-        // Keep saved page ink aligned with the original layout until the user
-        // deliberately chooses a different system density.
+        // Retain archived density for legacy ink-source reconstruction;
+        // current display spacing resolves independently without migrating it.
         staffSystemDensity = try container.decodeIfPresent(StaffSystemDensity.self, forKey: .staffSystemDensity) ?? .standard
         customSystemSpacingScale = ChartCustomSystemSpacing.normalizedScale(
             try container.decodeIfPresent(Double.self, forKey: .customSystemSpacingScale)
