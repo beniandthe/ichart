@@ -4,7 +4,6 @@ import UIKit
 /// Keeps the imported measures and the saved PDF together until review is complete.
 struct PDFEditableChartReviewView: View {
     @Environment(\.dismiss) private var dismiss
-    @ScaledMetric(relativeTo: .body) private var minimumMeasureWidth: CGFloat = 72
     let url: URL
     let title: String
     let sourcePDFLibraryItemID: UUID
@@ -12,6 +11,8 @@ struct PDFEditableChartReviewView: View {
     let onSave: (Chart) async -> Bool
 
     @State private var draft: PDFEditableChartDraft?
+    @State private var chartPreview: PDFChartReviewPreview?
+    @State private var previewError: String?
     @State private var selectedMeasure: MeasureLocation?
     @State private var sourceMeasure: MeasureLocation?
     @State private var showingOriginalPDF = false
@@ -29,7 +30,8 @@ struct PDFEditableChartReviewView: View {
                 reviewStatus
                 if let draft {
                     GeometryReader { geometry in
-                        reviewWorkspace(draft, width: geometry.size.width)
+                        reviewWorkspace(draft, width: geometry.size.width,
+                            availableHeight: geometry.size.height)
                     }
                 } else if conversionUnavailableMessage != nil {
                     originalPDF()
@@ -105,18 +107,27 @@ struct PDFEditableChartReviewView: View {
     }
 
     @ViewBuilder
-    private func reviewWorkspace(_ current: PDFEditableChartDraft, width: CGFloat) -> some View {
+    private func reviewWorkspace(_ current: PDFEditableChartDraft, width: CGFloat,
+                                 availableHeight: CGFloat) -> some View {
         if width >= 740 {
             let chartWidth = (width - 1) * 0.56
             HStack(spacing: 0) {
-                chartPane(current, width: chartWidth)
+                chartPane(current, width: chartWidth, availableHeight: availableHeight)
                     .frame(width: chartWidth)
                 Divider()
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Original PDF")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
+                    HStack {
+                        Text("Original PDF")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        if let sourceMeasure {
+                            Text("Page \(sourceMeasure.page) · Measure \(sourceMeasure.number)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
                     Divider()
                     originalPDF(at: sourceMeasure)
                 }
@@ -134,7 +145,7 @@ struct PDFEditableChartReviewView: View {
                 .accessibilityIdentifier("pdf.editable-chart.source-toggle")
                 Divider()
                 ZStack {
-                    chartPane(current, width: width)
+                    chartPane(current, width: width, availableHeight: availableHeight)
                         .opacity(showingOriginalPDF ? 0 : 1)
                         .allowsHitTesting(!showingOriginalPDF)
                         .accessibilityHidden(showingOriginalPDF)
@@ -155,8 +166,10 @@ struct PDFEditableChartReviewView: View {
             .accessibilityIdentifier("pdf.editable-chart.original")
     }
 
-    private func chartPane(_ current: PDFEditableChartDraft, width: CGFloat) -> some View {
+    private func chartPane(_ current: PDFEditableChartDraft, width: CGFloat,
+                           availableHeight: CGFloat) -> some View {
         let rows = measureLocations(in: current)
+        let cueTexts = PDFImportedCueReviewPresentation.textByLocation(current.importedCues)
         let issues = rows.flatMap { $0 }.filter { location in
             current.reviewIssue(forMeasure: current.rows[location.row][location.column],
                                 rowIndex: location.row) != nil
@@ -165,42 +178,54 @@ struct PDFEditableChartReviewView: View {
         return ScrollViewReader { scroll in
             VStack(spacing: 0) {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        chartHeading(current, measureCount: rows.reduce(0) { $0 + $1.count })
-                        LazyVStack(alignment: .leading, spacing: 16) {
-                            ForEach(rows.indices, id: \.self) { row in
-                                chartRow(current, locations: rows[row], row: row,
-                                         width: max(0, width - 32))
-                                    .id("row-\(row)")
-                            }
+                    VStack(alignment: .leading, spacing: 14) {
+                        chartHeading(current, measureCount: rows.reduce(0) { $0 + $1.count },
+                            availableHeight: availableHeight)
+                        if let chartPreview {
+                            PDFChartReviewCanvas(preview: chartPreview,
+                                selectedLocation: selectedMeasure.map {
+                                    PDFImportedMeasureLocation(rowIndex: $0.row, measureIndex: $0.column)
+                                }, width: max(1, width - 24), isEnabled: !isSaving && !didSave) { location in
+                                    guard rows.indices.contains(location.rowIndex),
+                                          rows[location.rowIndex].indices.contains(location.measureIndex) else { return }
+                                    selectMeasure(rows[location.rowIndex][location.measureIndex])
+                                }
+                        } else if let previewError {
+                            Text(previewError)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("pdf.editable-chart.preview-error")
                         }
                     }
-                    .padding(16)
+                    .padding(12)
                     .background(IChartTypedSheetScrollSupport())
                 }
                 .scrollDismissesKeyboard(.interactively)
                 if let selectedMeasure, !isEditingTitle {
-                    Divider()
-                    measureInspector(current, location: selectedMeasure, issues: issues, scroll: scroll)
+                    measureInspector(current, location: selectedMeasure, issues: issues, scroll: scroll,
+                        cueText: cueTexts[.init(rowIndex: selectedMeasure.row,
+                            measureIndex: selectedMeasure.column)])
                 } else if !issues.isEmpty, !isEditingTitle {
-                    Divider()
                     nextIssueControl(issues, scroll: scroll)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 6)
+                        .background(.regularMaterial)
                 }
             }
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
     }
 
-    private func chartHeading(_ current: PDFEditableChartDraft, measureCount: Int) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+    private func chartHeading(_ current: PDFEditableChartDraft, measureCount: Int,
+                              availableHeight: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             if isEditingTitle {
                 HStack(spacing: 8) {
                     IChartTypedTextField(placeholder: "Chart title", text: Binding(
                         get: { draft?.title ?? title },
-                        set: { draft?.title = $0 }
+                        set: { draft?.title = $0; refreshPreview() }
                     ), autocapitalizationType: .words, autocorrectionType: .yes,
                         accessibilityIdentifier: "pdf.editable-chart.title",
                         accessibilityLabel: "Chart title", accessibilityHint: inputHint,
@@ -210,31 +235,39 @@ struct PDFEditableChartReviewView: View {
                         .frame(minHeight: 44)
                 }
             } else {
-                Button {
-                    endEditing()
-                    isEditingTitle = true
-                } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(current.title.isEmpty ? "Untitled Chart" : current.title)
-                            .font(.title2.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .multilineTextAlignment(.leading)
-                        Image(systemName: "pencil")
-                            .font(.body)
-                            .foregroundStyle(Color.accentColor)
+                HStack {
+                    Text("\(measureCount) measures · 4/4")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        endEditing()
+                        isEditingTitle = true
+                    } label: {
+                        Label("Edit title", systemImage: "pencil")
+                            .font(.subheadline)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                    .frame(minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.iChartTapFeedback)
+                    .disabled(isSaving || didSave)
+                    .accessibilityHint("Edit chart title.")
+                    .accessibilityIdentifier("pdf.editable-chart.rename")
                 }
-                .buttonStyle(.plain)
-                .disabled(isSaving || didSave)
-                .accessibilityHint("Edit chart title.")
-                .accessibilityIdentifier("pdf.editable-chart.rename")
             }
 
-            HStack(spacing: 6) {
-                Text("\(measureCount) measures · 4/4")
+            PDFImportChartStyleSelector(selection: chartStyleSelection,
+                isEnabled: !isSaving && !didSave)
+
+            HStack(alignment: .top, spacing: 8) {
+                Text(isEditingTitle
+                    ? "Enter a chart title, then tap Done to return to the chart."
+                    : PDFImportedCueReviewPresentation.overview(hasCues: !current.importedCues.isEmpty))
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("pdf.editable-chart.guidance")
+                Spacer(minLength: 0)
                 Button {
                     showingImportDetails = true
                 } label: {
@@ -246,26 +279,23 @@ struct PDFEditableChartReviewView: View {
                 .foregroundStyle(Color.accentColor)
                 .accessibilityLabel("Import details")
                 .popover(isPresented: $showingImportDetails) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Import details")
-                            .font(.headline)
-                        Text("Saves a Simple Chord Sheet in 4/4 with changes evenly spaced in each measure.")
-                        Text("Add printed notes, repeats, or endings in the new chart when needed.")
-                        Text("Save as New Chart opens a new editable chart. Cancel discards review edits and keeps the saved PDF unchanged.")
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Import details")
+                                .font(.headline)
+                            ForEach(PDFImportedCueReviewPresentation.importDetails(
+                                layoutStyle: current.layoutStyle,
+                                hasCues: !current.importedCues.isEmpty,
+                                hasRepeatRanges: !current.importedRepeatRanges.isEmpty), id: \.self) { paragraph in
+                                Text(paragraph)
+                            }
+                        }
+                        .padding()
                     }
-                    .padding()
-                    .frame(maxWidth: 320, alignment: .leading)
+                    .frame(maxWidth: 320, maxHeight: max(1, availableHeight - 32), alignment: .topLeading)
                     .presentationCompactAdaptation(.popover)
                 }
             }
-            .font(.subheadline)
-            Text(isEditingTitle
-                ? "Enter a chart title, then tap Done to return to measure review."
-                : "Tap a measure to correct its chords. Compare with Original PDF, then choose Save as New Chart.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("pdf.editable-chart.guidance")
         }
     }
 
@@ -275,7 +305,7 @@ struct PDFEditableChartReviewView: View {
                 ?? issues.first else { return }
             selectMeasure(next)
             withAnimation(.easeOut(duration: 0.18)) {
-                scroll.scrollTo("row-\(next.row)", anchor: .center)
+                scroll.scrollTo("pdf-preview-measure-\(next.number)", anchor: .center)
             }
         } label: {
             if selectedMeasure == nil {
@@ -291,105 +321,9 @@ struct PDFEditableChartReviewView: View {
         .accessibilityIdentifier("pdf.editable-chart.next-issue")
     }
 
-    private func chartRow(_ current: PDFEditableChartDraft, locations: [MeasureLocation], row: Int,
-                          width: CGFloat) -> some View {
-        let minimumWidth = CGFloat(locations.count) * minimumMeasureWidth
-        return VStack(alignment: .leading, spacing: 5) {
-            Text(current.rowLabel(row))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .accessibilityAddTraits(.isHeader)
-            if minimumWidth > width {
-                ScrollViewReader { scroll in
-                    ScrollView(.horizontal) {
-                        staffRow(current, locations: locations, width: minimumWidth)
-                    }
-                    .onChange(of: selectedMeasure, initial: true) { _, selection in
-                        guard let selection, selection.row == row else { return }
-                        scroll.scrollTo(selection.number, anchor: .center)
-                    }
-                }
-            } else {
-                staffRow(current, locations: locations, width: width)
-            }
-        }
-    }
-
-    private func staffRow(_ current: PDFEditableChartDraft, locations: [MeasureLocation],
-                          width: CGFloat) -> some View {
-        PDFReviewSystemLayout(width: width) {
-            ForEach(locations) { location in
-                measureCell(current, location: location)
-                    .id(location.number)
-            }
-        }
-        .background(Color(uiColor: .secondarySystemBackground))
-        .overlay(alignment: .leading) { barline }
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Color.secondary.opacity(0.26)).frame(height: 1)
-                .allowsHitTesting(false)
-        }
-    }
-
-    private var barline: some View {
-        Rectangle()
-            .fill(Color.secondary.opacity(0.47))
-            .frame(width: 1)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-
-    private func measureCell(_ current: PDFEditableChartDraft, location: MeasureLocation) -> some View {
-        let raw = current.rows[location.row][location.column]
-        let hasIssue = current.reviewIssue(forMeasure: raw, rowIndex: location.row) != nil
-        let content = hasIssue ? "Check" : current.previewText(forMeasure: raw, rowIndex: location.row)
-        let isSelected = selectedMeasure == location && !isEditingTitle
-        return Button {
-            selectMeasure(location)
-        } label: {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 3) {
-                    Text(location.number, format: .number)
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    if hasIssue {
-                        Image(systemName: "exclamationmark.circle.fill")
-                            .font(.caption2)
-                            .foregroundStyle(IChartInterfaceStyle.sectionAccent)
-                    }
-                }
-                Text(content.isEmpty ? "—" : content)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(hasIssue ? IChartInterfaceStyle.sectionAccent
-                        : content.isEmpty ? Color.secondary : Color.primary)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(minHeight: 29, alignment: .topLeading)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(isSelected ? Color.accentColor.opacity(0.14) : .clear)
-            .overlay(alignment: .trailing) { barline }
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(isSelected ? Color.accentColor : Color.secondary.opacity(0.26))
-                    .frame(height: isSelected ? 2 : 1)
-                    .allowsHitTesting(false)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(isSaving || didSave)
-        .accessibilityLabel("Measure \(location.number)")
-        .accessibilityValue(hasIssue ? "Check chords" : content.isEmpty ? "Empty" : content)
-        .accessibilityHint("Edit measure chords.")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityIdentifier("pdf.editable-chart.select-measure.\(location.number)")
-    }
-
     private func measureInspector(_ current: PDFEditableChartDraft, location: MeasureLocation,
-                                  issues: [MeasureLocation], scroll: ScrollViewProxy) -> some View {
+                                  issues: [MeasureLocation], scroll: ScrollViewProxy,
+                                  cueText: String?) -> some View {
         let raw = current.rows[location.row][location.column]
         let issue = current.reviewIssue(forMeasure: raw, rowIndex: location.row)
         return VStack(alignment: .leading, spacing: 4) {
@@ -409,29 +343,37 @@ struct PDFEditableChartReviewView: View {
                 .accessibilityIdentifier("pdf.editable-chart.done-editing")
             }
             Text(current.usesDrawnBarlines(inRow: location.row)
-                ? "Separate up to four chords with spaces. Leave this measure blank only if the PDF shows no chord change."
-                : "Enter up to four chords separated by spaces, without barlines.")
+                ? "Separate chord changes with spaces. Leave blank only for no chord change."
+                : "Separate up to four chord changes with spaces.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("pdf.editable-chart.measure-guidance")
+            if let cueText {
+                Text("Retained text: \(cueText)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             IChartTypedTextField(placeholder: "Chords separated by spaces",
                 text: measureText(location),
                 accessibilityIdentifier: "pdf.editable-chart.measure.\(location.number)",
                 accessibilityLabel: "Chords in measure \(location.number)",
                 accessibilityHint: inputHint, compact: true)
                 .disabled(isSaving || didSave)
-            if let issue {
-                Label(issue, systemImage: "exclamationmark.circle")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("pdf.editable-chart.measure-issue.\(location.number)")
-            }
+            Label(issue ?? "Ready to save", systemImage: "exclamationmark.circle")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 34, alignment: .topLeading)
+                .opacity(issue == nil ? 0 : 1)
+                .accessibilityHidden(issue == nil)
+                .accessibilityIdentifier("pdf.editable-chart.measure-issue.\(location.number)")
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
-        .background(.regularMaterial)
+        .background(Color(uiColor: .systemBackground))
+        .shadow(color: .black.opacity(0.08), radius: 8, y: -3)
     }
 
     private func readError(_ message: String) -> some View {
@@ -465,7 +407,8 @@ struct PDFEditableChartReviewView: View {
 
     private var canSave: Bool {
         guard conversionUnavailableMessage == nil,
-              let draft, !isReading, !isSaving, !didSave,
+              let draft, let chartPreview, chartPreview.chart.layoutStyle == draft.layoutStyle,
+              !isReading, !isSaving, !didSave,
               !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         return !draft.rows.isEmpty && draft.rows.enumerated().allSatisfy { rowIndex, row in
             !row.isEmpty && row.allSatisfy { draft.reviewIssue(forMeasure: $0, rowIndex: rowIndex) == nil }
@@ -486,7 +429,19 @@ struct PDFEditableChartReviewView: View {
     private func measureText(_ location: MeasureLocation) -> Binding<String> {
         Binding(
             get: { draft?.rows[location.row][location.column] ?? "" },
-            set: { draft?.rows[location.row][location.column] = $0 }
+            set: { draft?.rows[location.row][location.column] = $0; refreshPreview() }
+        )
+    }
+
+    private var chartStyleSelection: Binding<ChartLayoutStyle> {
+        Binding(
+            get: { draft?.layoutStyle ?? .simpleChordSheet },
+            set: { style in
+                guard !isSaving, !didSave,
+                      ChartLayoutStyle.v1NewChartOptions.contains(style) else { return }
+                draft?.layoutStyle = style
+                refreshPreview()
+            }
         )
     }
 
@@ -518,10 +473,28 @@ struct PDFEditableChartReviewView: View {
             let recognized = try await PDFEditableChartReader.read(from: url, title: title)
             guard !Task.isCancelled else { return }
             draft = recognized
+            refreshPreview()
         } catch {
             guard !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
             canRetryReading = error as? PDFEditableChartReadError == .unavailable
+        }
+    }
+
+    private func refreshPreview() {
+        guard let draft else { return }
+        do {
+            chartPreview = try PDFChartReviewPreview.make(from: draft,
+                sourcePDFLibraryItemID: sourcePDFLibraryItemID)
+            previewError = nil
+        } catch {
+            chartPreview = nil
+            if let maximum = draft.layoutStyle.profile.measureDefaults.maximumMeasuresPerSystem,
+               draft.rows.contains(where: { $0.count > maximum }) {
+                previewError = "This draft has more than \(maximum) measures in a row. Choose Rhythm Section Sheet to keep every measure."
+            } else {
+                previewError = "The chart preview couldn’t be prepared in this style. Your PDF and review edits are kept here. \(error.localizedDescription)"
+            }
         }
     }
 
@@ -542,6 +515,9 @@ struct PDFEditableChartReviewView: View {
             let chart = try draft.makeChart(sourcePDFLibraryItemID: sourcePDFLibraryItemID)
             if await onSave(chart) {
                 didSave = true
+                // Finish this presentation before its parent PDF preview closes
+                // and the library starts the new chart navigation.
+                dismiss()
             } else {
                 errorMessage = "The chart wasn’t saved. Your edits stay in this review while it is open. Try Save as New Chart again."
             }
@@ -559,23 +535,92 @@ struct PDFEditableChartReviewView: View {
     }
 }
 
-/// Gives every measure in the system the height required by the longest chord line.
-private struct PDFReviewSystemLayout: Layout {
-    let width: CGFloat
+/// The two chart styles stay directly available without separate cards.
+struct PDFImportChartStyleSelector: View {
+    @Binding var selection: ChartLayoutStyle
+    var isEnabled = true
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let measureWidth = width / CGFloat(max(1, subviews.count))
-        let measureProposal = ProposedViewSize(width: measureWidth, height: nil)
-        let height = subviews.map { $0.sizeThatFits(measureProposal).height }.max() ?? 0
-        return CGSize(width: width, height: height)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Chart style")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 3) {
+                    ForEach(ChartLayoutStyle.v1NewChartOptions) { style in choice(style) }
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                VStack(spacing: 3) {
+                    ForEach(ChartLayoutStyle.v1NewChartOptions) { style in choice(style) }
+                }
+            }
+            .padding(3)
+            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 18))
+        }
+        .disabled(!isEnabled)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let measureWidth = width / CGFloat(max(1, subviews.count))
-        let measureProposal = ProposedViewSize(width: measureWidth, height: bounds.height)
-        for (index, measure) in subviews.enumerated() {
-            measure.place(at: CGPoint(x: bounds.minX + CGFloat(index) * measureWidth, y: bounds.minY),
-                          anchor: .topLeading, proposal: measureProposal)
+    private func choice(_ style: ChartLayoutStyle) -> some View {
+        let isSelected = selection == style
+        return Button {
+            guard isEnabled else { return }
+            selection = style
+        } label: {
+            HStack(spacing: 7) {
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                Text(style.displayText)
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(isSelected ? Color.accentColor : .clear, in: Capsule())
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.iChartTapFeedback)
+        .accessibilityLabel(style.displayText)
+        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("pdf.editable-chart.style-\(style.rawValue)")
+    }
+}
+
+/// Presentation only: imported text remains separate from the editable chord
+/// strings. Cue grouping depends on source location, never on recognition edits.
+enum PDFImportedCueReviewPresentation {
+    static func textByLocation(_ cues: [PDFImportedCue]) -> [PDFImportedMeasureLocation: String] {
+        let nonempty = cues.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return Dictionary(grouping: nonempty, by: \.location).mapValues { cues in
+            cues.map(\.text).joined(separator: " · ")
+        }
+    }
+
+    static func overview(hasCues: Bool) -> String {
+        "Tap any measure to edit. Orange marks need checking against Original PDF."
+    }
+
+    static func importDetails(layoutStyle: ChartLayoutStyle = .simpleChordSheet,
+                              hasCues: Bool, hasRepeatRanges: Bool) -> [String] {
+        var paragraphs = ["Saves a \(layoutStyle.displayText) in 4/4 with changes evenly spaced in each measure.",
+            "Measures and chords keep their order. Spacing and row wrapping follow the chosen style."]
+        if layoutStyle == .rhythmSectionSheet {
+            paragraphs.append("Rhythm Section Sheet adds a staff for your own notes and rhythms. Printed PDF notes and rhythms are not imported.")
+        }
+        if hasRepeatRanges {
+            paragraphs.append("Matched opening and closing repeats are retained as editable repeats.")
+        }
+        if hasCues {
+            paragraphs.append("Imported instructions stay with their measure when saved. Repeat counts and form captions are kept as text, separate from the chord field.")
+        }
+        paragraphs.append("Compare measure boundaries, single and double barlines, and slash chords with Original PDF as well as chord names. A chord change inside a printed measure stays in that measure.")
+        paragraphs.append("Orange marks show measures with unread or invalid chord text. Their original read stays in the correction field; the preview leaves that measure empty until corrected. Unmarked chords still need comparing with the PDF.")
+        paragraphs.append("Compare navigation, chord timing, and any unread notation with Original PDF. Add missing notes, repeats, or endings in the new chart.")
+        paragraphs.append("Save as New Chart opens a new editable chart. Cancel discards review edits and keeps the saved PDF unchanged.")
+        return paragraphs
     }
 }

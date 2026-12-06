@@ -236,6 +236,69 @@ final class ChordSymbolParserTests: XCTestCase {
         }
     }
 
+    func testMinorMajorNamedAndParenthesizedAliasesPreserveTheCompoundQuality() throws {
+        let aliases = ["m(maj7)", "m(Maj7)", "m(MAJ7)", "m(major7)", "m(M7)",
+            "mmaj7", "mMaj7", "mMajor7", "mM7", "-(maj7)", "-(M7)", "-Maj7", "-M7",
+            "min(maj7)", "minor(maj7)"]
+        for root in ["B", "Bb", "F#"] {
+            let expected = try ChordSymbolParser.parse("\(root)-△7")
+            for alias in aliases {
+                let input = root + alias
+                let symbol = try ChordSymbolParser.parse(input)
+                XCTAssertEqual(symbol, expected, input)
+                XCTAssertEqual(symbol.quality, "-△", input)
+                XCTAssertEqual(symbol.extensions, ["7"], input)
+                XCTAssertEqual(symbol.alterations, [], input)
+                XCTAssertEqual(symbol.displayText, "\(root)-△7", input)
+                XCTAssertEqual(ChordRecognitionCompendium.match(input)?.symbol, expected, input)
+            }
+        }
+    }
+
+    func testMinorMajorSlashBassAliasesKeepTheExactBass() throws {
+        let examples = [
+            ("Bm(maj7)/F#", "B-△7/F#"),
+            ("B-(Maj7)/Db", "B-△7/Db"),
+            ("BbmM7/F#", "Bb-△7/F#")
+        ]
+        for (input, canonical) in examples {
+            let expected = try ChordSymbolParser.parse(canonical)
+            let symbol = try ChordSymbolParser.parse(input)
+            XCTAssertEqual(symbol, expected, input)
+            XCTAssertEqual(symbol.slashBass, expected.slashBass, input)
+            XCTAssertEqual(symbol.quality, "-△", input)
+            XCTAssertEqual(symbol.extensions, ["7"], input)
+        }
+    }
+
+    func testMinorMajorAliasesDoNotChangeOtherChordFamiliesOrCanonicalGrammar() throws {
+        let controls: [(String, String, [String], [String])] = [
+            ("BM7", "△", ["7"], []), ("Bm7", "-", ["7"], []),
+            ("Badd9", "add", ["9"], []), ("B9", "", ["9"], []),
+            ("B7(#9)", "", ["7"], ["#9"])
+        ]
+        for (input, quality, extensions, alterations) in controls {
+            let symbol = try ChordSymbolParser.parse(input)
+            XCTAssertEqual(symbol.quality, quality, input)
+            XCTAssertEqual(symbol.extensions, extensions, input)
+            XCTAssertEqual(symbol.alterations, alterations, input)
+        }
+        XCTAssertNoThrow(try ChordNotation.parseCanonical("B-△7"))
+        for alias in ["Bm(maj7)", "BmMaj7", "BmM7"] {
+            XCTAssertThrowsError(try ChordNotation.parseCanonical(alias),
+                "User-input aliases must not broaden the strict canonical AST grammar")
+        }
+    }
+
+    func testMinorMajorAliasSyntaxRejectsMalformedAndUnsupportedQualityCombinations() {
+        for input in ["Bm(maj)", "Bm(maj8)", "Bm(maj77)", "Bm(maj7", "Bmmaj7)",
+            "Bm((maj7))", "Bm(maj7)(maj7)", "Bm7(maj7)", "Bm(maj7)(#9)",
+            "Bm(maj7)#9", "Bm(add9)", "B7(9)", "B7()", "Bm(maj7)/H"] {
+            XCTAssertThrowsError(try ChordSymbolParser.parse(input), input)
+            XCTAssertNil(ChordRecognitionCompendium.match(input), input)
+        }
+    }
+
     func testChordRecognitionCompendiumRecognizesAugmentedAcrossChromaticSpellings() throws {
         for spelling in chromaticSpellings {
             let expectedDisplayText = "\(spelling)+"

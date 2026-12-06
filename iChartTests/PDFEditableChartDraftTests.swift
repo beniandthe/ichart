@@ -31,6 +31,63 @@ final class PDFEditableChartDraftTests: XCTestCase {
         XCTAssertEqual(chart.measures.flatMap(\.chordEvents).map(\.rawInput), ["C", "Fm7", "Bb7"])
     }
 
+    func testSpaceSeparatedMajorAndMinorMajorCorrectionKeepsTwoExactChordsAfterReopen() throws {
+        for usesDrawnBarlines in [false, true] {
+            for (minorInput, canonicalMinor) in [("Bm(maj7)", "B-△7"), ("Bm(Maj7)/F#", "B-△7/F#")] {
+                var draft = PDFEditableChartDraft(title: "Compound-quality correction",
+                    rows: [["Bbmaj7 Bm?"]], drawnBarlineRows: usesDrawnBarlines ? [0] : [])
+                XCTAssertNotNil(draft.reviewIssue(forMeasure: draft.rows[0][0], rowIndex: 0))
+                XCTAssertNil(draft.reviewIssue(forMeasure: "Bbmaj7 Bm", rowIndex: 0),
+                    "The two chords are already separated before adding the major-seventh modifier")
+                let corrected = "Bbmaj7 \(minorInput)"
+                draft.rows[0][0] = corrected
+                XCTAssertNil(draft.reviewIssue(forMeasure: corrected, rowIndex: 0))
+                XCTAssertEqual(draft.previewText(forMeasure: corrected, rowIndex: 0), "Bb△7   \(canonicalMinor)")
+                let expected = try ["Bb△7", canonicalMinor].map(ChordSymbolParser.parse)
+                let sourceID = UUID()
+                let chart = try draft.makeChart(sourcePDFLibraryItemID: sourceID)
+                XCTAssertEqual(chart.measures.count, 1)
+                let events = try XCTUnwrap(chart.measures.first).chordEvents
+                XCTAssertEqual(events.count, 2)
+                XCTAssertEqual(events.map(\.symbol), expected,
+                    "The major and minor-major qualities must stay distinct")
+                XCTAssertEqual(events.map(\.rawInput), ["Bbmaj7", minorInput])
+                XCTAssertEqual(events.map { $0.startPosition.beat }, [1, 3])
+                XCTAssertEqual(events.last?.symbol.quality, "-△")
+                XCTAssertEqual(events.last?.symbol.extensions, ["7"])
+                XCTAssertEqual(events.last?.symbol.alterations, [])
+                for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+                    var styledChart = chart
+                    styledChart.layoutStyle = style
+                    let reopened = try ChartPersistenceCoders.decoder.decode(Chart.self,
+                        from: ChartPersistenceCoders.encoder.encode(styledChart))
+                    XCTAssertEqual(reopened.layoutStyle, style)
+                    XCTAssertEqual(reopened.sourcePDFLibraryItemID, sourceID)
+                    XCTAssertEqual(reopened.measures.first?.chordEvents.map(\.symbol), expected)
+                    XCTAssertEqual(reopened.measures.first?.chordEvents.map(\.rawInput), ["Bbmaj7", minorInput])
+                }
+            }
+        }
+    }
+
+    func testMalformedMinorMajorCorrectionKeepsTheWholeCellForReview() {
+        for text in ["Bbmaj7 Bm(maj7", "Bbmaj7 Bm(maj8)", "Bbmaj7 Bm((maj7))",
+            "Bbmaj7 Bm7(maj7)", "Bbmaj7 Bm(add9)"] {
+            let draft = PDFEditableChartDraft(title: "Unresolved correction", rows: [[text]])
+            XCTAssertNotNil(draft.reviewIssue(forMeasure: text))
+            XCTAssertEqual(draft.previewText(forMeasure: text), text)
+            XCTAssertThrowsError(try draft.makeChart(sourcePDFLibraryItemID: UUID()),
+                "An unsupported suffix must not be dropped to save a different chord")
+        }
+    }
+
+    func testReviewIssueIdentifiesTheUnrecognizedChordInsteadOfBlamingSpacing() throws {
+        let issue = try XCTUnwrap(PDFEditableChartDraft.issue(forMeasure: "Bbmaj7 Bm(maj8)"))
+        XCTAssertTrue(issue.contains("Chord 2"))
+        XCTAssertFalse(issue.contains("separate chords"))
+        XCTAssertNil(PDFEditableChartDraft.issue(forMeasure: "Bbmaj7 Bm(maj7)"))
+    }
+
     func testCreatesSimpleFourFourChartWithOriginalRowsAndEvenlyTimedChords() throws {
         let draft = try PDFEditableChartDraft.read(title: "A grid", pages: ["""
             | C | Dm7 G7 |

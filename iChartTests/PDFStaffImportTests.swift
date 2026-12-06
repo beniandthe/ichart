@@ -111,6 +111,55 @@ final class PDFStaffImportTests: XCTestCase {
         XCTAssertEqual(chart.measures.map { $0.chordEvents.count }, [1, 1, 1, 2])
     }
 
+    func testAdjacentRootedChordsAcrossDividerKeepTheirOwnMeasures() async throws {
+        let draft = try await readGeneratedPDF { context in
+            drawStaff(context, chords: [])
+            let font = UIFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+            let attributes: [NSAttributedString.Key: Any] = [.font: font]
+            let first = NSString(string: "C7")
+            // Both labels stay wholly in their measures. Their small gap is
+            // intentionally narrower than the normal inter-glyph tolerance.
+            let firstX = CGFloat(200) - first.size(withAttributes: attributes).width - 2
+            first.draw(at: CGPoint(x: firstX, y: 136), withAttributes: attributes)
+            NSString(string: "G7").draw(at: CGPoint(x: 202, y: 136), withAttributes: attributes)
+            // A form label belongs to the higher lane, not an empty measure.
+            NSString(string: "A").draw(at: CGPoint(x: 335, y: 98), withAttributes: attributes)
+        }
+
+        XCTAssertEqual(draft.rows, [["C7", "G7", "", ""]],
+            "A small gap across a real divider must not merge two independent chord roots")
+        let chart = try draft.makeChart(sourcePDFLibraryItemID: UUID())
+        XCTAssertEqual(chart.measures.map { $0.chordEvents.count }, [1, 1, 0, 0])
+        XCTAssertEqual(chart.measures.flatMap(\.chordEvents).map(\.symbol),
+            try ["C7", "G7"].map(ChordSymbolParser.parse))
+    }
+
+    func testRaisedChordSuffixesStayWithTheirRootsAndDoNotBecomeBlankMeasures() async throws {
+        let draft = try await readGeneratedPDF { context in
+            drawStaff(context, chords: [])
+            let rootAttributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 14)]
+            let suffixAttributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 8)]
+            let labels: [(root: String, suffix: String, x: CGFloat)] = [("Bb", "maj7", 90), ("F", "7", 330)]
+            for (root, suffix, x) in labels {
+                let rootText = NSString(string: root)
+                rootText.draw(at: CGPoint(x: x, y: 136), withAttributes: rootAttributes)
+                // The raised run is close in X but does not overlap the root's
+                // vertical glyph bounds. It is still one printed chord label.
+                let suffixX = x + rootText.size(withAttributes: rootAttributes).width + 0.5
+                NSString(string: suffix).draw(at: CGPoint(x: suffixX, y: 124),
+                    withAttributes: suffixAttributes)
+            }
+            NSString(string: "B").draw(at: CGPoint(x: 215, y: 98), withAttributes: rootAttributes)
+        }
+
+        XCTAssertEqual(draft.rows, [["Bbmaj7", "", "F7", ""]],
+            "A raised extension must not disappear while its simpler root is silently accepted")
+        let chart = try draft.makeChart(sourcePDFLibraryItemID: UUID())
+        XCTAssertEqual(chart.measures.map { $0.chordEvents.count }, [1, 0, 1, 0])
+        XCTAssertEqual(chart.measures.flatMap(\.chordEvents).map(\.symbol),
+            try ["Bbmaj7", "F7"].map(ChordSymbolParser.parse))
+    }
+
     func testInaccessibleLaterPageReportsItsNumberWithoutReturningPartialDraft() async throws {
         do {
             _ = try await readGeneratedPDF { context in

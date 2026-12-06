@@ -1444,6 +1444,7 @@ extension Chart {
         var leftMeasure = originalMeasure
         var rightMeasure = originalMeasure
         rightMeasure.id = UUID()
+        rightMeasure.leadingBarlineOverride = nil
         rightMeasure.index = originalMeasure.index + 1
         rightMeasure.isExplicitlyAddedOpenMeasure = false
         rightMeasure.chordEvents = []
@@ -2642,6 +2643,7 @@ extension Chart {
         left.rhythmSectionSplitLayoutSource = layoutSource
         right.rhythmSectionSplitLayoutSource = layoutSource
         right.id = UUID()
+        right.leadingBarlineOverride = nil
         right.index += 1
         left.barlineAfter = barlineAfter
         left.chordEvents = []
@@ -2884,6 +2886,7 @@ extension Chart {
         var leftMeasure = originalMeasure
         var rightMeasure = originalMeasure
         rightMeasure.id = UUID()
+        rightMeasure.leadingBarlineOverride = nil
         rightMeasure.index = originalMeasure.index + 1
         rightMeasure.isExplicitlyAddedOpenMeasure = false
         rightMeasure.roadmapObjectIDs = []

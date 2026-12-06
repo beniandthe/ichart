@@ -1,3 +1,186 @@
+# December 5 — PDF import saved-data acceptance and release handoff
+
+The scoped Build 237 PDF fixes are accepted for the held regressions in both
+Simple Chord Sheet and Rhythm Section Sheet. The physical review direction was
+accepted by the user; fresh paired read-only device copies now contain a saved
+conversion in each style. Each has all 64 measures and 123 chord events, with
+exact row topology, chord symbols/order, stored beats, source barline kinds and
+original PDF link. The two copies match, and all 58 source PDFs remain intact.
+
+The application tested was `618da6bcd263d94baf942617db5d5f6dc83e93d2`.
+This acceptance update changes documentation only. FIX-068 is closed for these
+regressions; FIX-064's broader unsupported-input work remains explicitly
+bounded. This does not certify every PDF or transcribe staff notes/rhythm.
+
+The PDF code is already committed. The release owner must integrate it with
+current main and the actual shipped source, preserving their separate fixes.
+One hosted correction-interaction test remains unresolved and excluded from
+the 187-test native gate; it is not silently counted as a pass. See the exact
+[release handoff, evidence and remaining gates](pdf-import-build237-release-handoff.md).
+
+Earlier investigation entries below are retained as history. Their pending
+candidate statements do not replace this scoped acceptance.
+
+---
+
+## December 5 — FIX-068 meter-adjacent rule regression gate
+
+The first 237 candidate is rejected and uninstalled. Broader library comparison
+found genuine rules lost beside stacked time signatures; independent printed
+inspection also found an older omitted opening bar. The replacement uses narrow
+numeral regions while retaining body checks through numeral spines. New generic
+phase controls and an independently pinned partial source oracle must pass on
+iOS and Mac before the normal signed build, fresh backup and device retest.
+The full main-source oracle and previous PDF controls remain required.
+
+## December 5 — FIX-068 remains open for native hollow-note boundaries
+
+Build 236 physical feedback exposed two remaining false staff dividers. Exact
+private-source iOS replay reproduced the extra cells; the Mac-only fidelity
+coverage did not establish iOS equivalence. Build 237 candidate adds continuous
+vertical support, hollow-head/tie contact guards and shared native private-PDF
+regression coverage. Final checks and user retest are pending. See
+[the source-boundary audit](fix-068-pdf-source-boundaries.md).
+
+# FIX-068 — PDF measure and boundary fidelity — December 4, 2026
+
+The accepted chart-first review makes source comparisons clearer, but a staff
+arrangement exposed false dividers from note stems, misplaced doubles and
+multiple slash chords split into separate measures. Treat printed boundaries,
+chord membership and boundary kinds as independent fidelity requirements.
+
+The next local candidate is Build 236. It rejects localized notehead/stem
+contacts as dividers, carries observed single/double/final styles through
+conversion, and overrides native opening/final defaults only when import
+supplies explicit metadata. Original PDFs and existing native chart defaults
+remain preserved. Review and How To explain checking boundaries and slash
+chords as well as chord names. Full source mapping, both-style conversion,
+rendering and reopen, the saved-PDF corpus and normal signed build must pass
+before installation. This entry is an implementation scope, not acceptance.
+See [the boundary repair](fix-068-pdf-source-boundaries.md).
+
+---
+
+# FIX-067 — Chart-first PDF review — December 4, 2026
+
+Build 234's Simple and Rhythm conversion/save/reopen checks are accepted for
+the tested source, with independent saved-data confirmation of 22 measures and
+36 chords in each style. The user reports the correction works in both styles.
+The next request replaces the box-heavy review table with a populated chart,
+small markers for measures needing correction, and direct source comparison.
+
+Build 235 is a local implementation candidate. Use actual chart engraving in
+the chosen style; keep every measure editable, source ownership and raw
+unresolved text intact, and strict original-draft save validation. Retain the
+existing Keyboard/Scribble input, source PDF and stable correction focus. Do
+not add a stop to Write & Render or resume API recognition. See
+[the implementation and verification scope](fix-067-chart-first-pdf-review.md).
+
+---
+
+# PDF conversion and chord review — December 4, 2026
+
+Owner: **iChart Fix Docket**. Active task branch:
+`codex/pdf-import-device-test-20261204`, recovered durably from the local
+`codex/pdf-import-robustness-20261203` commits and based on canonical main
+`a352e26c21824c7b6caf833d8634b0123f22139e`. Work is isolated from the
+released 2.0.1 app, separate RecognitionStudy work and parked API recognition.
+
+## FIX-064 — Broaden reliable PDF-to-editable-chart conversion
+
+**Physical Build 232 follow-up:** Review opens, but source captions still
+contaminate five chord fields. Independent text-span and vector inspection
+confirm 22 displayed measure positions with 36 chords in the scoped source.
+Sparse embedded bar identifiers must not be expanded into missing measures.
+The follow-up separates source captions and explicit repeat pairs from harmony,
+keeps unknown continuations reviewable, and retains notes through the existing
+cue/repeat models. Build 233 was installed and its new Simple conversion was saved, reopened and independently read back: all 22 measures, 36 chords, seven repeat spans, twelve cue anchors and the original PDF link match the source mapping. This is sample-specific acceptance; broader PDF accuracy remains open.
+
+**Both-style creation follow-up:** Build 234 adds an explicit Simple Chord Sheet or Rhythm Section Sheet choice in PDF review. Saving must use the selected profile and retain corrections, measure/chord ownership, repeat and cue attachments, and the source PDF link. Rhythm uses its normal visible staff and spacing; source rhythmic notation is not inferred. Both-style creation, narrow-window controls, save/reopen and export checks are required before device acceptance.
+See [the printed-notation repair](fix-064-printed-notation-repair.md).
+
+
+**December 4 connected-device pass:** A fresh read-only download contains 56
+PDFs (20 personal imports, 36 chart exports). All 41 prior entries remain with
+the same file bytes. The unchanged reader at `9215039` returns 30 drafts; 12
+pass chord validation without edits. Personal imports account for 15 drafts and
+11 issue-free results. The local replay leaves all PDF bytes and the manifest
+unchanged. These are reader/validation counts, not visual music-fidelity
+acceptance. The iReal spoken `Add 9` adapter gap is being repaired narrowly;
+form metadata, missing cells, leading gutters and scans remain open. Build 232
+is a partial local test candidate, not a release or completed broad PDF fix.
+
+
+- **Priority:** P1. Reopens FIX-035 for new input coverage; the earlier
+  four-bar, concert-sheet and earlier held-document acceptances remain historical
+  sample-specific evidence.
+- **Reported failure:** The user clarified that conversion fails for the
+  majority of saved iPad PDFs, including an untidy iReal Pro chart. Treat the
+  saved library as the regression set rather than waiting for one named file.
+- **Fix context:** Audit PDF text extraction, music-font decoding, positioned
+  chord/barline grouping and layout assumptions separately. Distinguish
+  selectable-text PDFs from scanned/image-only documents. Do not infer support
+  for every iReal export from a successful file containing special accessibility
+  labels, or infer that a clean text layer means correct musical content.
+- **Required behavior:** Recover the visible measures and chord changes in
+  their actual order and source positions. Preserve the original PDF. Retain
+  uncertain content for correction rather than replacing it with plausible but
+  unverified chords. Explain an unsupported structure accurately and retain a
+  useful original document when conversion cannot finish.
+- **Verification:** Replay the saved PDF library and retain the earlier
+  accepted conversion controls. Cover different font encodings, metadata
+  availability, row density, drawn dividers, slash chords and multiple pages.
+  Record scanned/OCR, meter, repeat and ending limitations explicitly; support
+  is not established merely by adding an input to the matrix. Verify the
+  resulting editable chart and source link after save/reopen, and preserve the
+  resulting chords when viewed in either chart style.
+- **Current state:** Full saved-library replay completed from a verified local
+  41-PDF snapshot. At `8dc68c4`, the reader returns 23 drafts versus 10 before
+  the staffless-grid repair; only eight pass chord validation without edits,
+  unchanged from baseline. All 13 additional drafts are saved chart exports;
+  the nine personal-import entries remain eight drafts/seven issue-free. Do
+  not call this a gain in the current personal-import conversion flow or a
+  faithful-music acceptance. Final verification at `793e2ad` passes 81 native
+  tests with zero failures/skips and nine Mac grid cases; its application is
+  unchanged from the replayed `8dc68c4`. Original PDF and manifest hashes remain
+  exact. The live iPad was unavailable for a fresh read-only copy, so this is
+  snapshot evidence. iReal metadata omissions/forms, staff leading-gutter
+  counts, missing outside rules, residual notation and scans remain open.
+  See [the full-library findings and next checks](fix-064-saved-pdf-library-audit.md)
+  and [the earlier parser repair](fix-064-065-pdf-import-first-pass.md).
+
+## FIX-065 — Accept valid chord corrections in PDF review
+
+- **Priority:** P1. A valid correction must not prevent saving a reviewed chart.
+- **Reported failure:** In a measure with two space-separated chords, the
+  second chord accepts `Bm` but rejects `Bm(maj7)`. The first chord is B-flat
+  major seven and must remain a separate event.
+- **Fix context:** Trace the shared chord grammar, PDF tokenization, field
+  validation, preview and saved chord representation. Parenthesized major
+  seventh on a minor chord describes a minor-major seventh; it is not an
+  unsupported alteration. Preserve the distinction from major seventh,
+  ordinary minor seventh and diminished chords.
+- **Required behavior:** Accept supported conventional aliases for the same
+  chord without merging neighboring space-separated changes. Preserve slash
+  bass and genuine alterations. Invalid or incomplete input must remain
+  editable with a precise explanation; never silently drop unparsed symbols.
+- **Verification:** Reproduce the exact two-chord correction, assert roots and
+  minor-major quality independently, and verify preview, save/reopen and both
+  chart styles. Retain malformed-parenthesis and unsupported-suffix controls.
+  Check Keyboard and Scribble entry without adding focus jumps or blocking
+  the ordinary Write & Render pipeline.
+- **Current state:** Conventional named minor-major aliases are accepted locally,
+  including `Bm(maj7)`, with focused rejection controls. The exact two-chord
+  correction and Codable reopen pass with both chart-style settings. Invalid
+  input identifies the unrecognized chord instead of assuming a spacing error;
+  How To explains the supported correction. The separate Help/review UI checks
+  did not pass because expected controls were absent from the hosted lookup;
+  captured Help pixels show the expected state. Keyboard/Scribble interaction
+  and physical acceptance remain unverified. No iPad installation claimed.
+  See [the first-pass evidence and remaining checks](fix-064-065-pdf-import-first-pass.md).
+
+---
+
 # Next UI refinements — December 1, 2026
 
 Status: **implemented and installed for user retest in 2.0 (228)** on December 2, 2026. Owner: **iChart Fix Docket**. Checkout: `.build/ui-refinements-20261202/source`, branch `codex/fix058-063-tool-refinements-20261202`, based on the release owner's 2.0 (227) source `9d855f4e6247715b66498ce830acd23978e7bb36`. Physical visual/Pencil acceptance remains for the user; these six tickets are not marked accepted merely because installation succeeded.

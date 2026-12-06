@@ -175,16 +175,12 @@ enum SmuflFontMetadataStore {
         }
         cacheLock.unlock()
 
-        let runtimeResourceURLs = [
-            Bundle.main.resourceURL,
-            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        ]
-
-        guard let metadata = runtimeResourceURLs.compactMap({ resourceURL in
-            loadMetadata(for: preset, fromRuntimeResources: resourceURL)
-        }).first else {
-            return nil
-        }
+        guard let metadata = loadRuntimeMetadata(for: preset,
+            bundleResourceURL: Bundle.main.resourceURL,
+            workingDirectoryURL: URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
+            load: { preset, url, recursive in
+                loadMetadata(for: preset, fromResourceBaseURL: url, searchRecursively: recursive)
+            }) else { return nil }
 
         cacheLock.lock()
         cache[preset] = metadata
@@ -209,12 +205,27 @@ enum SmuflFontMetadataStore {
         try? JSONDecoder().decode(SmuflFontMetadata.self, from: data)
     }
 
+    static func loadRuntimeMetadata(
+        for preset: NotationFontPreset,
+        bundleResourceURL: URL?,
+        workingDirectoryURL: URL,
+        load: (NotationFontPreset, URL?, Bool) -> SmuflFontMetadata?
+    ) -> SmuflFontMetadata? {
+        // A valid bundled result is complete. Do not touch an unrelated
+        // working directory (which may be the filesystem root) afterward.
+        if let bundled = load(preset, bundleResourceURL, true) { return bundled }
+        // Development/test launches may use known source-resource layouts.
+        // They must not recursively discover fonts outside those paths.
+        return load(preset, workingDirectoryURL, false)
+    }
+
     static func loadMetadata(
         for preset: NotationFontPreset,
-        fromResourceBaseURL resourceBaseURL: URL?
+        fromResourceBaseURL resourceBaseURL: URL?,
+        searchRecursively: Bool = true
     ) -> SmuflFontMetadata? {
         guard let resourceBaseURL,
-              let metadataURL = metadataURL(for: preset, relativeTo: resourceBaseURL),
+              let metadataURL = metadataURL(for: preset, relativeTo: resourceBaseURL, searchRecursively: searchRecursively),
               let data = try? Data(contentsOf: metadataURL) else {
             return nil
         }
@@ -222,16 +233,10 @@ enum SmuflFontMetadataStore {
         return decodeMetadata(from: data)
     }
 
-    private static func loadMetadata(
-        for preset: NotationFontPreset,
-        fromRuntimeResources resourceURL: URL?
-    ) -> SmuflFontMetadata? {
-        loadMetadata(for: preset, fromResourceBaseURL: resourceURL)
-    }
-
     private static func metadataURL(
         for preset: NotationFontPreset,
-        relativeTo baseURL: URL
+        relativeTo baseURL: URL,
+        searchRecursively: Bool
     ) -> URL? {
         let fileName = preset.smuflMetadataFileName
         let directoryName = preset.smuflMetadataDirectoryName
@@ -247,6 +252,7 @@ enum SmuflFontMetadataStore {
             return directMatch
         }
 
+        guard searchRecursively else { return nil }
         guard let enumerator = FileManager.default.enumerator(
             at: baseURL,
             includingPropertiesForKeys: [.isRegularFileKey],

@@ -122,6 +122,78 @@ final class SmuflFontMetadataTests: XCTestCase {
     }
     #endif
 
+    func testRuntimeMetadataDoesNotVisitWorkingDirectoryAfterBundledSuccess() {
+        let bundle = URL(fileURLWithPath: "/fixture/app-bundle")
+        let working = URL(fileURLWithPath: "/fixture/unrelated-root")
+        let bundled = SmuflFontMetadata(fontName: "Bundled")
+        var visits: [URL?] = []
+        let result = SmuflFontMetadataStore.loadRuntimeMetadata(for: .petaluma,
+            bundleResourceURL: bundle, workingDirectoryURL: working) { _, url, _ in
+                visits.append(url)
+                return url == bundle ? bundled : SmuflFontMetadata(fontName: "Fallback")
+            }
+        XCTAssertEqual(result, bundled)
+        XCTAssertEqual(visits, [bundle], "A complete bundled font must not trigger unrelated filesystem discovery")
+    }
+
+    func testRuntimeMetadataUsesDirectOnlyWorkingDirectoryAfterMissingBundle() {
+        let bundle = URL(fileURLWithPath: "/fixture/app-bundle")
+        let working = URL(fileURLWithPath: "/fixture/development-root")
+        let fallback = SmuflFontMetadata(fontName: "Fallback")
+        var visits: [URL?] = []
+        var recursive: [Bool] = []
+        let result = SmuflFontMetadataStore.loadRuntimeMetadata(for: .petaluma,
+            bundleResourceURL: bundle, workingDirectoryURL: working) { _, url, recurse in
+                visits.append(url)
+                recursive.append(recurse)
+                return url == working ? fallback : nil
+            }
+        XCTAssertEqual(result, fallback)
+        XCTAssertEqual(visits, [bundle, working])
+        XCTAssertEqual(recursive, [true, false], "Only the controlled app bundle may use recursive runtime discovery")
+    }
+
+    func testRuntimeMetadataReturnsNilWhenBothResourceBasesAreMissing() {
+        var visits = 0
+        let result = SmuflFontMetadataStore.loadRuntimeMetadata(for: .petaluma,
+            bundleResourceURL: nil, workingDirectoryURL: URL(fileURLWithPath: "/fixture/missing")) { _, _, _ in
+                visits += 1
+                return nil
+            }
+        XCTAssertNil(result)
+        XCTAssertEqual(visits, 2, "Missing metadata must keep the existing nil/fallback-font behavior")
+    }
+
+    func testDirectOnlyMetadataLookupKeepsKnownLayoutsWithoutSearchingUnrelatedDescendants() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let preset = NotationFontPreset.petaluma
+        let nested = root.appendingPathComponent("unrelated/deep")
+            .appendingPathComponent(preset.smuflMetadataDirectoryName)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        let bytes = Data("{\"fontName\":\"Fixture\"}".utf8)
+        try bytes.write(to: nested.appendingPathComponent(preset.smuflMetadataFileName))
+        XCTAssertNil(SmuflFontMetadataStore.loadMetadata(for: preset, fromResourceBaseURL: root,
+            searchRecursively: false), "Runtime working-directory lookup cannot crawl unrelated subtrees")
+        XCTAssertEqual(SmuflFontMetadataStore.loadMetadata(for: preset, fromResourceBaseURL: root)?.fontName,
+            "Fixture", "The existing explicit resource-base API retains recursive bundle compatibility")
+        let directory = preset.smuflMetadataDirectoryName
+        let file = preset.smuflMetadataFileName
+        let layouts = [[directory, file], [file], ["SMuFL", directory, file],
+            ["NotationFonts", "SMuFL", directory, file],
+            ["ThirdParty", "NotationFonts", "SMuFL", directory, file]]
+        for (index, components) in layouts.enumerated() {
+            let base = root.appendingPathComponent("layout-\(index)")
+            let target = components.reduce(base) { $0.appendingPathComponent($1) }
+            try FileManager.default.createDirectory(at: target.deletingLastPathComponent(),
+                withIntermediateDirectories: true)
+            try bytes.write(to: target)
+            XCTAssertEqual(SmuflFontMetadataStore.loadMetadata(for: preset, fromResourceBaseURL: base,
+                searchRecursively: false)?.fontName, "Fixture",
+                "Known development-resource layout \(components.joined(separator: "/")) remains available")
+        }
+    }
+
     private var repositoryRootURL: URL {
         let fileURL = URL(fileURLWithPath: #filePath)
         let startURLs = [

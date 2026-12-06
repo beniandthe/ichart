@@ -151,6 +151,53 @@ final class PDFEditableChartWorkflowTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), original)
     }
 
+    func testAccessibleMultipageGridUsesBrandingFromTheWholeDocument() async throws {
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).pdf")
+        defer { try? FileManager.default.removeItem(at: source) }
+        let original = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792)).pdfData { context in
+            for page in 0..<2 {
+                context.beginPage()
+                let labels: [(String, CGPoint)] = page == 0 ? [
+                    ("Bar 1, c Major 7 Bar Line", CGPoint(x: 40, y: 80)),
+                    ("Bar 2, d Minor 7 Bar Line", CGPoint(x: 300, y: 80))
+                ] : [
+                    ("Bar 3, g 7 Bar Line", CGPoint(x: 40, y: 80)),
+                    ("Bar 4, c Bar Line", CGPoint(x: 300, y: 80)),
+                    ("Made with iReal Pro", CGPoint(x: 175, y: 720))
+                ]
+                for (label, point) in labels {
+                    NSString(string: label).draw(at: point,
+                        withAttributes: [.font: UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)])
+                }
+            }
+        }
+        try original.write(to: source)
+
+        let draft = try await PDFEditableChartReader.read(from: source, title: "Two-page accessible grid")
+        XCTAssertEqual(draft.rows, [["Cmaj7", "Dm7"], ["G7", "C"]])
+        XCTAssertEqual(draft.sourcePageNumber(forRow: 0), 1)
+        XCTAssertEqual(draft.sourcePageNumber(forRow: 1), 2)
+        let chart = try draft.makeChart(sourcePDFLibraryItemID: UUID())
+        XCTAssertEqual(chart.systems.map { $0.measures.count }, [2, 2])
+        XCTAssertEqual(chart.measures.flatMap(\.chordEvents).map(\.symbol),
+                       try ["Cmaj7", "Dm7", "G7", "C"].map(ChordSymbolParser.parse))
+        XCTAssertEqual(try Data(contentsOf: source), original)
+    }
+
+    func testUnbrandedMeasureProseIsNotAssumedToBeAnAccessibleChordGrid() async throws {
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).pdf")
+        defer { try? FileManager.default.removeItem(at: source) }
+        let original = textPDF(lines: ["Bar 1, c Major 7 Bar Line", "Bar 2, g 7 Bar Line"])
+        try original.write(to: source)
+        do {
+            _ = try await PDFEditableChartReader.read(from: source, title: "Unbranded prose")
+            XCTFail("Unbranded prose without musical measure geometry must not create a chart")
+        } catch {
+            XCTAssertEqual(error as? PDFEditableChartReadError, .unsupportedStaffPage(1))
+        }
+        XCTAssertEqual(try Data(contentsOf: source), original)
+    }
+
     private func textPDF(lines: [String]) -> Data {
         textPDF(pages: [lines])
     }

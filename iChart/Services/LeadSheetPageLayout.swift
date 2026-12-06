@@ -3263,7 +3263,7 @@ enum LeadSheetPageLayoutEngine {
             noteLayouts: noteLayouts,
             repeatMarkerLayouts: repeatMarkerLayouts,
             cueTextLayouts: cueTextLayouts,
-            leadingBarline: measure.index == 1 ? .double : nil,
+            leadingBarline: measure.leadingBarlineOverride ?? (measure.index == 1 ? .double : nil),
             barlineAfter: measure.barlineAfter,
             meterChange: meterChange,
             meterChangeFrame: meterChangeFrame,
