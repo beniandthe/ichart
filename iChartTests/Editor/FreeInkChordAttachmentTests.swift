@@ -158,9 +158,11 @@ final class FreeInkChordAttachmentTests: XCTestCase {
         let overlap: CGFloat
         let junction: CGPoint
         if spacing == 1 {
-            // Keep the original large-overlap fixture exactly, rather than
-            // scaling away the condition it was written to protect.
-            bottom = min(chord.maxY + 13, staff.minY - 3)
+            // Keep the original large-overlap condition instead of scaling
+            // away the regression it was written to protect.
+            // PencilKit's rendered pen bounds consume the old three-point
+            // margin here; retain a full point of actual staff clearance.
+            bottom = min(chord.maxY + 13, staff.minY - 4)
             overlap = min(9, chord.height / 3, bottom - chord.maxY - 3)
             junction = CGPoint(x: chord.midX + 2, y: chord.maxY + 4)
         } else {

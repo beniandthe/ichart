@@ -87,6 +87,22 @@ final class SavedChartSpacingDefaultReplayTests: XCTestCase {
                 } else if chart.layoutStyle == .rhythmSectionSheet {
                     report.legacyRhythm += 1
                     let matches = historicalMatches(saved, chart: chart, size: size)
+                    let sourceIDs = saved.measureAnchors?.map(\.measureID) ?? []
+                    report.legacySourceAnchorCount += sourceIDs.count
+                    report.legacyCurrentMeasureCount += chart.measures.count
+                    report.legacyNonemptyAnchorCases += sourceIDs.isEmpty ? 0 : 1
+                    report.orphansCount += Set(sourceIDs).subtracting(Set(chart.measures.map(\.id))).count
+                    report.duplicatesCount += sourceIDs.count - Set(sourceIDs).count
+                    let densityProbe = allDensityHistoricalMatches(saved, chart: chart, size: size)
+                    report.allDensityCases += 1
+                    report.allDensityExactCandidates += densityProbe.candidates
+                    report.allDensityDistinctStaffGeometries += densityProbe.geometries
+                    if densityProbe.geometries == 0 { report.allDensityNoMatchCases += 1 }
+                    else if densityProbe.geometries == 1 { report.allDensityUniqueGeometryCases += 1 }
+                    else { report.allDensityAmbiguousGeometryCases += 1 }
+                    if matches.isEmpty && densityProbe.geometries == 1 {
+                        report.storedDensityUnmatchedButUniqueAcrossDensities += 1
+                    }
                     if matches.count == 1 {
                         report.legacyUnique += 1
                         XCTAssertTrue(resolved.engravingPreset == matches.first, "recovered_profile_mismatch")
@@ -167,6 +183,45 @@ final class SavedChartSpacingDefaultReplayTests: XCTestCase {
         }
     }
 
+    /// Diagnostic only: require every retained source anchor to match exactly,
+    /// then deduplicate parameter aliases by the complete recovered staff geometry.
+    /// This does not change the resolver assertion or waive an unresolved source.
+    private func allDensityHistoricalMatches(_ saved: PersistentInkCoordinateSpace,
+        chart: Chart, size: CGSize) -> (candidates: Int, geometries: Int) {
+        guard let anchors = saved.measureAnchors, !anchors.isEmpty,
+              Set(anchors.map(\.measureID)).count == anchors.count else { return (0, 0) }
+        var matchedCandidates = 0
+        var staffGeometries = Set<[PersistentInkFrame]>()
+        for density in StaffSystemDensity.allCases {
+            for preset in EngravingPreset.allCases {
+                if let authored = saved.engravingPreset, authored != preset { continue }
+                var candidate = chart
+                candidate.staffSystemDensity = density
+                candidate.engravingPreset = preset
+                let layout = LeadSheetPageLayoutEngine.pageLayout(for: candidate, pageSize: size,
+                    systemSpacingResolution: .legacyPreset)
+                let frame = layout.paperEnvelope.insetBy(dx: LeadSheetPageLayoutEngine.pageInkWritingInset,
+                    dy: LeadSheetPageLayoutEngine.pageInkWritingInset)
+                let candidates = LeadSheetPersistentInkCoordinateSpacePolicy.measureAnchors(in: layout,
+                    relativeTo: frame)
+                guard Set(candidates.map(\.measureID)).count == candidates.count else { continue }
+                let byID = Dictionary(uniqueKeysWithValues: candidates.map { ($0.measureID, $0) })
+                guard anchors.allSatisfy({ source in
+                    guard let target = byID[source.measureID] else { return false }
+                    return same(source.frame.rect, target.frame.rect)
+                        && (source.staffFrame.map { old in
+                            target.staffFrame.map { same(old.rect, $0.rect) } ?? false
+                        } ?? true)
+                }) else { continue }
+                let geometry = anchors.compactMap { byID[$0.measureID]?.staffFrame }
+                guard geometry.count == anchors.count else { continue }
+                matchedCandidates += 1
+                staffGeometries.insert(geometry)
+            }
+        }
+        return (matchedCandidates, staffGeometries.count)
+    }
+
     /// Packed row, placeholder and generated slash/rest IDs are view-only.
     /// Normalize only those IDs, then compare every remaining layout value.
     /// Persisted source-measure, chord and pitched-note identities stay intact.
@@ -235,6 +290,11 @@ final class SavedChartSpacingDefaultReplayTests: XCTestCase {
         var simple = 0, rhythm = 0, nilOverrides = 0, explicitOverrides = 0
         var pageLedgers = 0, richLedgers = 0, legacyRhythm = 0
         var legacyUnique = 0, legacyUnmatched = 0, legacyAmbiguous = 0, unresolved = 0
+        var legacySourceAnchorCount = 0, legacyCurrentMeasureCount = 0, legacyNonemptyAnchorCases = 0
+        var orphansCount = 0, duplicatesCount = 0, allDensityCases = 0
+        var allDensityExactCandidates = 0, allDensityDistinctStaffGeometries = 0
+        var allDensityNoMatchCases = 0, allDensityUniqueGeometryCases = 0
+        var allDensityAmbiguousGeometryCases = 0, storedDensityUnmatchedButUniqueAcrossDensities = 0
         var projectedDrawings = 0, projectedStrokes = 0, rawArchiveFields = 0
     }
     private enum ReplayError: Error { case unsafeOutput, invalidArchive }

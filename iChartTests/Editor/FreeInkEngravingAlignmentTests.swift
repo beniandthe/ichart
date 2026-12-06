@@ -327,7 +327,17 @@ final class FreeInkEngravingAlignmentTests: XCTestCase {
     }
 
     func testRhythmInkNearChordAboveStaffFollowsItsMeasureAfterRowMoveAndReopen() throws {
+        try assertRhythmInkNearChordAboveStaffFollowsItsMeasureAfterRowMoveAndReopen(spacing: nil)
+        try assertRhythmInkNearChordAboveStaffFollowsItsMeasureAfterRowMoveAndReopen(spacing: 1)
+    }
+
+    private func assertRhythmInkNearChordAboveStaffFollowsItsMeasureAfterRowMoveAndReopen(
+        spacing: Double?) throws {
         var chart = makeChart(.rhythmSectionSheet, preset: .balanced)
+        if let spacing {
+            chart.setCustomSystemSpacingScale(spacing)
+            XCTAssertEqual(chart.customSystemSpacingScale, spacing)
+        }
         let measureIDs = chart.measures.map(\.id)
         let inkMeasureID = measureIDs[5]
         let chordID = try XCTUnwrap(chart.appendRecognizedChordEvent(
@@ -349,15 +359,21 @@ final class FreeInkEngravingAlignmentTests: XCTestCase {
             CGPoint(x: chord.maxX + 34, y: cueBottom)
         ], seed: 410)
         XCTAssertGreaterThan(cue.renderBounds.midX, chord.maxX + 6)
+        XCTAssertLessThan(cue.renderBounds.midX, chord.maxX + 36)
         XCTAssertLessThan(cue.renderBounds.maxY, before.minY)
         XCTAssertLessThan(cue.renderBounds.maxX, before.maxX)
 
         let paper = PKDrawing(strokes: [
+            // This adjacent mark is beyond the preserved 36-point owner reach.
+            stroke([CGPoint(x: chord.maxX + 48, y: cueTop),
+                CGPoint(x: chord.maxX + 53, y: cueBottom)], seed: 413),
             stroke([CGPoint(x: before.maxX - 25, y: cueTop),
                 CGPoint(x: before.maxX - 17, y: cueBottom)], seed: 411),
             stroke([CGPoint(x: 24, y: 16), CGPoint(x: 38, y: 16)], seed: 412)
         ])
-        XCTAssertGreaterThan(paper.strokes[0].renderBounds.minX, chord.maxX + 80)
+        XCTAssertGreaterThan(paper.strokes[0].renderBounds.minX, chord.maxX + 36)
+        XCTAssertGreaterThan(paper.strokes[1].renderBounds.minX, chord.maxX + 80)
+        XCTAssertTrue(paper.strokes.prefix(2).allSatisfy { $0.renderBounds.maxY < before.minY })
         let original = PKDrawing(strokes: [cue] + paper.strokes)
         let archive = original.dataRepresentation()
         chart.pageHandwrittenNotationData = archive

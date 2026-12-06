@@ -13,7 +13,13 @@ final class DecorativeAnnotationStaffInvarianceTests: XCTestCase {
                     let chart = try fixture(style, paper: paper, density: density)
                     let before = plan(chart)
                     XCTAssertGreaterThan(before.pages.count, 1)
-                    for owner in [chart.measures[0].id, chart.measures[6].id, chart.measures[14].id] {
+                    let continuationPage = try XCTUnwrap(before.pages.last)
+                    XCTAssertFalse(continuationPage.includesHeader)
+                    XCTAssertTrue(before.systems.contains {
+                        continuationPage.systemIDs.contains($0.id)
+                            && $0.measures.contains { $0.sourceMeasureID == chart.measures[30].id }
+                    })
+                    for owner in [chart.measures[0].id, chart.measures[12].id, chart.measures[30].id] {
                         for type in [RoadmapType.dc, .segno] {
                             var added = chart
                             let id = try XCTUnwrap(added.addPointRoadmapMarker(type, anchorMeasureID: owner))
@@ -32,7 +38,7 @@ final class DecorativeAnnotationStaffInvarianceTests: XCTestCase {
         for style in styles {
             for paper in [false, true] {
                 var chart = try fixture(style, paper: paper, density: .dense)
-                let owners = [chart.measures[0].id, chart.measures[6].id, chart.measures[14].id]
+                let owners = [chart.measures[0].id, chart.measures[12].id, chart.measures[30].id]
                 let ids = try owners.map { try XCTUnwrap(chart.addPointRoadmapMarker(.dc, anchorMeasureID: $0)) }
                 let before = plan(chart)
                 for id in ids {
@@ -61,7 +67,7 @@ final class DecorativeAnnotationStaffInvarianceTests: XCTestCase {
             for paper in [false, true] {
                 let chart = try fixture(style, paper: paper, density: .standard)
                 let before = plan(chart)
-                for owner in [chart.measures[0].id, chart.measures[6].id, chart.measures[14].id] {
+                for owner in [chart.measures[0].id, chart.measures[12].id, chart.measures[30].id] {
                     for position in [CuePosition.above, .below] {
                         var edited = chart
                         let id = try XCTUnwrap(edited.addCueText("Quiet", anchorMeasureID: owner, position: position))
@@ -86,7 +92,7 @@ final class DecorativeAnnotationStaffInvarianceTests: XCTestCase {
         for style in styles {
             for paper in [false, true] {
                 var chart = try fixture(style, paper: paper, density: .dense)
-                let owners = [chart.measures[0].id, chart.measures[6].id, chart.measures[14].id]
+                let owners = [chart.measures[0].id, chart.measures[12].id, chart.measures[30].id]
                 let id = try XCTUnwrap(chart.addCueText("One\nTwo\nThree", anchorMeasureID: owners[0], position: .above))
                 let before = plan(chart)
                 for owner in owners {
@@ -212,15 +218,16 @@ final class DecorativeAnnotationStaffInvarianceTests: XCTestCase {
             for paper in [false, true] {
                 var chart = try fixture(style, paper: paper, density: .standard)
                 let before = plan(chart)
-                chart.setStaffSystemDensity(.dense)
+                chart.setCustomSystemSpacingScale(1.0)
                 XCTAssertNotEqual(plan(chart).systems.map(\.frame), before.systems.map(\.frame))
-                XCTAssertEqual(chart.staffSystemDensity, .dense)
+                XCTAssertEqual(chart.customSystemSpacingScale, 1.0)
+                XCTAssertEqual(chart.staffSystemDensity, .standard)
             }
         }
     }
 
     private func fixture(_ style: ChartLayoutStyle, paper: Bool, density: StaffSystemDensity) throws -> Chart {
-        var chart = Chart.blank(title: "Decorations leave music fixed", measureCount: 16, layoutStyle: style)
+        var chart = Chart.blank(title: "Decorations leave music fixed", measureCount: 32, layoutStyle: style)
         let source = chart.measures
         chart.systems = stride(from: 0, to: source.count, by: 2).enumerated().map { row, start in
             ChartSystem(id: UUID(), index: row, spacingMode: .automatic, lineBreakRule: .forced,
