@@ -345,10 +345,22 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
         XCTAssertEqual(invalid.replacingOccurrences(of: "?", with: ""), before,
             "The actual keystroke must reach this exact field without replacing its chords")
         waitForEnabled(save, false)
-        let issue = app.descendants(matching: .any)
-            .matching(identifier: "pdf.editable-chart.measure-issue.1").firstMatch
+        // SwiftUI Label gives both its decorative icon and message this ID.
+        // Visibility belongs to the readable message, not the icon's hit point.
+        let issue = app.staticTexts["pdf.editable-chart.measure-issue.1"]
         XCTAssertTrue(issue.waitForExistence(timeout: 4))
+        if !issue.isHittable {
+            attach(app, name: "Invalid-input issue visibility with active keyboard")
+            let diagnostic = XCTAttachment(string: "issue=\(issue.frame), field=\(field.frame), keyboard=\(app.keyboards.firstMatch.frame), app=\(app.frame)\n" + app.debugDescription)
+            diagnostic.name = "Invalid-input issue geometry and foreground hierarchy"
+            diagnostic.lifetime = .keepAlways
+            add(diagnostic)
+        }
         XCTAssertTrue(issue.isHittable, "Invalid input must produce a visible review issue")
+        XCTAssertTrue(issue.label.contains("isn't recognized"))
+        XCTAssertTrue(app.frame.contains(issue.frame), "The complete validation message stays on screen")
+        XCTAssertLessThanOrEqual(issue.frame.maxY, app.keyboards.firstMatch.frame.minY,
+            "The complete validation message stays above the active keyboard")
         // Observe validation, then type again with no tap, focus call or mode
         // action between chunks. The same editing session must still own input.
         app.typeText(XCUIKeyboardKey.delete.rawValue)
@@ -466,6 +478,20 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
     private func tapCardEdge(_ card: XCUIElement) throws {
         XCTAssertTrue(card.isHittable)
         XCTAssertGreaterThan(card.frame.width, 100)
+        let fullTarget = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            card.frame.height >= 44
+        }, object: nil)
+        let targetReady = XCTWaiter.wait(for: [fullTarget], timeout: 4)
+        if targetReady != .completed {
+            let app = XCUIApplication()
+            attach(app, name: "Style target below 44 points before edge tap")
+            let diagnostic = XCTAttachment(string: "card=\(card.frame), app=\(app.frame), windows=\(app.windows.allElementsBoundByIndex.map { $0.frame })\n" + app.debugDescription)
+            diagnostic.name = "Style target geometry and foreground hierarchy"
+            diagnostic.lifetime = .keepAlways
+            add(diagnostic)
+        }
+        XCTAssertEqual(targetReady, .completed,
+            "The foreground style target must settle at its complete 44-point height")
         XCTAssertGreaterThanOrEqual(card.frame.height, 44)
         // This lies in the padded background, away from the icon and words.
         card.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 4, dy: 4)).tap()

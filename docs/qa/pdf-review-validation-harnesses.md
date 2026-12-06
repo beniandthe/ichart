@@ -23,6 +23,10 @@ The second control verifies adjacent major/minor-major correction, style changes
 
 The UI build is disposable Debug with app-only paid/local-QA conditions and empty hosted configuration. Package and test-driver compilation conditions remain ordinary. It is never a distribution artifact or billing certificate. CI retains exact source and generated-input hashes, real compiler conditions, executed method/device counts, logs and xcresult on success or failure. Accessibility setup failures are failed evidence, never application passes.
 
+The actual-app runner passes `--xcui-managed-accessibility` before the wrapper's `--` separator. In this mode XCUITest owns accessibility startup: the wrapper snapshots the selected Simulator's `ApplicationAccessibilityEnabled` value and restores its original boolean/integer type or absence on exit, including changes made by the test driver, but never forces it enabled before execution. The default native-test invocation continues to enable the guest service required by its mounted accessibility lookup. Both modes retain exact-UUID/serial execution, software-keyboard configuration, typed preference restoration and cancellation/reaping guards.
+
+With the native-test preference forced, the repaired candidate's actual-app tests failed while setting orientation, before launching iChart. A bounded same-byte local comparison without that enable write reached the real PDF review. This records the observed startup comparison without proving sole causation; reaching review is not a passing Keyboard or target-size certificate.
+
 ## Release boundaries
 
 Require the full native scheme, SwiftPM, CodeQL, dependency review and actual-app UI gates on the reviewed source before merge/release. The isolated UI gate adds coverage; it does not replace the full native job. Historical suite-order-sensitive native keyboard diagnostics remain separate from a claim that the product's focus behavior was repaired.

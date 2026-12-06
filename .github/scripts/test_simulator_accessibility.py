@@ -70,8 +70,10 @@ if name == "xcodebuild":
     signal.signal(signal.SIGTERM, cancelled)
     assert state["keyboard_preference"] is False, "Tests require the real software keyboard"
     record("command_keyboard", [state["keyboard_preference"]])
+    record("observed_command_preference", [state["preference"]])
     if "command_preference" in state:
         state["preference"] = state["command_preference"]
+        state["domain_present"] = True
         save()
     if "command_keyboard_preference" in state:
         state["keyboard_preference"] = state["command_keyboard_preference"]
@@ -178,7 +180,8 @@ if operation == "export":
     sys.exit(0)
 assert args[6] == "ApplicationAccessibilityEnabled", args
 if operation == "write":
-    enabling = args[7:] == ["-bool", "YES"] and not state.get("enabled")
+    enabling = (args[7:] == ["-bool", "YES"] and not state.get("enabled")
+                and not state.get("xcui_managed"))
     if enabling:
         state["enabled"] = True
         state["domain_present"] = True
@@ -230,8 +233,9 @@ class SimulatorAccessibilityWrapperTests(unittest.TestCase):
                                 ICHART_SIMULATOR_TEST_LOG=str(self.log_path),
                                 ICHART_SIMULATOR_TEST_STARTED=str(self.started_path))
 
-    def arguments(self, destination=DESTINATION, command_destination=DESTINATION):
-        return ["bash", str(WRAPPER), destination, "--", "xcodebuild", "test",
+    def arguments(self, destination=DESTINATION, command_destination=DESTINATION, xcui_managed=False):
+        return ["bash", str(WRAPPER), destination,
+                *(["--xcui-managed-accessibility"] if xcui_managed else []), "--", "xcodebuild", "test",
                 "-destination", command_destination, "-parallel-testing-enabled", "NO"]
 
     def configure(self, preference=False, **flags):
@@ -243,9 +247,10 @@ class SimulatorAccessibilityWrapperTests(unittest.TestCase):
     def calls(self):
         return [json.loads(line) for line in self.log_path.read_text().splitlines()] if self.log_path.exists() else []
 
-    def run_wrapper(self, preference=False, expected_status=0, **flags):
-        self.configure(preference, **flags)
-        result = subprocess.run(self.arguments(), env=self.environment, capture_output=True, text=True, timeout=10)
+    def run_wrapper(self, preference=False, expected_status=0, xcui_managed=False, **flags):
+        self.configure(preference, xcui_managed=xcui_managed, **flags)
+        result = subprocess.run(self.arguments(xcui_managed=xcui_managed), env=self.environment,
+                                capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, expected_status, result.stderr)
         return result
 
@@ -278,6 +283,112 @@ class SimulatorAccessibilityWrapperTests(unittest.TestCase):
                 self.assertIn("restored and verified host ConnectHardwareKeyboard", result.stderr)
                 self.assertTrue(all(call[1][1] == "com.apple.iphonesimulator"
                                     for call in self.calls() if call[0] == "defaults" and call[1][0] != "domains"))
+
+    def assert_command_guest_preference(self, expected):
+        observations = [call[1][0] for call in self.calls() if call[0] == "observed_command_preference"]
+        self.assertEqual(len(observations), 1)
+        self.assertIs(type(observations[0]), type(expected))
+        self.assertEqual(observations[0], expected)
+
+    def assert_no_guest_mutation_before_command(self):
+        calls = self.calls()
+        command_index = next(index for index, call in enumerate(calls) if call[0] == "xcodebuild")
+        self.assertFalse(any(call[0] == "xcrun" and "spawn" in call[1]
+                             and any(operation in call[1] for operation in ("write", "delete"))
+                             for call in calls[:command_index]))
+
+    def test_default_native_mode_still_enables_guest_accessibility(self):
+        self.run_wrapper(False)
+        self.assert_command_guest_preference(True)
+        self.assert_preference(False)
+
+    def test_xcui_managed_mode_preserves_guest_type_during_execution_and_keyboard_restoration(self):
+        for value in (False, True, 0, 1, None):
+            with self.subTest(prior=value, value_type=type(value)):
+                self.log_path.unlink(missing_ok=True)
+                result = self.run_wrapper(value, xcui_managed=True, keyboard_preference=value)
+                self.assert_command_guest_preference(value)
+                self.assert_preference(value)
+                self.assert_keyboard_preference(value)
+                self.assertIn(["command_keyboard", [False]], self.calls())
+                self.assert_no_guest_mutation_before_command()
+                self.assertFalse(any(call[0] == "xcrun" and "spawn" in call[1]
+                                     and any(operation in call[1] for operation in ("write", "delete"))
+                                     for call in self.calls()))
+                self.assertIn("XCUITest owns accessibility initialization", result.stderr)
+
+    def test_xcui_managed_mode_preserves_absent_guest_domain(self):
+        self.run_wrapper(None, xcui_managed=True, domain_present=False)
+        self.assert_command_guest_preference(None)
+        self.assert_preference(None)
+        self.assert_no_guest_mutation_before_command()
+
+    def test_xcui_managed_mode_restores_driver_guest_changes_including_absent_domain(self):
+        cases = ((False, True, True), (True, False, True), (0, 1, True),
+                 (1, 0, True), (None, True, True), (None, True, False))
+        for prior, changed, domain_present in cases:
+            with self.subTest(prior=prior, value_type=type(prior), domain_present=domain_present):
+                self.log_path.unlink(missing_ok=True)
+                self.run_wrapper(prior, xcui_managed=True, command_preference=changed,
+                                 domain_present=domain_present,
+                                 assert_child_reaped_before_restoration=True)
+                self.assert_command_guest_preference(prior)
+                self.assert_no_guest_mutation_before_command()
+                self.assert_preference(prior)
+                self.assert_keyboard_preference(True)
+
+    def test_xcui_managed_mode_restores_changed_preferences_after_failed_command(self):
+        self.run_wrapper(0, xcui_managed=True, command_preference=True,
+                         command_keyboard_preference=False, keyboard_preference=1,
+                         command_exit=55, expected_status=55,
+                         assert_child_reaped_before_restoration=True)
+        self.assert_command_guest_preference(0)
+        self.assert_no_guest_mutation_before_command()
+        self.assert_preference(0)
+        self.assert_keyboard_preference(1)
+
+    def test_xcui_managed_restoration_failure_is_not_a_success(self):
+        for flag in ("restore_failure", "restore_verification_failure", "restore_read_failure"):
+            with self.subTest(flag=flag):
+                result = self.run_wrapper(False, xcui_managed=True, command_preference=True,
+                                          expected_status=70, **{flag: True})
+                self.assertIn("ERROR: restoration could not be verified", result.stderr)
+
+    def test_xcui_managed_snapshot_failures_prevent_execution_or_mutation(self):
+        for flag, status in (("domains_failure", 33), ("export_failure", 35),
+                             ("keyboard_export_failure", 45)):
+            with self.subTest(flag=flag):
+                self.log_path.unlink(missing_ok=True)
+                self.run_wrapper(xcui_managed=True, expected_status=status, **{flag: True})
+                self.assertFalse(any(call[0] == "xcodebuild" or "write" in call[1]
+                                     for call in self.calls()))
+
+    def test_xcui_managed_mode_retains_destination_and_serial_execution_guards(self):
+        invalid = [self.arguments(command_destination="platform=iOS Simulator,id=booted",
+                                  xcui_managed=True),
+                   self.arguments(xcui_managed=True)[:-1] + ["YES"],
+                   self.arguments(xcui_managed=True) + ["-destination", DESTINATION]]
+        for arguments in invalid:
+            with self.subTest(arguments=arguments):
+                self.configure(xcui_managed=True)
+                self.log_path.unlink(missing_ok=True)
+                result = subprocess.run(arguments, env=self.environment, capture_output=True,
+                                        text=True, timeout=10)
+                self.assertEqual(result.returncode, 64, result.stderr)
+                self.assertEqual(self.calls(), [])
+
+    def test_xcui_mode_flag_must_appear_once_before_separator(self):
+        invalid = [self.arguments()[:3] + ["--xcui-managed-accessibility"] * 2 + self.arguments()[3:],
+                   self.arguments()[:4] + ["--xcui-managed-accessibility"] + self.arguments()[4:],
+                   self.arguments()[:3] + ["--unknown-mode"] + self.arguments()[3:]]
+        for arguments in invalid:
+            with self.subTest(arguments=arguments):
+                self.configure()
+                self.log_path.unlink(missing_ok=True)
+                result = subprocess.run(arguments, env=self.environment, capture_output=True,
+                                        text=True, timeout=10)
+                self.assertEqual(result.returncode, 64, result.stderr)
+                self.assertEqual(self.calls(), [])
 
     def test_absent_host_domain_restores_only_the_keyboard_key_to_absent(self):
         self.run_wrapper(keyboard_preference=None, keyboard_domain_present=False)
@@ -413,6 +524,14 @@ class SimulatorAccessibilityWrapperTests(unittest.TestCase):
         # gone. Correct KILL/reap + restoration can exceed the old shared 5s.
         self.assert_cancellation_reaps(signal.SIGTERM, True, False, verification_delay=0.8)
 
+    def test_xcui_managed_cancellation_reaps_before_restoring_driver_changes(self):
+        cases = ((signal.SIGINT, False, False), (signal.SIGTERM, False, False),
+                 (signal.SIGTERM, True, False), (signal.SIGTERM, False, True))
+        for received, ignore_cancellation, signal_before_pid in cases:
+            with self.subTest(signal=received, ignore=ignore_cancellation, before_pid=signal_before_pid):
+                self.assert_cancellation_reaps(received, ignore_cancellation, signal_before_pid,
+                                               xcui_managed=True)
+
     def test_failed_fixture_cleanup_kills_pipe_holding_child_before_draining(self):
         self.configure(command_wait=True, ignore_cancellation=True)
         process = subprocess.Popen(self.arguments(), env=self.environment, stdout=subprocess.PIPE,
@@ -433,12 +552,14 @@ class SimulatorAccessibilityWrapperTests(unittest.TestCase):
             self.cleanup_mock_processes(process)
 
     def assert_cancellation_reaps(self, received, ignore_cancellation, signal_before_pid,
-                                 verification_delay=0):
+                                 verification_delay=0, xcui_managed=False):
         self.log_path.unlink(missing_ok=True)
         self.started_path.unlink(missing_ok=True)
+        flags = {"command_preference": True} if xcui_managed else {}
         self.configure(command_wait=True, ignore_cancellation=ignore_cancellation,
                        assert_child_reaped_before_restoration=True,
-                       post_restore_verification_delay=verification_delay)
+                       post_restore_verification_delay=verification_delay,
+                       xcui_managed=xcui_managed, **flags)
         environment = dict(self.environment)
         if signal_before_pid:
             # Inject only in the test shell, exactly before the wrapper
@@ -454,7 +575,7 @@ class SimulatorAccessibilityWrapperTests(unittest.TestCase):
 fi' DEBUG
 ''')
             environment["BASH_ENV"] = str(bash_environment)
-        process = subprocess.Popen(self.arguments(), env=environment, stdout=subprocess.PIPE,
+        process = subprocess.Popen(self.arguments(xcui_managed=xcui_managed), env=environment, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True, start_new_session=True)
         try:
             child_pid = self.wait_for_mock_child(process)

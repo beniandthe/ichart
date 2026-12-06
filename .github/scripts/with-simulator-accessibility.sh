@@ -3,22 +3,29 @@
 # accessibility tree, reproduced with the service disabled on iOS 26.4.1.
 # This undocumented Simulator preference initializes that test service.
 # It is not an app fix or a device configuration.
+# Actual-app XCUITest has its own accessibility initialization. Its explicit
+# mode preserves/restores the guest preference without enabling it first.
 # UI regressions also require the real software keyboard. Disable the host
 # Simulator hardware-keyboard connection while tests run. Restore only these
 # two keys, including their original types or absence, on every exit.
 set -euo pipefail
 
 usage() {
-  echo "Usage: $0 'platform=iOS Simulator,id=<UUID>' -- xcodebuild ... -destination '<same destination>' -parallel-testing-enabled NO" >&2
+  echo "Usage: $0 'platform=iOS Simulator,id=<UUID>' [--xcui-managed-accessibility] -- xcodebuild ... -destination '<same destination>' -parallel-testing-enabled NO" >&2
   exit 64
 }
 
 [[ $# -ge 4 ]] || usage
 destination="$1"
 shift
-[[ "$1" == "--" ]] || usage
+xcui_managed_accessibility=false
+if [[ "${1:-}" == "--xcui-managed-accessibility" ]]; then
+  xcui_managed_accessibility=true
+  shift
+fi
+[[ "${1:-}" == "--" ]] || usage
 shift
-[[ "$1" == "xcodebuild" ]] || usage
+[[ "${1:-}" == "xcodebuild" ]] || usage
 destination_pattern='^platform=iOS Simulator,id=([[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12})$'
 [[ "$destination" =~ $destination_pattern ]] || usage
 simulator_id="${BASH_REMATCH[1]}"
@@ -269,16 +276,22 @@ xcrun simctl bootstatus "$simulator_id" -b
 
 prior_snapshot="$(read_snapshot)"
 keyboard_prior_snapshot="$(read_keyboard_snapshot)"
-log "undocumented Simulator-only test-service initialization; prior $preference_key=$prior_snapshot"
-# Arm restoration before the write, including failures that partially apply.
-restore_needed=true
-xcrun simctl spawn "$simulator_id" defaults write "$preference_domain" "$preference_key" -bool YES
-enabled_snapshot="$(read_snapshot)"
-[[ "$enabled_snapshot" == "boolean:1" || "$enabled_snapshot" == "integer:1" ]] || {
-  log "ERROR: enabled accessibility preference was not verified: $enabled_snapshot"
-  exit 65
-}
-log "verified enabled accessibility preference"
+if [[ "$xcui_managed_accessibility" == true ]]; then
+  log "XCUITest owns accessibility initialization; preserving prior $preference_key=$prior_snapshot"
+  # The driver may change the guest preference even without our enable write.
+  restore_needed=true
+else
+  log "undocumented Simulator-only test-service initialization; prior $preference_key=$prior_snapshot"
+  # Arm restoration before the write, including failures that partially apply.
+  restore_needed=true
+  xcrun simctl spawn "$simulator_id" defaults write "$preference_domain" "$preference_key" -bool YES
+  enabled_snapshot="$(read_snapshot)"
+  [[ "$enabled_snapshot" == "boolean:1" || "$enabled_snapshot" == "integer:1" ]] || {
+    log "ERROR: enabled accessibility preference was not verified: $enabled_snapshot"
+    exit 65
+  }
+  log "verified enabled accessibility preference"
+fi
 
 keyboard_restore_needed=true
 defaults write "$keyboard_preference_domain" "$keyboard_preference_key" -bool NO
