@@ -108,6 +108,25 @@ final class SavedChartSpacingDefaultReplayTests: XCTestCase {
                         XCTAssertTrue(resolved.engravingPreset == matches.first, "recovered_profile_mismatch")
                         XCTAssertTrue(resolved.measureAnchors?.allSatisfy { $0.staffFrame != nil } == true,
                             "matched_legacy_staff_frames_missing")
+                    } else if matches.isEmpty,
+                              let expected = historicalReserveAnchors(saved, chart: chart) {
+                        // The old writer used one global profile. A minimum
+                        // unreserved Compact band and nonnegative ending
+                        // reserves identify its unchanged staff spacing even
+                        // after the chart's rows or widths were edited.
+                        let recovered = resolved.measureAnchors ?? []
+                        let agrees = resolved.engravingPreset == .compact
+                            && recovered.count == expected.count
+                            && zip(recovered, expected).allSatisfy { actual, expected in
+                                actual.measureID == expected.measureID
+                                    && actual.frame == expected.frame
+                                    && actual.staffFrame.map { actualStaff in
+                                        expected.staffFrame.map { same(actualStaff.rect, $0.rect) } ?? false
+                                    } == true
+                            }
+                        XCTAssertTrue(agrees, "historical_reserve_staff_geometry_mismatch")
+                        if agrees { report.legacyReserveRecovered += 1 }
+                        else { report.unresolved += 1 }
                     } else {
                         if matches.isEmpty { report.legacyUnmatched += 1 }
                         else { report.legacyAmbiguous += 1 }
@@ -181,6 +200,85 @@ final class SavedChartSpacingDefaultReplayTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// Independent historical-format oracle, not a call into the production
+    /// resolver: the pre-staff-ledger writer captured one global engraving
+    /// profile, whose ending reserve could only increase the writing band.
+    /// Only the lowest known band identifies a unique profile without guessing.
+    private func historicalReserveAnchors(_ saved: PersistentInkCoordinateSpace,
+        chart: Chart) -> [PersistentInkMeasureAnchor]? {
+        guard chart.layoutStyle == .rhythmSectionSheet,
+              chart.customSystemSpacingScale == nil,
+              saved.engravingPreset == nil,
+              let anchors = saved.measureAnchors, !anchors.isEmpty,
+              anchors.allSatisfy({ $0.staffFrame == nil }),
+              Set(anchors.map(\.measureID)).count == anchors.count,
+              Set(anchors.map(\.measureID)) == Set(chart.measures.map(\.id)),
+              anchors.count == chart.measures.count,
+              saved.width.isFinite, saved.height.isFinite,
+              saved.width > 0, saved.height > 0,
+              let minimum = anchors.map({ $0.frame.height }).min(),
+              abs(minimum - 70) <= 0.01,
+              anchors.contains(where: { $0.frame.height > 70.01 }) else { return nil }
+        var expected = [PersistentInkMeasureAnchor]()
+        for source in anchors {
+            let band = source.frame.rect
+            guard [band.minX, band.minY, band.width, band.height].allSatisfy(\.isFinite),
+                  band.width > 0, band.height >= 69.99,
+                  band.minX >= -0.01, band.minY >= -0.01,
+                  band.maxX <= CGFloat(saved.width) + 0.01,
+                  band.maxY <= CGFloat(saved.height) + 0.01 else { return nil }
+            let staff = CGRect(x: band.minX - 2, y: band.maxY - 16,
+                width: band.width + 4, height: 4 * 9.8)
+            guard staff.minX >= -0.01, staff.minY >= -0.01,
+                  staff.maxX <= CGFloat(saved.width) + 0.01,
+                  staff.maxY <= CGFloat(saved.height) + 0.01,
+                  let anchor = PersistentInkMeasureAnchor(measureID: source.measureID,
+                    frame: band, staffFrame: staff) else { return nil }
+            expected.append(anchor)
+        }
+        // Validate the saved source's own row structure, independently of the
+        // edited model's current row packing. Retained IDs and frame ordering
+        // are preserved; only authored staff metadata is expected to be added.
+        let ordered = expected.sorted {
+            if abs($0.frame.y - $1.frame.y) <= 0.01 { return $0.frame.x < $1.frame.x }
+            return $0.frame.y < $1.frame.y
+        }
+        var rows = [[PersistentInkMeasureAnchor]]()
+        for anchor in ordered {
+            if let last = rows.last, let first = last.first,
+               abs(first.frame.y - anchor.frame.y) <= 0.01 {
+                guard abs(first.frame.height - anchor.frame.height) <= 0.01,
+                      let previous = last.last,
+                      previous.staffFrame!.rect.maxX <= anchor.staffFrame!.rect.minX + 0.01 else { return nil }
+                rows[rows.count - 1].append(anchor)
+            } else {
+                if let previous = rows.last?.first {
+                    guard anchor.frame.y >= previous.staffFrame!.rect.maxY + 22 - 0.01 else { return nil }
+                }
+                rows.append([anchor])
+            }
+        }
+        let measureOrder = Dictionary(uniqueKeysWithValues:
+            chart.measures.enumerated().map { ($0.element.id, $0.offset) })
+        let endings = chart.roadmapObjects.compactMap { object -> ClosedRange<Int>? in
+            guard object.type.isEnding,
+                  let start = measureOrder[object.startMeasureID],
+                  let end = measureOrder[object.endMeasureID ?? object.startMeasureID],
+                  start <= end else { return nil }
+            return start...end
+        }
+        for row in rows where row[0].frame.height > 70.01 {
+            // A retained current ending supplies positive corroboration for
+            // every reserved source row, without relying on current packing.
+            guard row.contains(where: { anchor in
+                measureOrder[anchor.measureID].map { index in
+                    endings.contains { $0.contains(index) }
+                } ?? false
+            }) else { return nil }
+        }
+        return expected
     }
 
     /// Diagnostic only: require every retained source anchor to match exactly,
@@ -289,7 +387,7 @@ final class SavedChartSpacingDefaultReplayTests: XCTestCase {
         var completed = false
         var simple = 0, rhythm = 0, nilOverrides = 0, explicitOverrides = 0
         var pageLedgers = 0, richLedgers = 0, legacyRhythm = 0
-        var legacyUnique = 0, legacyUnmatched = 0, legacyAmbiguous = 0, unresolved = 0
+        var legacyUnique = 0, legacyReserveRecovered = 0, legacyUnmatched = 0, legacyAmbiguous = 0, unresolved = 0
         var legacySourceAnchorCount = 0, legacyCurrentMeasureCount = 0, legacyNonemptyAnchorCases = 0
         var orphansCount = 0, duplicatesCount = 0, allDensityCases = 0
         var allDensityExactCandidates = 0, allDensityDistinctStaffGeometries = 0

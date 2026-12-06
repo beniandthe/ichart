@@ -166,8 +166,11 @@ final class FreeInkChordAttachmentTests: XCTestCase {
             overlap = min(9, chord.height / 3, bottom - chord.maxY - 3)
             junction = CGPoint(x: chord.midX + 2, y: chord.maxY + 4)
         } else {
-            bottom = min(chord.maxY + 13, staff.minY - 1.2)
-            overlap = min(9, chord.height / 3, gap * 0.25)
+            // Leave room for PencilKit's integral rendered bounds, not only
+            // the control-point path, inside the very small compact gap.
+            bottom = min(chord.maxY + 13, staff.minY - 2.2)
+            overlap = min(9, chord.height / 3, gap * 0.25,
+                max(0, bottom - chord.maxY) * 0.5)
             junction = CGPoint(x: chord.midX + 2,
                 y: chord.maxY + min(4, (bottom - chord.maxY) * 0.5))
         }
@@ -176,12 +179,15 @@ final class FreeInkChordAttachmentTests: XCTestCase {
             stroke([junction, CGPoint(x: chord.midX + 5, y: bottom)], seed: 62)
         ]
         let markBounds = mark[0].renderBounds.union(mark[1].renderBounds)
-        XCTAssertLessThan(markBounds.minY, chord.maxY)
+        let geometryContext = "spacing=\(spacing.map { String($0) } ?? "default"), gap=\(gap), "
+            + "chord=\(chord), staff=\(staff), rendered=\(markBounds)"
+        XCTAssertGreaterThan(overlap, 0, geometryContext)
+        XCTAssertLessThan(markBounds.minY, chord.maxY, geometryContext)
         if spacing == 1 {
             XCTAssertLessThan(markBounds.minY, chord.maxY - 5)
         }
-        XCTAssertGreaterThan(markBounds.midY, chord.maxY)
-        XCTAssertLessThan(markBounds.maxY, staff.minY)
+        XCTAssertGreaterThan(markBounds.midY, chord.maxY, geometryContext)
+        XCTAssertLessThan(markBounds.maxY, staff.minY, geometryContext)
 
         let original = PKDrawing(strokes: mark + [
             stroke([CGPoint(x: chord.midX - 3, y: chord.minY + 1),

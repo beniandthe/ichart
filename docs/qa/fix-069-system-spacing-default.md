@@ -21,6 +21,26 @@ height and gaps change together; text retains the Build 239 readability floors.
 Manual page starts remain deliberate. Annotation movement does not determine
 staff spacing. Cancel discards the preview; Apply saves only this chart's setting.
 
+## Historical ink compatibility
+
+The pre-Build 105 writer captured all page anchors from one layout and retained
+that canonical source space. Build 105 (`34fe2b90`) introduced the source engraving
+preset and staff rectangles together. Custom spacing was introduced later in
+Build 239, whose five-line page writer supplies both fields.
+
+The historical layout (`e5d49d59`, also present before `a2cd865`) could increase a
+Rhythm row's chord band and staff origin to make room for an ending. Staff line
+spacing stayed fixed. A legacy row's writing height can therefore vary while
+its source engraving remains the same. Current measure widths, row joins and
+page arrangement cannot be used as the only evidence of that older source.
+
+The compatibility path must preserve raw drawings and persisted ledgers. Its
+bounded fallback requires the old metadata shape, a complete unique measure
+ledger, one provable source profile, valid source geometry, and supporting
+ending ranges for extra reserved rows. Ambiguous, partial or malformed sources
+remain unchanged. Synthetic source-space and actual private replay results are
+recorded separately; a preservation count does not prove visible registration.
+
 ## Verification state
 
 Implementation and focused gates are in progress. Required checks cover default

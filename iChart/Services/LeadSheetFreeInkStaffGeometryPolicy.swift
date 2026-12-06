@@ -61,7 +61,7 @@ enum LeadSheetFreeInkStaffGeometryPolicy {
         // Missing or ambiguous evidence never authorizes a guess. The compact
         // display default can also change staff geometry within the same preset.
         guard matches.count == 1, let match = matches.first else {
-            return space
+            return matches.isEmpty ? historicalReservedRhythmSpace(space, chart: chart) : space
         }
         if match.preset == chart.engravingPreset {
             let currentLayout = LeadSheetPageLayoutEngine.pageLayout(for: chart,
@@ -85,6 +85,92 @@ enum LeadSheetFreeInkStaffGeometryPolicy {
             return enriched
         }
         return space
+    }
+
+    /// Before staff metadata was introduced, one page layout supplied the
+    /// entire canonical ledger. Ending clearance could increase individual
+    /// writing bands, but never changed its one global staff spacing. Recover
+    /// that old shape independently of later measure widths or row edits.
+    private static func historicalReservedRhythmSpace(
+        _ original: PersistentInkCoordinateSpace, chart: Chart
+    ) -> PersistentInkCoordinateSpace {
+        guard chart.layoutStyle == .rhythmSectionSheet,
+              original.engravingPreset == nil,
+              let anchors = original.measureAnchors, !anchors.isEmpty,
+              anchors.allSatisfy({ $0.staffFrame == nil }),
+              Set(chart.measures.map(\.id)).count == chart.measures.count,
+              anchors.count == chart.measures.count,
+              Set(anchors.map(\.measureID)) == Set(chart.measures.map(\.id)) else { return original }
+
+        let tolerance: CGFloat = 0.01
+        let bounds = CGRect(x: 0, y: 0, width: original.width, height: original.height)
+        func contained(_ rect: CGRect) -> Bool {
+            rect.minX.isFinite && rect.minY.isFinite && rect.width.isFinite && rect.height.isFinite
+                && rect.width > 0 && rect.height > 0
+                && rect.minX >= -tolerance && rect.minY >= -tolerance
+                && rect.maxX <= bounds.maxX + tolerance && rect.maxY <= bounds.maxY + tolerance
+        }
+        guard anchors.allSatisfy({ contained($0.frame.rect) && $0.frame.width > 1 }),
+              let minimum = anchors.map({ CGFloat($0.frame.height) }).min() else { return original }
+
+        // Archival constants, not the current display metrics. Extra ending
+        // reserve was nonnegative. A minimum of 74 remains ambiguous between
+        // Balanced and Compact plus reserve; do not pick the nearest profile.
+        let profiles: [(preset: EngravingPreset, writingHeight: CGFloat, staffHeight: CGFloat)] = [
+            (.compact, 70, 39.2), (.balanced, 74, 42), (.wide, 78, 44.8), (.bold, 76, 43.2)
+        ]
+        guard profiles.contains(where: { abs($0.writingHeight - minimum) <= tolerance }) else { return original }
+        let candidates = profiles.filter { profile in
+            anchors.allSatisfy { CGFloat($0.frame.height) >= profile.writingHeight - tolerance }
+        }
+        guard candidates.count == 1, let profile = candidates.first else { return original }
+
+        var recovered = [UUID: PersistentInkFrame]()
+        var rows = [(writing: CGRect, staffs: [CGRect], ids: Set<UUID>)]()
+        for anchor in anchors.sorted(by: { $0.frame.y == $1.frame.y
+            ? $0.frame.x < $1.frame.x : $0.frame.y < $1.frame.y }) {
+            let writing = anchor.frame.rect
+            let staff = CGRect(x: writing.minX - 2, y: writing.maxY - 16,
+                width: writing.width + 4, height: profile.staffHeight)
+            guard contained(staff), let saved = PersistentInkFrame(rect: staff) else { return original }
+            recovered[anchor.measureID] = saved
+            if let index = rows.indices.last, abs(rows[index].writing.minY - writing.minY) <= tolerance {
+                guard abs(rows[index].writing.height - writing.height) <= tolerance,
+                      let previous = rows[index].staffs.last,
+                      staff.minX >= previous.maxX - tolerance else { return original }
+                rows[index].staffs.append(staff)
+                rows[index].ids.insert(anchor.measureID)
+            } else {
+                if let previous = rows.last, let previousStaff = previous.staffs.first {
+                    // The old minimum staff-to-row tail was 14pt, and even
+                    // Dense retained an 8pt system gap. This also bounds large
+                    // claimed reserves using the saved rows, never today's UI.
+                    guard writing.minY >= previousStaff.maxY + 22 - tolerance else { return original }
+                }
+                rows.append((writing, [staff], [anchor.measureID]))
+            }
+        }
+        let measureIndices = Dictionary(uniqueKeysWithValues: chart.measures.enumerated().map { ($0.element.id, $0.offset) })
+        for row in rows where row.writing.height > profile.writingHeight + tolerance {
+            let hasEnding = chart.roadmapObjects.contains { object in
+                guard object.type.isEnding,
+                      let start = measureIndices[object.startMeasureID],
+                      let end = measureIndices[object.endMeasureID ?? object.startMeasureID],
+                      start <= end else { return false }
+                return row.ids.contains { id in
+                    measureIndices[id].map { (start...end).contains($0) } ?? false
+                }
+            }
+            guard hasEnding else { return original }
+        }
+        var result = original
+        result.engravingPreset = profile.preset
+        result.measureAnchors = anchors.map { anchor in
+            var enriched = anchor
+            enriched.staffFrame = recovered[anchor.measureID]
+            return enriched
+        }
+        return result
     }
 
     private static func staffAnchors(in layout: LeadSheetPageLayout) -> [PersistentInkMeasureAnchor] {
