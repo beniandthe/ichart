@@ -7,6 +7,9 @@ struct AppRootView: View {
     @State private var isLaunchAnimationVisible: Bool
     @State private var activeOperationMessage: String?
     @State private var activeOperationID = UUID()
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var uiTestPendingWarmups: Set<UUID> = []
+    #endif
 
     private static let hasSeenAccountLandingKey = "iChartHasSeenAccountLanding"
 
@@ -48,6 +51,21 @@ struct AppRootView: View {
                     .zIndex(0.5)
             }
 
+            #if DEBUG && targetEnvironment(simulator)
+            if !uiTestPendingWarmups.isEmpty {
+                VStack {
+                    Spacer()
+                    Text("UI test: optional font warmup pending")
+                        .font(.caption2)
+                        .padding(4)
+                        .background(.background)
+                        .accessibilityIdentifier("app.ui-test.warmup-pending")
+                }
+                .allowsHitTesting(false)
+                .zIndex(2)
+            }
+            #endif
+
             if isLaunchAnimationVisible {
                 IChartLaunchScreenView(capturedHandwritingSample: launchHandwritingSample) {
                     withAnimation(.easeOut(duration: 0.22)) {
@@ -85,9 +103,20 @@ struct AppRootView: View {
             try? await Task.sleep(nanoseconds: 80_000_000)
 
             #if canImport(UIKit)
-            let warmupSpan = IChartPerformanceTrace.start("app.openChart.notationWarmup")
-            await NotationGlyphPathCache.prepareCriticalLeadSheetWarmup(for: chart)
-            IChartPerformanceTrace.end(warmupSpan)
+            // Cache warming is optional preparation. Rendering builds missing
+            // glyph paths itself; opening a saved chart must not wait for it.
+            Task { @MainActor in
+                let warmupSpan = IChartPerformanceTrace.start("app.openChart.notationWarmup")
+                #if DEBUG && targetEnvironment(simulator)
+                if IChartPDFConversionUITestFixture.delaysChartOpeningWarmup {
+                    uiTestPendingWarmups.insert(operationID)
+                    await IChartPDFConversionUITestFixture.delayChartOpeningWarmup()
+                    uiTestPendingWarmups.remove(operationID)
+                }
+                #endif
+                await NotationGlyphPathCache.prepareCriticalLeadSheetWarmup(for: chart)
+                IChartPerformanceTrace.end(warmupSpan)
+            }
             #endif
 
             guard activeOperationID == operationID else {

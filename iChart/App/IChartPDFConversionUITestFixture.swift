@@ -21,6 +21,17 @@ enum IChartPDFConversionUITestFixture {
         isRequested && ProcessInfo.processInfo.arguments.contains("-iChartPDFConversionUINarrow") ? 390 : nil
     }
 
+    static var delaysChartOpeningWarmup: Bool {
+        isRequested && ProcessInfo.processInfo.arguments.contains("-iChartPDFConversionUIDelayOpenWarmup")
+    }
+
+    static func delayChartOpeningWarmup() async {
+        guard delaysChartOpeningWarmup else { return }
+        // Longer than the unchanged actual-app 20-second editor admission
+        // bound. The visible fixture marker proves this branch is running.
+        try? await Task.sleep(nanoseconds: 60_000_000_000)
+    }
+
     static func storesIfRequested() -> Stores? {
         guard isRequested else { return nil }
         guard let value = ProcessInfo.processInfo.environment["ICHART_PDF_CONVERSION_UI_RUN_ID"],

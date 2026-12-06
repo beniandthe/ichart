@@ -26,7 +26,7 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
     func testExactMajorAndMinorMajorKeyboardCorrectionSavesInBothChartStyles() throws {
         for style in ["simpleChordSheet", "rhythmSectionSheet"] {
             let app = try openFixtureReview(narrow: false,
-                fixtureArgument: "-iChartPDFConversionUIChordPair")
+                fixtureArgument: "-iChartPDFConversionUIChordPair", delayChartWarmup: true)
             defer { app.terminate() }
             try selectStyle(style, in: app)
             assertCanvasReady(in: app)
@@ -55,7 +55,7 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
             waitForEnabled(save, true)
             attach(app, name: "Chart-first \(style) exact adjacent major and minor-major correction")
             save.tap()
-            try assertSavedConversionAndOriginal(style: style, in: app)
+            try assertSavedConversionAndOriginal(style: style, in: app, expectsPendingWarmup: true)
         }
     }
 
@@ -266,7 +266,7 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
     }
 
     @MainActor
-    private func openFixtureReview(narrow: Bool, fixtureArgument: String) throws -> XCUIApplication {
+    private func openFixtureReview(narrow: Bool, fixtureArgument: String, delayChartWarmup: Bool = false) throws -> XCUIApplication {
         #if !targetEnvironment(simulator)
         throw XCTSkip("Chart-first correction uses an isolated disposable Simulator fixture only.")
         #else
@@ -278,6 +278,7 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
             "-iChartChartPreviewMode", "collapsed", "-iChartChartsWorkspaceMode", "charts",
             "-iChartHasSeenAccountLanding", "NO", "-iChartHasSeenGuidedTourOffer", "YES"
         ] + (narrow ? ["-iChartPDFConversionUINarrow"] : [])
+        if delayChartWarmup { app.launchArguments.append("-iChartPDFConversionUIDelayOpenWarmup") }
         app.launchEnvironment["ICHART_PDF_CONVERSION_UI_RUN_ID"] = UUID().uuidString
         app.launch()
         openOriginalAndConvert(in: app)
@@ -456,9 +457,16 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
     }
 
     @MainActor
-    private func assertSavedConversionAndOriginal(style: String, in app: XCUIApplication) throws {
+    private func assertSavedConversionAndOriginal(style: String, in app: XCUIApplication, expectsPendingWarmup: Bool = false) throws {
         let exit = app.buttons["Exit Chart"]
         XCTAssertTrue(exit.waitForExistence(timeout: 20))
+        if expectsPendingWarmup {
+            let pending = app.staticTexts["app.ui-test.warmup-pending"]
+            XCTAssertTrue(pending.waitForExistence(timeout: 2),
+                "The real editor must open while the deliberately delayed optional warmup remains active")
+            XCTAssertEqual(pending.label, "UI test: optional font warmup pending")
+            attach(app, name: "\(style) editor opens before delayed optional font warmup finishes")
+        }
         exit.tap()
         let title = style == "rhythmSectionSheet" ? "Rhythm Section Sheet" : "Simple Chord Sheet"
         assertSavedRow(in: app, style: title)
