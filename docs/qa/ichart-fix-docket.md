@@ -1,3 +1,20 @@
+# December 6 — iChart 2.1 docket, FIX-070 through FIX-081
+
+The user supplied twelve next ticket items for version **2.1**. They are queued
+in [the ordered 2.1 docket](ichart-2.1-docket.md), with current code context,
+acceptance boundaries and separate feasibility gates for ink refinement and
+handwritten-header transcription. A new user screenshot confirms remote chord
+handles and inconsistent selection labeling; it does not establish the cause.
+
+Start with measure movement/resizing, then chord handle/selection consistency,
+import fitting and unused-page deletion. Keyboard-only chord/search fields,
+selection-only measure actions and a five-chart Basic cap follow. Settings,
+engraving, numbering and handwriting features remain separately scoped.
+This entry is planning, not implementation, a signed build or user acceptance.
+The preserved Build 240 and submitted release candidate remain unchanged.
+
+---
+
 # December 6 — FIX-069 compact default and direct System Spacing
 
 The user accepted Build 239 and requested the compact endpoint as the default
