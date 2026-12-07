@@ -233,6 +233,12 @@ struct LeadSheetMeasureResizeTransaction: Hashable {
         min(currentWidth, minimumDisplayedWidth)
     }
 
+    private func maximumWidth(for currentWidth: CGFloat) -> CGFloat {
+        // Existing display geometry can exceed stored model limits. Preserve
+        // that baseline at contact, while preventing further outward growth.
+        max(currentWidth, maximumDisplayedWidth)
+    }
+
     private func evenDivisionGuideXs(in rowFrame: CGRect, measureCount: Int) -> [CGFloat] {
         guard measureCount > 1, rowFrame.width > 1 else {
             return []
@@ -304,8 +310,14 @@ struct LeadSheetMeasureResizeTransaction: Hashable {
     ) -> CGFloat {
         let minimumSelectedWidth = minimumWidth(for: selectedWidth)
         let minimumNeighborWidth = minimumWidth(for: neighborWidth)
-        let lowerBound = -(selectedWidth - minimumSelectedWidth)
-        let upperBound = neighborWidth - minimumNeighborWidth
+        let lowerBound = max(
+            -(selectedWidth - minimumSelectedWidth),
+            -(maximumWidth(for: neighborWidth) - neighborWidth)
+        )
+        let upperBound = min(
+            neighborWidth - minimumNeighborWidth,
+            maximumWidth(for: selectedWidth) - selectedWidth
+        )
         return min(max(delta, lowerBound), upperBound)
     }
 
@@ -316,8 +328,14 @@ struct LeadSheetMeasureResizeTransaction: Hashable {
     ) -> CGFloat {
         let minimumSelectedWidth = minimumWidth(for: selectedWidth)
         let minimumNeighborWidth = minimumWidth(for: neighborWidth)
-        let lowerBound = -(neighborWidth - minimumNeighborWidth)
-        let upperBound = selectedWidth - minimumSelectedWidth
+        let lowerBound = max(
+            -(neighborWidth - minimumNeighborWidth),
+            -(maximumWidth(for: selectedWidth) - selectedWidth)
+        )
+        let upperBound = min(
+            selectedWidth - minimumSelectedWidth,
+            maximumWidth(for: neighborWidth) - neighborWidth
+        )
         return min(max(delta, lowerBound), upperBound)
     }
 
@@ -328,7 +346,7 @@ struct LeadSheetMeasureResizeTransaction: Hashable {
     ) -> CGFloat {
         let lowerBound = -(selectedFrame.width - minimumWidth(for: selectedFrame.width))
         let upperBound = min(
-            maximumDisplayedWidth - selectedFrame.width,
+            maximumWidth(for: selectedFrame.width) - selectedFrame.width,
             max(0, rowFrame.maxX - selectedFrame.maxX)
         )
         return min(max(delta, lowerBound), upperBound)
@@ -340,12 +358,13 @@ struct LeadSheetMeasureResizeTransaction: Hashable {
         rowFrame: CGRect
     ) -> CGFloat {
         let lowerBound = max(
-            -(maximumDisplayedWidth - selectedFrame.width),
+            -(maximumWidth(for: selectedFrame.width) - selectedFrame.width),
             rowFrame.minX - selectedFrame.minX
         )
         let upperBound = selectedFrame.width - minimumWidth(for: selectedFrame.width)
         return min(max(delta, lowerBound), upperBound)
     }
+
 }
 
 enum LeadSheetMeasureResizePreviewPolicy {
@@ -831,6 +850,23 @@ enum LeadSheetSimpleChordTerminalBarlineGeometry {
 }
 
 enum LeadSheetMeasureResizeGeometry {
+    static func showsLeadingResizeHandle(
+        for measure: LeadSheetMeasureLayout, in system: LeadSheetSystemLayout
+    ) -> Bool {
+        guard system.layoutStyle == .simpleChordSheet || system.layoutStyle == .rhythmSectionSheet else {
+            return true
+        }
+        return measure.usesPaperMeasureLayout
+            || system.measures.first(where: { $0.sourceMeasureID != nil })?.sourceMeasureID != measure.sourceMeasureID
+    }
+
+    static func showsTrailingResizeHandle(
+        for measure: LeadSheetMeasureLayout, in system: LeadSheetSystemLayout
+    ) -> Bool {
+        !(system.layoutStyle == .rhythmSectionSheet && !measure.usesPaperMeasureLayout
+            && measure.isOpen && measure.staffFrame.width > Measure.maximumManualLayoutWidth + 0.001)
+    }
+
     static func baselineManualWidthsForPrecisionEdit(
         rowMeasures: [LeadSheetMeasureResizeMeasureSnapshot],
         chart: Chart,

@@ -53,6 +53,8 @@ final class EditorToolGuidanceTests: XCTestCase {
                     "Space enclosed between drawn boundaries is a measure you can select."))
                 XCTAssertTrue(guidance.referenceText.contains(
                     "Measures drawn farther along, or already positioned in Select, keep their placement."))
+                XCTAssertTrue(guidance.referenceText.contains(
+                    "Space left by moving or resizing stays empty after Done or reopening; write in that space to add a measure."))
                 XCTAssertTrue(EditorCanvasMode.browse.toolGuidance(
                     layoutStyle: style, manualRenderWithPreview: manual).referenceText.contains(
                     "When measures reorder, the dashed outline shows where yours will land."))
@@ -210,10 +212,32 @@ final class EditorToolGuidanceTests: XCTestCase {
 
     func testSelectGuideShowsLayoutPromptForMeasureSelection() {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
-            let guidance = EditorCanvasMode.browse.toolGuidance(
-                layoutStyle: style, manualRenderWithPreview: false, isLayoutMeasureSelected: true)
-            XCTAssertTrue(guidance.steps.contains("Drag the selected measure's grab handle to move it, or use its Layout actions."))
-            XCTAssertFalse(guidance.steps.contains("Tap a chord for width handles. Drag its body to move it."))
+            for paper in [false, true] {
+                let guidance = EditorCanvasMode.browse.toolGuidance(
+                    layoutStyle: style, manualRenderWithPreview: false, isLayoutMeasureSelected: true,
+                    usesPaperMeasureLayout: paper)
+                let paperPrompt = "Drag the selected measure's grab handle to move it, or its edge handles to resize it."
+                let legacyPrompt = "Drag the grab handle to move the measure. Use an inside handle or the row’s right handle to resize."
+                XCTAssertTrue(guidance.steps.contains(paper ? paperPrompt : legacyPrompt))
+                XCTAssertFalse(guidance.steps.contains(paper ? legacyPrompt : paperPrompt))
+                XCTAssertTrue(guidance.referenceText.contains("Moving or resizing does not add measures."))
+                XCTAssertFalse(guidance.steps.contains("Tap a chord for width handles. Drag its body to move it."))
+            }
+        }
+    }
+
+    func testLegacyMeasureResizeGuideKeepsTheRowLeadingMarginFixed() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for mode in [EditorCanvasMode.browse, .measureEdit] {
+                let guide = mode.toolGuidance(layoutStyle: style, manualRenderWithPreview: false,
+                    usesPaperMeasureLayout: false)
+                let title = style == .simpleChordSheet ? "Resize a Simple row" : "Resize a Rhythm row"
+                let resize = try XCTUnwrap(guide.details.first { $0.title == title })
+                XCTAssertTrue(resize.text.contains("inside handle"))
+                XCTAssertTrue(resize.text.contains("row’s left margin stays fixed"))
+                XCTAssertTrue(resize.text.contains("minimum or maximum width and the system edge"))
+                XCTAssertNil(guide.details.first { $0.title == "Resize a written measure" })
+            }
         }
     }
 
@@ -421,9 +445,14 @@ final class EditorToolGuidanceTests: XCTestCase {
                                               usesPaperMeasureLayout: true)
                 let resize = try XCTUnwrap(guide.details.first { $0.title == "Resize a written measure" })
                 XCTAssertTrue(resize.text.contains("Touching measures share that edge"))
+                XCTAssertTrue(resize.text.contains("Resizing stops at the minimum or maximum width and the system edge."))
+                XCTAssertTrue(resize.text.contains("Moving or resizing does not add measures."))
+                XCTAssertTrue(resize.text.contains("Space left by the edit stays empty after Done or reopening."))
+                XCTAssertTrue(resize.text.contains("To add a measure there, write in that space with Write & Render."))
                 XCTAssertTrue(resize.text.contains("Join Row Above or Move to Row Below"))
                 XCTAssertFalse(guide.referenceText.contains("a lone measure on the next row moves up"))
                 XCTAssertNil(guide.details.first { $0.title == "Resize a Rhythm row" })
+                XCTAssertNil(guide.details.first { $0.title == "Resize a Simple row" })
             }
         }
         let legacy = EditorCanvasMode.measureEdit.toolGuidance(

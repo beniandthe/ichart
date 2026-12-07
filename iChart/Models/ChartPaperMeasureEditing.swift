@@ -36,6 +36,9 @@ struct PaperMeasureLayout: Codable, Hashable {
     var endFraction: Double
     var leadingBarline: BarlineType? = nil
     var needsSystemFit: Bool = false
+    // Nil retains recovery of historical missing measures. Geometry edits
+    // explicitly retain empty space before this boundary across save/reopen.
+    var preservesLeadingGap: Bool? = nil
 
     var widthFraction: Double { endFraction - startFraction }
 
@@ -43,6 +46,26 @@ struct PaperMeasureLayout: Codable, Hashable {
         rowIndex >= 0 && startFraction.isFinite && endFraction.isFinite
             && startFraction >= 0 && endFraction <= 1
             && widthFraction > 0
+    }
+}
+
+private enum PaperMeasureGapIntent {
+    static func preservingGaps(
+        in positions: [UUID: PaperMeasureLayout]
+    ) -> [UUID: PaperMeasureLayout] {
+        let ordered = positions.sorted {
+            if $0.value.startFraction != $1.value.startFraction {
+                return $0.value.startFraction < $1.value.startFraction
+            }
+            return $0.key.uuidString < $1.key.uuidString
+        }
+        var result = positions
+        for (index, item) in ordered.enumerated() {
+            let hasLeadingGap = index > 0
+                && item.value.startFraction - ordered[index - 1].value.endFraction > 0.0001
+            result[item.key]?.preservesLeadingGap = hasLeadingGap ? true : nil
+        }
+        return result
     }
 }
 
@@ -67,7 +90,7 @@ enum PaperMeasureMoveProposal {
         guard collides else {
             var result = positions
             result[measureID] = moved
-            return result
+            return PaperMeasureGapIntent.preservingGaps(in: result)
         }
         var ordered = peers.sorted { $0.value.startFraction < $1.value.startFraction }
         let destination: Int
@@ -92,7 +115,7 @@ enum PaperMeasureMoveProposal {
             nextStart = fitted.endFraction
             result[id] = fitted
         }
-        return result
+        return PaperMeasureGapIntent.preservingGaps(in: result)
     }
 }
 
@@ -146,7 +169,9 @@ enum PaperMeasureResizeProposal {
             id != measureID && start < placement.endFraction - tolerance
                 && end > placement.startFraction + tolerance
         }
-        guard requiresPacking || overlaps else { return result }
+        guard requiresPacking || overlaps else {
+            return PaperMeasureGapIntent.preservingGaps(in: result)
+        }
 
         // Keep the original order when a grip reaches through a peer. Moving
         // a measure is the separate gesture which can intentionally reorder it.
@@ -170,7 +195,7 @@ enum PaperMeasureResizeProposal {
             result[item.key] = placement
             cursor = placement.endFraction
         }
-        return result
+        return PaperMeasureGapIntent.preservingGaps(in: result)
     }
 }
 
@@ -276,6 +301,13 @@ extension Chart {
         let end = placements.filter { $0.startFraction > fraction }.map(\.startFraction).min() ?? 1
         guard end - start >= 0.0001 else { return nil }
         let measure = paperOpenMeasure(inRow: rowIndex, start: start, end: end)
+        // Writing here claims the retained space. Later barlines may enclose
+        // its intervals normally instead of treating them as geometry gaps.
+        for index in systems[rowIndex].measures.indices {
+            if systems[rowIndex].measures[index].paperLayout?.startFraction == end {
+                systems[rowIndex].measures[index].paperLayout?.preservesLeadingGap = nil
+            }
+        }
         systems[rowIndex].measures.append(measure)
         sortPaperRow(rowIndex)
         updatedAt = .now
@@ -297,6 +329,7 @@ extension Chart {
             if abs(placement.startFraction - fraction) <= tolerance {
                 let resolvedKind = paperBoundaryKind(kind, preserving: placement.leadingBarline)
                 systems[rowIndex].measures[index].paperLayout?.leadingBarline = resolvedKind
+                systems[rowIndex].measures[index].paperLayout?.preservesLeadingGap = nil
                 if placement.leadingBarline == nil,
                    systems[rowIndex].measures[index].authoringState == .open {
                     systems[rowIndex].measures[index].paperLayout?.needsSystemFit = true
@@ -579,6 +612,8 @@ extension Chart {
                     placement.endFraction = offset == survivors.count - 1 ? upper
                         : min(upper, cursor + width * originalWidth / total)
                     placement.needsSystemFit = false
+                    placement.preservesLeadingGap = offset == 0
+                        ? members.first?.paperLayout?.preservesLeadingGap : nil
                     result[index].paperLayout = placement
                     cursor = placement.endFraction
                     if offset > 0 {
@@ -613,6 +648,7 @@ extension Chart {
                 if let previous = repaired.last, previous.authoringState == .committed,
                    let left = previous.paperLayout, let right = source.paperLayout,
                    let closingBoundary = right.leadingBarline,
+                   right.preservesLeadingGap != true,
                    right.startFraction - left.endFraction > tolerance {
                     var enclosed = paperOpenMeasure(inRow: row,
                         start: left.endFraction, end: right.startFraction)
@@ -702,7 +738,8 @@ extension Chart {
         let boundary = original.startFraction + original.widthFraction * fraction
         left.paperLayout = PaperMeasureLayout(rowIndex: original.rowIndex,
             startFraction: original.startFraction, endFraction: boundary,
-            leadingBarline: original.leadingBarline ?? .single, needsSystemFit: original.needsSystemFit)
+            leadingBarline: original.leadingBarline ?? .single, needsSystemFit: original.needsSystemFit,
+            preservesLeadingGap: original.preservesLeadingGap)
         right.paperLayout = PaperMeasureLayout(rowIndex: original.rowIndex,
             startFraction: boundary, endFraction: original.endFraction,
             leadingBarline: barlineAfter, needsSystemFit: original.needsSystemFit)

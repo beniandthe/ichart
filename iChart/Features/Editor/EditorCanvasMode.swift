@@ -253,12 +253,16 @@ enum EditorCanvasMode: Hashable {
                 ))
                 details.append(.init(
                     title: "Move a measure",
-                    text: "Tap a measure, then drag its grab handle or an empty part of the selected measure with Apple Pencil. Lift to place it within the system. Chords and attached ink follow. Drag an edge handle to resize. Moving across other measures changes their order. When measures reorder, the dashed outline shows where yours will land."
+                    text: "Tap a measure, then drag its grab handle or an empty part of the selected measure with Apple Pencil. Lift to place it within the system. Chords and attached ink follow. "
+                        + (usesPaperMeasureLayout ? "Drag an edge handle to resize. " : "Use an inside handle or the row’s right handle to resize. ")
+                        + "Moving or resizing does not add measures. Moving across other measures changes their order. When measures reorder, the dashed outline shows where yours will land."
                 ))
                 if usesPaperMeasureLayout {
                     details.append(Self.paperMeasureResizeGuide)
                 } else if layoutStyle == .rhythmSectionSheet {
                     details.append(Self.rhythmMeasureResizeGuide)
+                } else if layoutStyle == .simpleChordSheet {
+                    details.append(Self.simpleMeasureResizeGuide)
                 }
                 if hasFreeInkArticulations {
                     details.append(.init(
@@ -271,7 +275,9 @@ enum EditorCanvasMode: Hashable {
                 title: "Edit items on the chart",
                 steps: ["Use Apple Pencil to select, move, or delete items on the chart. Scroll with a finger.",
                         isLayoutMeasureSelected
-                            ? "Drag the selected measure's grab handle to move it, or use its Layout actions."
+                            ? (usesPaperMeasureLayout
+                                ? "Drag the selected measure's grab handle to move it, or its edge handles to resize it."
+                                : "Drag the grab handle to move the measure. Use an inside handle or the row’s right handle to resize.")
                             : "Tap a chord for width handles. Drag its body to move it."],
                 detailsTitle: "Select guide",
                 details: details
@@ -290,6 +296,8 @@ enum EditorCanvasMode: Hashable {
             }
             if usesPaperMeasureLayout {
                 details.insert(Self.paperMeasureResizeGuide, at: 1)
+            } else if layoutStyle == .simpleChordSheet {
+                details.insert(Self.simpleMeasureResizeGuide, at: 1)
             }
             if layoutStyle == .rhythmSectionSheet {
                 details[0] = .init(
@@ -447,12 +455,17 @@ enum EditorCanvasMode: Hashable {
 
     private static let rhythmMeasureResizeGuide = EditorToolGuidanceSection(
         title: "Resize a Rhythm row",
-        text: "Select a measure to show its arrow handles. With Apple Pencil, drag an inside handle to adjust the two neighboring widths. Drag the last measure’s right arrow left to shorten the row. When you release, a lone measure on the next row moves up if its full width fits. Manual row or page breaks and key changes keep their boundaries."
+        text: "Select a measure to show its arrow handles. With Apple Pencil, drag an inside handle to adjust the two neighboring widths. Drag the last measure’s right arrow left to shorten the row. The row’s left margin stays fixed. Resizing stops at the minimum or maximum width and the system edge. When you release, a lone measure on the next row moves up if its full width fits. Manual row or page breaks and key changes keep their boundaries."
+    )
+
+    private static let simpleMeasureResizeGuide = EditorToolGuidanceSection(
+        title: "Resize a Simple row",
+        text: "Select a measure and use Apple Pencil to drag an inside handle or the row’s right handle. Touching measures share an inside edge. The row’s left margin stays fixed; use the grab handle to move the measure. Resizing stops at the minimum or maximum width and the system edge."
     )
 
     private static let paperMeasureResizeGuide = EditorToolGuidanceSection(
         title: "Resize a written measure",
-        text: "In Select or Measures, tap a measure and drag its edge handles with Apple Pencil. Touching measures share that edge, so resizing adjusts their neighboring widths. A measure drawn away from the row's left edge keeps its placement. Use Join Row Above or Move to Row Below to move measures between rows."
+        text: "In Select or Measures, tap a measure and drag its edge handles with Apple Pencil. Touching measures share that edge, so resizing adjusts their neighboring widths. Resizing stops at the minimum or maximum width and the system edge. A measure drawn away from the row's left edge keeps its placement. Moving or resizing does not add measures. Space left by the edit stays empty after Done or reopening. To add a measure there, write in that space with Write & Render. Use Join Row Above or Move to Row Below to move measures between rows."
     )
 
     private func chordEntryGuidance(
@@ -536,7 +549,7 @@ enum EditorCanvasMode: Hashable {
                     text: "New charts have empty writing rows without printed end barlines. A starting barline sets the left edge. You can also write a chord first and draw its closing barline; iChart adds a missing single left edge at the start of that measure. Two double barlines enclose one measure. Space enclosed between drawn boundaries is a measure you can select. Barlines can be shorter than the lane. Draw nearly vertical strokes upward or downward; they need not touch the lane edges. Leave a gap between chords and barlines."
                         + (layoutStyle == .rhythmSectionSheet ? " The Rhythm staff stays visible." : "")),
                 .init(title: "Finish the row",
-                    text: "Tap Done to finish the row. Newly written measures begun near the left edge fit the available space. Measures drawn farther along, or already positioned in Select, keep their placement. In Select, tap a measure and drag its grab handle to move it, or drag an edge handle to resize. Touching measures share that edge, so resizing adjusts their neighboring widths."),
+                    text: "Tap Done to finish the row. Newly written measures begun near the left edge fit the available space. Measures drawn farther along, or already positioned in Select, keep their placement. In Select, tap a measure and drag its grab handle to move it, or drag an edge handle to resize. Touching measures share that edge, so resizing adjusts their neighboring widths. Space left by moving or resizing stays empty after Done or reopening; write in that space to add a measure."),
                 .init(title: "Keep writing",
                     text: manualRenderWithPreview
                         ? "Write in any empty row, including its right end. Keep chord suffixes close to their roots. Check the previews before rendering. A lone chord in a newly formed measure sits on beat 1."

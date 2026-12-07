@@ -104,6 +104,7 @@ final class PaperMeasureGestureTests: XCTestCase {
             let handle = LeadSheetMeasureResizeGeometry.handleFrames(for: measure).right
             let start = CGPoint(x: handle.midX, y: handle.midY)
             let pan = PaperMeasurePan(point: start, movement: .zero, state: .began, view: host.canvas)
+            XCTAssertTrue(host.canvas.beginMeasureResizeTouch(at: start, touchType: .pencil))
             let selector = NSSelectorFromString("handleMeasureResizePan:")
             host.canvas.perform(selector, with: pan)
             pan.point.x += 24
@@ -305,6 +306,7 @@ final class PaperMeasureGestureTests: XCTestCase {
             let handle = LeadSheetMeasureResizeGeometry.handleFrames(for: measure).right
             let start = CGPoint(x: handle.midX, y: handle.midY)
             let pan = PaperMeasurePan(point: start, movement: .zero, state: .began, view: host.canvas)
+            XCTAssertTrue(host.canvas.beginMeasureResizeTouch(at: start, touchType: .pencil))
             let selector = NSSelectorFromString("handleMeasureResizePan:")
             host.canvas.perform(selector, with: pan)
             let preview = try XCTUnwrap(host.canvas.layer.sublayers?.first { $0.name == "measureResize.preview" })
@@ -362,6 +364,7 @@ final class PaperMeasureGestureTests: XCTestCase {
             let handle = LeadSheetMeasureResizeGeometry.handleFrames(for: measure).right
             let start = CGPoint(x: handle.midX, y: handle.midY)
             let pan = PaperMeasurePan(point: start, movement: .zero, state: .began, view: host.canvas)
+            XCTAssertTrue(host.canvas.beginMeasureResizeTouch(at: start, touchType: .pencil))
             let selector = NSSelectorFromString("handleMeasureResizePan:")
             host.canvas.perform(selector, with: pan)
             let preview = try XCTUnwrap(host.canvas.layer.sublayers?.first { $0.name == "measureResize.preview" })
@@ -415,6 +418,7 @@ final class PaperMeasureGestureTests: XCTestCase {
             let handle = LeadSheetMeasureResizeGeometry.handleFrames(for: measure).right
             let start = CGPoint(x: handle.midX, y: handle.midY)
             let pan = PaperMeasurePan(point: start, movement: .zero, state: .began, view: host.canvas)
+            XCTAssertTrue(host.canvas.beginMeasureResizeTouch(at: start, touchType: .pencil))
             let selector = NSSelectorFromString("handleMeasureResizePan:")
             host.canvas.perform(selector, with: pan)
             let preview = try XCTUnwrap(host.canvas.layer.sublayers?.first { $0.name == "measureResize.preview" })
@@ -506,6 +510,7 @@ final class PaperMeasureGestureTests: XCTestCase {
                     let handle = edge == .left ? handles.left : handles.right
                     let start = CGPoint(x: handle.midX, y: handle.midY)
                     let pan = PaperMeasurePan(point: start, movement: .zero, state: .began, view: host.canvas)
+                    XCTAssertTrue(host.canvas.beginMeasureResizeTouch(at: start, touchType: .pencil))
                     let selector = NSSelectorFromString("handleMeasureResizePan:")
                     host.canvas.perform(selector, with: pan)
                     let overlay = try XCTUnwrap(host.canvas.layer.sublayers?.first { $0.name == "measureResize.preview" })

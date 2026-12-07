@@ -89,6 +89,7 @@ final class PaperMeasureDeletionWorkflowTests: XCTestCase {
         let grip = LeadSheetMeasureResizeGeometry.handleFrames(for: selected).right
         let start = CGPoint(x: grip.midX, y: grip.midY)
         let resize = DeletionMeasurePan(point: start, view: host.canvas)
+        XCTAssertTrue(host.canvas.beginMeasureResizeTouch(at: start, touchType: .pencil))
         let selector = NSSelectorFromString("handleMeasureResizePan:")
         host.canvas.perform(selector, with: resize)
         XCTAssertNotNil(host.canvas.layer.sublayers?.first { $0.name == "measureResize.preview" })

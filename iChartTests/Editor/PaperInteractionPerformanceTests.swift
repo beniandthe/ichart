@@ -63,7 +63,12 @@ final class PaperInteractionPerformanceTests: XCTestCase {
             start = CGPoint(x: target.frame.midX, y: target.frame.midY)
         }
 
-        if operation != .measureResize {
+        if operation == .measureResize {
+            guard host.canvas.beginMeasureResizeTouch(at: start, touchType: .pencil) else {
+                XCTFail("The real Pencil resize must be admitted before recording timings")
+                return
+            }
+        } else {
             let resolved = try XCTUnwrap(RenderedEditRouter().dragTarget(at: start, in: context))
             XCTAssertEqual(resolved.objectID, operation == .chordResize ? .chord(chordID) : .measure(measureID))
             XCTAssertEqual(resolved.action, operation == .chordResize ? .resizeTrailing : .move)

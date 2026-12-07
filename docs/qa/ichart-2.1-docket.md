@@ -18,7 +18,7 @@ new tickets is not recorded as an explicit pass of that matrix.
 
 | Order | Ticket | Scope | Status |
 | --- | --- | --- | --- |
-| 1 | FIX-070 | Reliable measure movement and resizing | Source audit; reproduction first |
+| 1 | FIX-070 | Reliable measure movement and resizing | Implementing; native and device verification pending |
 | 2 | FIX-071 | Local chord resize handles and consistent selection | Screenshot confirmed; cause unproved |
 | 3 | FIX-072 | Fit imported chords within their actual measures | Scoped design and layout audit |
 | 4 | FIX-073 | Delete unused pages safely | Page/content ownership audit required |
@@ -42,18 +42,28 @@ one settings design so they do not create another layer of nested controls.
 resizing without making the constraint understandable. Track the two symptoms
 as separate subtasks and reproduce them independently.
 
-**Current evidence.** `ChartPaperMeasureEditing.movePaperMeasure` applies a free
-placement proposal, then calls `repairEnclosedPaperMeasures`. That repair can
-materialize an enclosed gap as another committed measure. A reverse move can
-create just such a gap. This is a source-supported candidate mechanism, not a
-runtime reproduction. Decode-time recovery still needs the existing repair.
-The movement-proposal regression compares original IDs' positions but does not
-assert equality of the final ID set/count.
+**Current evidence.** A frozen regression on unchanged production reproduced a
+backward noncolliding move adding a measure in both chart styles (18 assertion
+failures in one executed test). `repairEnclosedPaperMeasures` filled the gap
+left by an intentional move; decode called the same recovery again. The repair
+now records intentional leading gaps in paper layout and preserves them through
+move/resize proposals, split, deletion, Done and reopen. Explicit writing can
+still author a measure in that space, and unmarked legacy gaps still recover.
 
-Paper-fraction and legacy/manual-width resize routes have different validation
-and bounds. Shared-edge minimums and invalid/stale row targets can stop a drag.
-`handleMeasureResizePan` and its model operations need outcome-specific checks;
-removing every guard would endanger saved content.
+A separate native baseline reproduced a lost initial resize grip and a
+shared-edge preview exceeding the stored maximum (three executed tests failed).
+Resize admission now captures the contacted grip and Pencil origin before pan
+recognition, validates cancellation and applies symmetric neighbor limits. The
+initial combined native check passed all admission/bounds, gesture, workflow,
+performance and guidance tests, but found failures in the new native source-ink
+fixture comparisons; those passed after the fixture used the actual persistent ink setter, retaining
+all exact comparisons. A further native baseline reproduced two legacy
+preview/save cases. The unsupported fixed-margin outer-left handle is now
+hidden in older Simple/Rhythm rows, while paper/shared left handles remain.
+A committed oversized Rhythm terminal-right edit uses the existing paper
+representation without broadening stored manual widths. Final combined gates
+remain pending.
+No physical acceptance or repair of the exact photographed chart is claimed.
 
 **Required result.** A move or resize changes existing geometry without
 creating measures. Musical order changes only through the intended move. Real
@@ -316,7 +326,7 @@ does not improve readability safely, return that evidence before expanding it.
 - Route the eventual accepted **2.1** candidate through the release owner.
   Existing Apple review, paid policy, Study and parked API ownership stay intact.
 
-Next implementation: reproduce FIX-070's backward noncolliding move with exact
-measure ID/count assertions, then repair the edit path without weakening
-decode-time recovery. FIX-071 follows with the supplied handle-locality and
-selection-consistency evidence.
+Current implementation: finish FIX-070's exact-source native, portable and UI
+checks, then perform preservation-first Build 241 installation and physical
+retest. FIX-071 follows with the supplied handle-locality and selection-
+consistency evidence. Other tickets remain queued.

@@ -588,26 +588,30 @@ struct MeasureRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
                 let handles = LeadSheetMeasureResizeGeometry.handleFrames(for: displayMeasure)
                 let touchInsetX: CGFloat = -12
                 let touchInsetY: CGFloat = -10
-                targets.append(
-                    RenderedEditHitTarget(
-                        objectID: objectID,
-                        action: .resizeLeft,
-                        priority: .selectedObjectResizeHandle,
-                        frame: handles.left.insetBy(dx: touchInsetX, dy: touchInsetY),
-                        requiresSelection: true,
-                        mutationRisk: .visual
+                if LeadSheetMeasureResizeGeometry.showsLeadingResizeHandle(for: measure, in: system) {
+                    targets.append(
+                        RenderedEditHitTarget(
+                            objectID: objectID,
+                            action: .resizeLeft,
+                            priority: .selectedObjectResizeHandle,
+                            frame: handles.left.insetBy(dx: touchInsetX, dy: touchInsetY),
+                            requiresSelection: true,
+                            mutationRisk: .visual
+                        )
                     )
-                )
-                targets.append(
-                    RenderedEditHitTarget(
-                        objectID: objectID,
-                        action: .resizeRight,
-                        priority: .selectedObjectResizeHandle,
-                        frame: handles.right.insetBy(dx: touchInsetX, dy: touchInsetY),
-                        requiresSelection: true,
-                        mutationRisk: .visual
+                }
+                if LeadSheetMeasureResizeGeometry.showsTrailingResizeHandle(for: measure, in: system) {
+                    targets.append(
+                        RenderedEditHitTarget(
+                            objectID: objectID,
+                            action: .resizeRight,
+                            priority: .selectedObjectResizeHandle,
+                            frame: handles.right.insetBy(dx: touchInsetX, dy: touchInsetY),
+                            requiresSelection: true,
+                            mutationRisk: .visual
+                        )
                     )
-                )
+                }
 
                 return targets
             }
