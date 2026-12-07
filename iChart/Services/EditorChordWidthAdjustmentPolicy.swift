@@ -2,7 +2,7 @@ import Foundation
 
 // Shared model/layout operation; available to the app and the SwiftPM gate.
 enum EditorChordWidthAdjustmentPolicy {
-    static let selectionInstruction = "Drag to move · Side handles resize."
+    static let selectionInstruction = "Drag the chord to move it. Drag a handle left or right to change its width."
 
     static func canResetWidth(of chord: ChordEvent) -> Bool {
         chord.manualHorizontalScale != nil

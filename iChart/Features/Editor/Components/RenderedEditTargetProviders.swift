@@ -111,7 +111,7 @@ struct ChordRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
             system.measures.flatMap { measure in
                 chordTargets(in: measure, selection: context.selection,
                     allowsUnselectedMove: context.allowsUnselectedChordMove,
-                    protectedBodies: protectedBodies, canvasBounds: context.pageLayout.pageBounds,
+                    protectedBodies: protectedBodies, pageLayout: context.pageLayout,
                     screenPointsPerDisplayedPoint: context.screenPointsPerDisplayedPoint)
             }
         }
@@ -122,7 +122,7 @@ struct ChordRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
         selection: RenderedEditSelectionState,
         allowsUnselectedMove: Bool,
         protectedBodies: [CGRect],
-        canvasBounds: CGRect,
+        pageLayout: LeadSheetPageLayout,
         screenPointsPerDisplayedPoint: CGFloat
     ) -> [RenderedEditHitTarget] {
         guard measure.sourceMeasureID != nil else {
@@ -164,8 +164,7 @@ struct ChordRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
             }
 
             let controlFrames = LeadSheetChordEditOverlayGeometry.controlFrames(for: chordLayout,
-                within: canvasBounds, avoiding: protectedBodies,
-                screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint)
+                in: pageLayout, screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint)
             let controlOutset = LeadSheetChordEditOverlayGeometry.controlHitOutset / max(0.05, screenPointsPerDisplayedPoint)
             targets.append(
                 RenderedEditHitTarget(
@@ -176,7 +175,7 @@ struct ChordRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
                         edge: .leading, screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint),
                     requiresSelection: true,
                     mutationRisk: .visual,
-                    excludedFrames: protectedBodies
+                    excludedFrames: bodyExclusions(protectedBodies, allowingVisibleGrip: controlFrames.leadingResize)
                 )
             )
             targets.append(
@@ -199,13 +198,30 @@ struct ChordRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
                         edge: .trailing, screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint),
                     requiresSelection: true,
                     mutationRisk: .visual,
-                    excludedFrames: protectedBodies
+                    excludedFrames: bodyExclusions(protectedBodies, allowingVisibleGrip: controlFrames.trailingResize)
                 )
             )
 
             return targets
         }
     }
+
+    private func bodyExclusions(_ bodies: [CGRect], allowingVisibleGrip grip: CGRect) -> [CGRect] {
+        // A fully crowded local fallback may paint the grip over another
+        // glyph. Only its visible rectangle wins there; the generous halo
+        // still yields to every neighboring body outside the painted grip.
+        bodies.flatMap { body -> [CGRect] in
+            let overlap = body.intersection(grip)
+            guard !overlap.isNull, !overlap.isEmpty else { return [body] }
+            return [
+                CGRect(x: body.minX, y: body.minY, width: body.width, height: overlap.minY - body.minY),
+                CGRect(x: body.minX, y: overlap.maxY, width: body.width, height: body.maxY - overlap.maxY),
+                CGRect(x: body.minX, y: overlap.minY, width: overlap.minX - body.minX, height: overlap.height),
+                CGRect(x: overlap.maxX, y: overlap.minY, width: body.maxX - overlap.maxX, height: overlap.height)
+            ].filter { $0.width > 0 && $0.height > 0 }
+        }
+    }
+
 }
 
 struct CommittedChordBarlineRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {

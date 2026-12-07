@@ -1626,11 +1626,16 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             // after a neighbor, meter or layout edit. Ink/timestamp echoes do
             // not change that geometry and must leave the active resize alone.
             let resizedMeasureGeometryChanged = resizingMeasure != nil && layoutChanged
+            // Resize captures the chord's owner, width and page geometry at
+            // contact. A surviving ID does not make that snapshot safe after a
+            // layout/ownership edit. Ink and timestamp echoes stay compatible.
+            let resizingChord = activeChordResizeDrag ?? admittedChordResizeDrag
+            let resizedChordGeometryChanged = resizingChord != nil && layoutChanged
             let movedMarkerWasRemoved = activeRoadmapMarkerEditDrag.map {
                 chart.id != oldValue.id || chart.roadmapObject(id: $0.markerID) == nil
             } ?? false
             if chart.id != oldValue.id || resizedMeasureWasRemoved
-                || resizedMeasureGeometryChanged || movedMarkerWasRemoved {
+                || resizedMeasureGeometryChanged || resizedChordGeometryChanged || movedMarkerWasRemoved {
                 cancelRenderedObjectGesture()
             }
             if !endingEditInteraction.isCompatible(chart: chart, pageLayout: pageLayout,

@@ -18,7 +18,7 @@ new tickets is not recorded as an explicit pass of that matrix.
 | Order | Ticket | Scope | Status |
 | --- | --- | --- | --- |
 | 1 | FIX-070 | Reliable measure movement and resizing | Accepted on physical iPad in both styles, Build 241 |
-| 2 | FIX-071 | Local chord resize handles and consistent selection | Screenshot confirmed; cause unproved |
+| 2 | FIX-071 | Local chord resize handles and consistent selection | Reproduced natively; local Build 242 repair in progress |
 | 3 | FIX-072 | Fit imported chords within their actual measures | Scoped design and layout audit |
 | 4 | FIX-073 | Delete unused pages safely | Page/content ownership audit required |
 | 5 | FIX-074 | Keyboard-only chord editing and search | Shared input policy inventory complete |
@@ -88,16 +88,27 @@ concurrent-edit rejection and historical decode recovery covered.
 
 **Visible evidence.** In the user's supplied screenshot, an outlined chord in
 the third system has handles reaching into the first and fifth systems. The
-context toolbar labels a different chord from the outlined one. The screenshot
-does not identify its binary build. It confirms the UI defect, not its cause.
-The original image and chart content remain private and are not committed.
+C7 in the context toolbar is a generic chord pictograph, not the selected
+chord's value; the screenshot does not prove a selection-ID mismatch. The
+original image and chart content remain private and are not committed.
 
-**Current evidence.** Drawing, routed hit targets and resize previews already
-share `LeadSheetChordEditOverlayGeometry`. Its obstacle avoidance considers
-chord bodies across the layout and chooses vertical alternatives within page
-bounds, without a same-system distance limit. This is a candidate for remote
-handles, not proof of a general coordinate-conversion defect. Selection state
-and stale overlay snapshots need a separate trace.
+**Current evidence.** On unchanged production based on
+`0bcbf0e6d24f0e14632d499ec005e965ca6abc5c`, seven native regression tests
+executed: one passed, six failed, zero skipped (81 assertion failures).
+Actual compact layouts reproduced distant grips, and later-page stress geometry
+reproduced targets outside the owning paper. The global vertical-only obstacle
+search has no local displacement limit. Separate installed-delegate tests
+proved that a pending or active resize can survive a geometry/owner change and
+write its old placement back. The ink/timestamp-only echo control passed.
+
+The scoped repair bounds handle placement near the selected glyph on its own
+paper, considers nearby horizontal alternatives and shares the same geometry
+between drawing and routing. The visible grip remains reachable in unavoidable
+crowding without taking over neighboring bodies through its padded halo.
+Geometry changes cancel the captured resize; compatible persistence-only echoes
+retain it. The toolbar will show the actual displayed chord instead of static
+C7 artwork. Matching width guidance is updated. Final gates and physical
+acceptance remain pending; see [the verification record](fix-071-chord-handles.md).
 
 **Required result.** Small, reachable handles stay near the selected chord.
 The toolbar, outline, hit target, drag preview and final edit all refer to the

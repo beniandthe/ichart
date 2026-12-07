@@ -5,7 +5,7 @@ import XCTest
 final class EditorCommandLayoutPolicyTests: XCTestCase {
     func testSelectedChordWidthControlIsContextualAndUsesTheSafeResetPolicy() throws {
         XCTAssertEqual(EditorChordWidthAdjustmentPolicy.selectionInstruction,
-                       "Drag to move · Side handles resize.")
+                       "Drag the chord to move it. Drag a handle left or right to change its width.")
         let projectRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let editor = try String(contentsOf: projectRoot.appendingPathComponent("iChart/Features/Editor/EditorView.swift"))
@@ -13,6 +13,20 @@ final class EditorCommandLayoutPolicyTests: XCTestCase {
         XCTAssertTrue(editor.contains("title: \"Reset Width\""))
         XCTAssertTrue(editor.contains("action: resetSelectedChordWidth"))
         XCTAssertTrue(editor.contains(".accessibilityHint(EditorChordWidthAdjustmentPolicy.selectionInstruction)"))
+        let selectedLabelStart = try XCTUnwrap(editor.range(of: "private var selectedRenderedEditLabel: some View {"))
+        let selectedLabelEnd = try XCTUnwrap(editor.range(of: "private var measureToolControls: some View {",
+            range: selectedLabelStart.upperBound..<editor.endIndex))
+        let selectedLabel = String(editor[selectedLabelStart.upperBound..<selectedLabelEnd.lowerBound])
+        XCTAssertTrue(selectedLabel.contains("if let chord = selectedChord {"))
+        XCTAssertTrue(selectedLabel.contains("chart.displayedChordSymbol(for: chord,"))
+        XCTAssertTrue(selectedLabel.contains("in: chart.measureContainingChordEvent(id: chord.id)?.id).displayText"))
+        XCTAssertTrue(selectedLabel.contains("Text(displayedChordText)"))
+        XCTAssertTrue(selectedLabel.contains(".font(.headline)"))
+        XCTAssertTrue(selectedLabel.contains(".fixedSize(horizontal: false, vertical: true)"))
+        XCTAssertTrue(selectedLabel.contains(".accessibilityLabel(\"Selected chord\")"))
+        XCTAssertTrue(selectedLabel.contains(".accessibilityValue(displayedChordText)"))
+        XCTAssertTrue(selectedLabel.contains(".accessibilityIdentifier(\"editor-selected-chord\")"))
+        XCTAssertFalse(selectedLabel.contains("EditorPictographLabel(title: \"Chord\", pictograph: .chord)"))
         XCTAssertTrue(editor.contains("EditorChordWidthAdjustmentPolicy.resetWidth("))
         XCTAssertTrue(editor.contains("for: selectedChordID, in: &chart, pageSize: latestEditorContentSize"))
         XCTAssertEqual(EditorCommandLayoutPolicy.primaryDestinations, [.select, .chords, .ink, .measures, .repeats])

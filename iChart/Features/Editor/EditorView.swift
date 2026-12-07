@@ -2597,8 +2597,17 @@ struct EditorView: View {
 
     @ViewBuilder
     private var selectedRenderedEditLabel: some View {
-        if selectedChord != nil {
-            EditorPictographLabel(title: "Chord", pictograph: .chord)
+        if let chord = selectedChord {
+            let displayedChordText = chart.displayedChordSymbol(for: chord,
+                in: chart.measureContainingChordEvent(id: chord.id)?.id).displayText
+            Text(displayedChordText)
+                .font(.headline)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 160, alignment: .leading)
+                .accessibilityLabel("Selected chord")
+                .accessibilityValue(displayedChordText)
+                .accessibilityIdentifier("editor-selected-chord")
                 .accessibilityHint(EditorChordWidthAdjustmentPolicy.selectionInstruction)
         } else if selectedCommittedBarlineMeasureID != nil {
             EditorPictographLabel(title: "Barline", pictograph: .barline)

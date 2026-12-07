@@ -42,18 +42,25 @@ enum LeadSheetChordEditOverlayGeometry {
     static func controlFrames(for chordLayout: LeadSheetChordLayout,
         in pageLayout: LeadSheetPageLayout,
         screenPointsPerDisplayedPoint: CGFloat = 1) -> LeadSheetChordEditControlFrames {
-        controlFrames(for: chordLayout, within: pageLayout.pageBounds,
-            avoiding: pageLayout.systems.flatMap(\.measures).flatMap(\.chordLayouts)
-                .filter { $0.id != chordLayout.id }.map { bodySelectionFrame(for: $0) },
+        let owner = pageLayout.systems.first { system in
+            system.measures.contains { $0.chordLayouts.contains { $0.id == chordLayout.id } }
+        }
+        let center = CGPoint(x: chordLayout.frame.midX, y: chordLayout.frame.midY)
+        let paper = owner.map { pageLayout.paperFrame(for: $0) }
+            ?? pageLayout.paperFrame(containing: center) ?? pageLayout.paperFrame
+        let otherBodies = pageLayout.systems
+            .filter { pageLayout.paperFrame(for: $0) == paper }
+            .flatMap(\.measures).flatMap(\.chordLayouts)
+            .filter { $0.id != chordLayout.id }.map { bodySelectionFrame(for: $0) }
+        return controlFrames(for: chordLayout, within: paper, avoiding: otherBodies,
             screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint)
     }
 
     static func resizeHitFrame(for control: CGRect, edge: ActiveChordResizeDrag.Edge,
         screenPointsPerDisplayedPoint: CGFloat = 1) -> CGRect {
         let outset = controlHitOutset / max(0.05, screenPointsPerDisplayedPoint)
-        // Keep the generous target on the outside of the glyph instead of
-        // padding back across its move/select body. The visible grip stays
-        // directly beside the rendered edge.
+        // Keep the generous halo on the outside of the grip instead of
+        // padding back across the selected glyph's move/select body.
         return CGRect(x: edge == .leading ? control.minX - 2 * outset : control.minX,
             y: control.minY - outset, width: control.width + 2 * outset,
             height: control.height + 2 * outset)
@@ -76,45 +83,137 @@ enum LeadSheetChordEditOverlayGeometry {
                 canvasBounds.maxY - size - outset)
         }
         let deleteHit = delete.insetBy(dx: -outset, dy: -outset)
-        let protected = [editFrame] + otherBodies + [deleteHit]
 
-        func placedHandle(edge: ActiveChordResizeDrag.Edge, avoiding occupied: [CGRect]) -> CGRect {
-            var preferred = CGRect(x: edge == .leading ? editFrame.minX - gap - size : editFrame.maxX + gap,
+        func placedHandle(edge: ActiveChordResizeDrag.Edge, avoiding controls: [CGRect]) -> CGRect {
+            let edgeX = edge == .leading ? editFrame.minX : editFrame.maxX
+            var preferred = CGRect(x: edge == .leading ? edgeX - gap - size : edgeX + gap,
                 y: editFrame.midY - size / 2, width: size, height: size)
-            if let canvasBounds, canvasBounds.width >= size + 2 * outset {
-                // An edge grip may need to lift above the glyph, but its full
-                // touch target must remain on the page even at a paper edge.
-                let minimumX = canvasBounds.minX + (edge == .leading ? 2 * outset : 0)
-                let maximumX = canvasBounds.maxX - size - (edge == .trailing ? 2 * outset : 0)
-                preferred.origin.x = min(max(preferred.minX, minimumX), maximumX)
-            }
-            let hit = resizeHitFrame(for: preferred, edge: edge, screenPointsPerDisplayedPoint: scale)
-            let obstacles = occupied.filter { $0.minX < hit.maxX && $0.maxX > hit.minX }
-            var ys = [preferred.minY]
-            for obstacle in obstacles {
-                ys.append(obstacle.minY - size - outset - gap)
-                ys.append(obstacle.maxY + outset + gap)
-            }
+            // Clamp before bounding the search. A long glyph can extend off
+            // paper; its reachable grip still belongs on this sheet's edge.
             if let canvasBounds {
-                ys.append(canvasBounds.minY + outset)
-                ys.append(canvasBounds.maxY - size - outset)
+                if canvasBounds.width >= size + 2 * outset {
+                    let minimumX = canvasBounds.minX + (edge == .leading ? 2 * outset : 0)
+                    let maximumX = canvasBounds.maxX - size - (edge == .trailing ? 2 * outset : 0)
+                    preferred.origin.x = min(max(preferred.minX, minimumX), maximumX)
+                }
+                if canvasBounds.height >= size + 2 * outset {
+                    preferred.origin.y = min(max(preferred.minY, canvasBounds.minY + outset),
+                        canvasBounds.maxY - size - outset)
+                }
             }
-            ys.sort { lhs, rhs in
-                let leftDistance = abs(lhs - preferred.minY)
-                let rightDistance = abs(rhs - preferred.minY)
-                return leftDistance == rightDistance ? lhs < rhs : leftDistance < rightDistance
+            // Search around this grip, never up and down the whole document.
+            // A very tall selected body may need extra vertical clearance;
+            // otherwise the centers remain within 64 screen points.
+            let horizontalDistance = 64 / scale
+            let verticalDistance = max(64 / scale, editFrame.height / 2 + size / 2 + outset)
+            var minimumX = preferred.minX - horizontalDistance
+            var maximumX = preferred.minX + horizontalDistance
+            var minimumY = preferred.minY - verticalDistance
+            var maximumY = preferred.minY + verticalDistance
+            if let canvasBounds {
+                minimumX = max(minimumX, canvasBounds.minX + (edge == .leading ? 2 * outset : 0))
+                maximumX = min(maximumX, canvasBounds.maxX - size - (edge == .trailing ? 2 * outset : 0))
+                minimumY = max(minimumY, canvasBounds.minY + outset)
+                maximumY = min(maximumY, canvasBounds.maxY - size - outset)
             }
-            for y in ys {
-                let candidate = CGRect(x: preferred.minX, y: y, width: size, height: size)
-                let target = resizeHitFrame(for: candidate, edge: edge, screenPointsPerDisplayedPoint: scale)
-                if let canvasBounds, !canvasBounds.contains(target) { continue }
-                if !obstacles.contains(where: { $0.intersects(target) }) { return candidate }
+            // On-paper glyphs also keep the grip near its rendered edge. If
+            // that edge is far outside paper, retain the clamped local search.
+            let edgeMinimumX = max(minimumX, edgeX - horizontalDistance - size / 2)
+            let edgeMaximumX = min(maximumX, edgeX + horizontalDistance - size / 2)
+            if edgeMinimumX <= edgeMaximumX {
+                minimumX = edgeMinimumX
+                maximumX = edgeMaximumX
             }
-            return preferred
+            guard minimumX <= maximumX, minimumY <= maximumY else { return preferred }
+            func clampedX(_ x: CGFloat) -> CGFloat { min(max(x, minimumX), maximumX) }
+            func clampedY(_ y: CGFloat) -> CGFloat { min(max(y, minimumY), maximumY) }
+            preferred.origin = CGPoint(x: clampedX(preferred.minX), y: clampedY(preferred.minY))
+            let hardObstacles = [editFrame, deleteHit] + controls
+            let searchEnvelope = CGRect(
+                x: minimumX - (edge == .leading ? 2 * outset : 0), y: minimumY - outset,
+                width: maximumX - minimumX + size + 2 * outset,
+                height: maximumY - minimumY + size + 2 * outset)
+            let neighbors = otherBodies.filter { $0.intersects(searchEnvelope) }
+            func hit(_ frame: CGRect) -> CGRect {
+                resizeHitFrame(for: frame, edge: edge, screenPointsPerDisplayedPoint: scale)
+            }
+            func isUsable(_ frame: CGRect) -> Bool {
+                let target = hit(frame)
+                let overlapsBodyHorizontally = target.minX < editFrame.maxX && target.maxX > editFrame.minX
+                if abs(frame.midY - editFrame.midY) > 64 / scale + 0.0001,
+                   !overlapsBodyHorizontally {
+                    // Extra vertical travel is for clearing a tall selected
+                    // body, never for escaping neighboring systems.
+                    return false
+                }
+                return (canvasBounds?.contains(target) ?? true)
+                    && !hardObstacles.contains { $0.intersects(target) }
+            }
+            if isUsable(preferred), !neighbors.contains(where: { $0.intersects(hit(preferred)) }) {
+                return preferred
+            }
+
+            var xs = [preferred.minX, minimumX, maximumX]
+            var ys = [preferred.minY, minimumY, maximumY]
+            for obstacle in hardObstacles + neighbors {
+                // Full-target clearances and visible-center clearances let a
+                // local horizontal corridor work when compact row gaps cannot.
+                xs.append(clampedX(obstacle.minX - gap - size - (edge == .trailing ? 2 * outset : 0)))
+                xs.append(clampedX(obstacle.maxX + gap + (edge == .leading ? 2 * outset : 0)))
+                xs.append(clampedX(obstacle.minX - gap - size / 2))
+                xs.append(clampedX(obstacle.maxX + gap - size / 2))
+                ys.append(clampedY(obstacle.minY - size - outset - gap))
+                ys.append(clampedY(obstacle.maxY + outset + gap))
+                ys.append(clampedY(obstacle.minY - gap - size / 2))
+                ys.append(clampedY(obstacle.maxY + gap - size / 2))
+            }
+            var candidates = [CGRect]()
+            for x in Set(xs) {
+                for y in Set(ys) {
+                    let candidate = CGRect(x: x, y: y, width: size, height: size)
+                    if isUsable(candidate) { candidates.append(candidate) }
+                }
+            }
+            func distance(_ frame: CGRect) -> CGFloat {
+                let dx = frame.midX - preferred.midX
+                let dy = frame.midY - preferred.midY
+                return dx * dx + dy * dy
+            }
+            candidates.sort { lhs, rhs in
+                let leftDistance = distance(lhs)
+                let rightDistance = distance(rhs)
+                if leftDistance != rightDistance { return leftDistance < rightDistance }
+                if lhs.minY != rhs.minY { return lhs.minY < rhs.minY }
+                return lhs.minX < rhs.minX
+            }
+            var fallback: CGRect?
+            var fallbackCenterBlocked = true
+            var fallbackOverlap = CGFloat.greatestFiniteMagnitude
+            for candidate in candidates {
+                let target = hit(candidate)
+                let overlaps = neighbors.filter { $0.intersects(target) }
+                if overlaps.isEmpty { return candidate }
+                let center = CGPoint(x: candidate.midX, y: candidate.midY)
+                let centerBlocked = overlaps.contains { $0.contains(center) }
+                let overlap = overlaps.reduce(CGFloat.zero) { area, body in
+                    let intersection = body.intersection(target)
+                    return area + intersection.width * intersection.height * scale * scale
+                }
+                // If every nearby corridor is crowded, keep the control local.
+                // Prefer a clear visible center, then the least covered halo;
+                // distance ordering resolves equal coverage deterministically.
+                if fallback == nil || (fallbackCenterBlocked && !centerBlocked)
+                    || (fallbackCenterBlocked == centerBlocked && overlap < fallbackOverlap - 0.001) {
+                    fallback = candidate
+                    fallbackCenterBlocked = centerBlocked
+                    fallbackOverlap = overlap
+                }
+            }
+            return fallback ?? preferred
         }
-        let leading = placedHandle(edge: .leading, avoiding: protected)
+        let leading = placedHandle(edge: .leading, avoiding: [])
         let leadingHit = resizeHitFrame(for: leading, edge: .leading, screenPointsPerDisplayedPoint: scale)
-        let trailing = placedHandle(edge: .trailing, avoiding: protected + [leadingHit])
+        let trailing = placedHandle(edge: .trailing, avoiding: [leadingHit])
         return LeadSheetChordEditControlFrames(delete: delete,
             leadingResize: leading, trailingResize: trailing)
     }
