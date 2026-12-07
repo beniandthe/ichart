@@ -251,7 +251,9 @@ struct RecognitionStudyCaptureHTTPClient: Sendable {
         clientRequestID: UUID,
         accessToken: String,
         trustedPublicKeysByID: [String: Data],
-        validationUnixSeconds: Int64,
+        validationClock: @Sendable () -> Int64 = {
+            Int64(Date().timeIntervalSince1970)
+        },
         actualBundleIdentifier: String,
         actualBuildNumber: String
     ) async throws -> RecognitionStudyCaptureGrantHTTPResult {
@@ -291,7 +293,9 @@ struct RecognitionStudyCaptureHTTPClient: Sendable {
         let verifiedGrant = try RecognitionStudyVerifiedCaptureGrant.verify(
             grant,
             trustedPublicKeysByID: trustedPublicKeysByID,
-            validationUnixSeconds: validationUnixSeconds,
+            // A newly issued grant can begin during the awaited request. Use
+            // the receiving clock, not a timestamp taken before network work.
+            validationUnixSeconds: validationClock(),
             actualBundleIdentifier: actualBundleIdentifier,
             actualBuildNumber: actualBuildNumber
         )

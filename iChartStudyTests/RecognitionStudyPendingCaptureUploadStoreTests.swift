@@ -1,8 +1,38 @@
 import Foundation
 import XCTest
+#if canImport(Darwin)
+import Darwin
+#endif
 @testable import RecognitionStudy
 
 final class RecognitionStudyPendingCaptureUploadStoreTests: XCTestCase {
+    #if canImport(Darwin)
+    func testBootstrapEnqueueAndReopenIgnoreUnrelatedErrno() async throws {
+        let fixture = try makeFixture(x: 1)
+        for unrelatedError in [ENOATTR, EAGAIN, ENOENT] {
+            for _ in 0..<3 {
+                let root = try temporaryRoot()
+                let hooks = RecognitionStudyPendingCaptureUploadStoreHooks(
+                    observePolicyRequest: { request in
+                        if case .synchronize = request { errno = unrelatedError }
+                    }
+                )
+                let store = try await RecognitionStudyPendingCaptureUploadStore.open(
+                    rootDirectory: root, hooks: hooks
+                )
+                _ = try await store.enqueue(
+                    fixture.upload, enqueuedAtUnixMilliseconds: 1_800_000_200_100
+                )
+                let reopened = try await RecognitionStudyPendingCaptureUploadStore.open(
+                    rootDirectory: root, hooks: hooks
+                )
+                let recovered = try await reopened.pendingUploads()
+                XCTAssertEqual(recovered, [fixture.upload])
+            }
+        }
+    }
+    #endif
+
     func testExactPreparedUploadRoundTripsWithProtectedNoBackupStorage() async throws {
         let root = try temporaryRoot()
         let control = PendingStoreTestControl()
