@@ -522,6 +522,8 @@ final class MeasureResizeAdmissionTests: XCTestCase {
         var original = Chart.blank(title: "Wide open legacy measure", measureCount: 1,
             layoutStyle: .rhythmSectionSheet)
         original.hasCompletedInitialSetup = true
+        original.systems[0].measures[0].authoringState = .open
+        XCTAssertEqual(original.measures[0].authoringState, .open)
         let host = mount(original, documentWidth: 1_376)
         defer { host.close() }
         let id = original.measures[0].id
@@ -533,6 +535,7 @@ final class MeasureResizeAdmissionTests: XCTestCase {
             $0.measures.contains { $0.sourceMeasureID == id }
         })
         let sourceMeasure = try XCTUnwrap(system.measures.first { $0.sourceMeasureID == id })
+        XCTAssertTrue(sourceMeasure.isOpen)
         XCTAssertFalse(LeadSheetMeasureResizeGeometry.showsTrailingResizeHandle(for: sourceMeasure, in: system),
             "An oversized open legacy body must hide the grip whose edit cannot be committed")
         let context = RenderedEditContext(pageLayout: page, layoutStyle: original.layoutStyle,
