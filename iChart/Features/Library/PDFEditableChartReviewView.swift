@@ -610,9 +610,9 @@ enum PDFImportedCueReviewPresentation {
 
     static func importDetails(layoutStyle: ChartLayoutStyle = .simpleChordSheet,
                               hasCues: Bool, hasRepeatRanges: Bool) -> [String] {
-        var paragraphs = ["Saves a \(layoutStyle.displayText) in 4/4 with changes evenly spaced in each measure.",
+        var paragraphs = ["Saves a \(layoutStyle.displayText) in 4/4 with chord changes evenly spaced in time within each measure.",
             "Measures and chords keep their order. Spacing and row wrapping follow the chosen style.",
-            "Newly converted chords fit their measure slots by changing width while keeping their height. Manual width choices take priority; Reset Width restores automatic fitting at the chosen position."]
+            "New PDF conversion rows use the available width before chords are narrowed. Chords use the available measure space, then narrow only if needed; their height stays unchanged. Manual chord width choices take priority; Reset Width restores automatic fitting at the chosen position."]
         if layoutStyle == .rhythmSectionSheet {
             paragraphs.append("Rhythm Section Sheet adds a staff for your own notes and rhythms. Printed PDF notes and rhythms are not imported.")
         }

@@ -228,7 +228,8 @@ struct PDFEditableChartDraft: Sendable {
             }
             return ChartSystem(id: UUID(), index: rowIndex,
                 spacingMode: measureDefaults.systemSpacingMode,
-                lineBreakRule: rowIndex == 0 ? .automatic : .forced, measures: measures)
+                lineBreakRule: rowIndex == 0 ? .automatic : .forced, measures: measures,
+                usesImportedFullRowWidth: true)
         }
         func measureID(at location: PDFImportedMeasureLocation) throws -> UUID {
             guard chart.systems.indices.contains(location.rowIndex),

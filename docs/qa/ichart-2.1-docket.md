@@ -19,7 +19,7 @@ new tickets is not recorded as an explicit pass of that matrix.
 | --- | --- | --- | --- |
 | 1 | FIX-070 | Reliable measure movement and resizing | Accepted on physical iPad in both styles, Build 241 |
 | 2 | FIX-071 | Chord-box-attached resize handles and consistent selection | Attached Build 243 controls accepted; closed December 7, 2026 |
-| 3 | FIX-072 | Fit imported chords within their actual measures | Build 244 implementation; source and device verification in progress |
+| 3 | FIX-072 | Fit imported chords within their actual measures | Build 245 row-width repair: 18 focused checks passed; final gates and physical retest pending |
 | 4 | FIX-073 | Delete unused pages safely | Page/content ownership audit required |
 | 5 | FIX-074 | Keyboard-only chord editing and search | Shared input policy inventory complete |
 | 6 | FIX-075 | Show measure Quick Actions only for a real selection | Selection and layout audit complete |
@@ -121,8 +121,8 @@ exact-source QA receipts.
 **Problem.** Imported measures can contain visibly colliding chord symbols.
 The supplied screenshot also shows this crowding.
 
-**Current evidence.** `PDFEditableChartDraft.makeChart` creates ordinary chord
-events. Layout and renderer deliberately retain natural glyph size or an
+**Original evidence, before Build 244.** `PDFEditableChartDraft.makeChart`
+created ordinary chord events. Layout and renderer deliberately retain natural glyph size or an
 explicit manual compression; existing tests prohibit general neighbor-driven
 resizing. Restoring old collision-box trimming alone will not work because
 resolved glyph widths replace those boxes later.
@@ -139,6 +139,16 @@ Preserve symbols, order, beats, measure membership and source PDF. Explicit
 manual width overrides win and survive reopening. Define a readable minimum:
 if shrinking cannot resolve a bar safely, offer a clear review/layout outcome
 instead of silently making text illegible or changing bar boundaries.
+
+**Build 245 follow-up, pending.** Retain Build 244's fitting and verification
+history. New conversions should use available row width before narrowing chords.
+Persist optional row intent independently of chord edits; nil legacy intent and
+explicit manual measure geometry retain their existing behavior. Manual glyph
+choices still win, and source PDF and musical data remain protected. The initial
+RED executed three methods, with one pass and two failures: a real width/paint
+failure and a transient UUID fixture comparison. The bounded fixture correction passed. The combined repair passed 18 focused
+checks; final regression, signing and physical verification remain pending. No
+physical acceptance is claimed. See `docs/qa/fix-072-import-row-width-245.md`.
 
 **Start here.** `iChart/Services/PDFEditableChartDraft.swift`,
 `PDFChartReviewPreview.swift`, `LeadSheetPageLayout.swift`,
@@ -330,6 +340,8 @@ does not improve readability safely, return that evidence before expanding it.
   Existing Apple review, paid policy, Study and parked API ownership stay intact.
 
 Current docket: FIX-070 and the Build 243 attached controls for FIX-071 are
-accepted. FIX-072 imported-chord fitting is implemented for the local Build 244
-candidate; automated and physical verification remain separate. Other tickets
-remain queued. See `docs/qa/fix-072-import-chord-fitting.md`.
+accepted. Build 244 imported-chord fitting and its evidence remain retained.
+FIX-072 stays open for the Build 245 row-width follow-up; final checks, device
+preservation and user retest are pending. Other tickets remain queued. See
+`docs/qa/fix-072-import-chord-fitting.md` and
+`docs/qa/fix-072-import-row-width-245.md`.

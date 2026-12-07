@@ -2569,12 +2569,13 @@ enum LeadSheetPageLayoutEngine {
 
         let metrics = visualPolicy.metrics
         if chart.layoutStyle == .simpleChordSheet {
-            return simpleChordSheetSystemPlans(
+            let plans = simpleChordSheetSystemPlans(
                 for: chart,
                 maxSystemWidth: maxSystemWidth,
                 metrics: metrics,
                 visualPolicy: visualPolicy
             )
+            return importedPlansUsingAvailableRowWidth(plans, chart: chart, maxSystemWidth: maxSystemWidth)
         }
 
         var plans: [PackedLeadSheetSystemPlan] = []
@@ -2683,9 +2684,62 @@ enum LeadSheetPageLayoutEngine {
         } ? standardizedPlans : standardizedRhythmSectionSystemPlans(
             packingPlans, maxSystemWidth: maxSystemWidth, measureWidthScale: metrics.measureWidthScale
         )
-        return rhythmSectionPlansJoiningFittingSingletons(standardizedPlans,
+        let joinedPlans = rhythmSectionPlansJoiningFittingSingletons(standardizedPlans,
             packingPlans: standardizedPackingPlans,
             maxSystemWidth: maxSystemWidth, forcedBreakStartIDs: forcedBreakStartIDs)
+        return importedPlansUsingAvailableRowWidth(joinedPlans, chart: chart, maxSystemWidth: maxSystemWidth)
+    }
+
+    /// Imported rows opt into using their available paper width before chord
+    /// fitting. The persisted row intent survives chord edits; it never depends
+    /// on whether the row's current chords have manual sizes or positions.
+    private static func importedPlansUsingAvailableRowWidth(_ plans: [PackedLeadSheetSystemPlan],
+        chart: Chart, maxSystemWidth: CGFloat) -> [PackedLeadSheetSystemPlan] {
+        guard !chart.usesPaperMeasureLayout, maxSystemWidth.isFinite, maxSystemWidth > 0 else { return plans }
+        let sourceRows = importedSourceRowByMeasureID(in: chart)
+        guard !sourceRows.isEmpty else { return plans }
+
+        return plans.map { plan in
+            guard importedRowHasAutomaticWidth(plan.measures, sourceRows: sourceRows),
+                  plan.leadingSignatureWidth.isFinite else { return plan }
+            let availableBodyWidth = maxSystemWidth - plan.leadingSignatureWidth - systemTrailingPadding
+            let currentBodyWidth = plan.measures.reduce(CGFloat.zero) { $0 + $1.width }
+            guard availableBodyWidth.isFinite, currentBodyWidth.isFinite, currentBodyWidth > 0,
+                  availableBodyWidth - currentBodyWidth > 0.001 else { return plan }
+
+            let scale = availableBodyWidth / currentBodyWidth
+            var expanded = plan
+            for index in expanded.measures.indices { expanded.measures[index].width *= scale }
+            expanded.frameWidth = maxSystemWidth
+            return expanded
+        }
+    }
+
+    private static func importedSourceRowByMeasureID(in chart: Chart) -> [UUID: UUID] {
+        var result: [UUID: UUID] = [:]
+        for system in chart.systems where system.usesImportedFullRowWidth == true {
+            for measure in system.measures { result[measure.id] = system.id }
+        }
+        return result
+    }
+
+    private static func importedRowHasAutomaticWidth(_ measures: [PackedLeadSheetMeasurePlan],
+        sourceRows: [UUID: UUID]) -> Bool {
+        // Rhythm packing has flattened the source systems. Every member must
+        // belong to one opted-in row, with no explicit measure geometry. The
+        // same check controls Simple's open-tail behavior and final expansion.
+        var sourceRowID: UUID?
+        for item in measures {
+            guard let measure = item.measure, let owner = sourceRows[measure.id],
+                  sourceRowID == nil || sourceRowID == owner,
+                  item.paperStartFraction == nil,
+                  measure.manualLayoutWidth == nil, measure.paperLayout == nil,
+                  !measure.usesDrawnRhythmTailWidth, measure.drawnRhythmTailLayoutWidth == nil,
+                  measure.rhythmSectionSplitLayoutSource == nil, measure.rhythmFittedRowID == nil,
+                  item.width.isFinite, item.width > 0 else { return false }
+            sourceRowID = owner
+        }
+        return sourceRowID != nil
     }
 
     private static func paperSystemPlans(
@@ -2923,6 +2977,7 @@ enum LeadSheetPageLayoutEngine {
             chart.layoutStyle.profile.measureDefaults.preferredMeasuresPerSystem
         )
         let standardMeasureWidth = bodyWidth / CGFloat(preferredMeasuresPerSystem)
+        let importedSourceRows = importedSourceRowByMeasureID(in: chart)
         var plans: [PackedLeadSheetSystemPlan] = []
 
         func appendPlan(for measures: [Measure], id: UUID) {
@@ -2938,9 +2993,14 @@ enum LeadSheetPageLayoutEngine {
             let totalTargetWidth = max(1, targetWidths.reduce(0, +))
             let fitScale = min(1, bodyWidth / totalTargetWidth)
             let resolvedWidths = targetWidths.map { $0 * fitScale }
+            let keepsImportedRowProportions = importedRowHasAutomaticWidth(
+                zip(measures, resolvedWidths).map { measure, width in
+                    PackedLeadSheetMeasurePlan(measure: measure, chordInkTargetMeasureID: measure.id, width: width)
+                }, sourceRows: importedSourceRows)
             var openLaneResolvedWidths = resolvedWidths
             var resolvedBodyWidth = openLaneResolvedWidths.reduce(0, +)
-            if let lastMeasure = measures.last,
+            if !keepsImportedRowProportions,
+               let lastMeasure = measures.last,
                lastMeasure.authoringState == .open,
                resolvedBodyWidth < bodyWidth - 0.001,
                let lastIndex = openLaneResolvedWidths.indices.last {
@@ -3877,17 +3937,14 @@ enum LeadSheetPageLayoutEngine {
         var fixedBounds = Dictionary(uniqueKeysWithValues: locations.filter { !$0.layout.usesAutomaticImportedFit }
             .map { ($0.layout.id, paintedBounds($0.layout)) })
         let gap = ImportedChordAutomaticFitPolicy.minimumGap
-        var resolved = measures
-        for (index, location) in locations.enumerated() where location.layout.usesAutomaticImportedFit {
-            var layout = location.layout
-            let measure = measures[location.measure]
+        func availableInterval(for measureIndex: Int) -> (minimumX: CGFloat, maximumX: CGFloat) {
+            let measure = measures[measureIndex]
             let guide = LeadSheetChordPlacementGuidePolicy.guideFrame(referenceFrame: measure.chordBandFrame,
                 leadingRepeatMarkerMaxX: measure.repeatMarkerLayouts.filter { $0.edge == .leading }
                     .map(\.occupiedFrame.maxX).max(), meterChangeFrame: measure.meterChangeFrame)
-            let anchorX = layout.frame.minX
-            var minimumX = guide.minX
+            let minimumX = guide.minX
             var maximumX = guide.maxX
-            let nextMeasureIndex = location.measure + 1
+            let nextMeasureIndex = measureIndex + 1
             let nextMeasure = measures.indices.contains(nextMeasureIndex) ? measures[nextMeasureIndex] : nil
             let boundaryLeft: CGFloat?
             #if canImport(UIKit)
@@ -3918,6 +3975,84 @@ enum LeadSheetPageLayoutEngine {
             }
             #endif
             if let boundaryLeft { maximumX = min(maximumX, boundaryLeft - gap) }
+            return (minimumX, maximumX)
+        }
+        func hasGap(_ first: CGRect, _ second: CGRect) -> Bool {
+            if first.maxY <= second.minY || second.maxY <= first.minY { return true }
+            return first.maxX + gap <= second.minX + 0.0001
+                || second.maxX + gap <= first.minX + 0.0001
+        }
+        var resolved = measures
+        var naturalChoices: [UUID: LeadSheetChordLayout] = [:]
+        var acceptedNaturalBounds: [UUID: CGRect] = [:]
+        let importedSourceRows = importedSourceRowByMeasureID(in: chart)
+        var authoredChordIDs = Set<UUID>()
+        for measure in chart.measures {
+            for event in measure.chordEvents {
+                let hasManualSize = event.manualHorizontalScale != nil
+                    || event.manualDisplayScale != nil || event.manualDisplayWidth != nil
+                let hasManualPosition = event.manualLaneFraction != nil
+                    || event.manualVisualLaneFraction != nil || event.manualVisualAllowsLeadingInset == true
+                if hasManualSize || hasManualPosition { authoredChordIDs.insert(event.id) }
+            }
+        }
+        // Spend available space at natural size before compressing a new import.
+        // A measure with any authored/unmarked chord retains its existing fit.
+        for measureIndex in measures.indices where !chart.usesPaperMeasureLayout {
+            guard let measureID = measures[measureIndex].sourceMeasureID,
+                  importedSourceRows[measureID] != nil else { continue }
+            let group = locations.filter { $0.measure == measureIndex }.sorted { $0.order < $1.order }
+            guard !group.isEmpty, group.allSatisfy({
+                $0.layout.usesAutomaticImportedFit && !$0.layout.usesManualVisualPlacement
+                    && !authoredChordIDs.contains($0.layout.id)
+            }) else { continue }
+            let naturalRects = group.compactMap { naturalBounds[$0.layout.id] }
+            guard naturalRects.count == group.count, naturalRects.allSatisfy({
+                !$0.isNull && !$0.isEmpty && [$0.minX, $0.maxX, $0.minY, $0.maxY].allSatisfy(\.isFinite)
+            }) else { continue }
+            let padded = naturalRects.map { $0.insetBy(dx: -ImportedChordAutomaticFitPolicy.paintOutset,
+                dy: -ImportedChordAutomaticFitPolicy.paintOutset) }
+            let interval = availableInterval(for: measureIndex)
+            guard let positions = ImportedChordAutomaticFitPolicy.naturalPositions(
+                preferredMinXs: padded.map(\.minX), paintedWidths: padded.map(\.width),
+                minimumX: interval.minimumX, maximumX: interval.maximumX) else { continue }
+            var candidates: [(Location, LeadSheetChordLayout, CGRect)] = []
+            var isClear = true
+            for index in group.indices {
+                let location = group[index]
+                let deltaX = positions[index] - padded[index].minX
+                var candidate = location.layout
+                candidate.frame.origin.x += deltaX
+                candidate.naturalFrame.origin.x += deltaX
+                candidate.fitFrame.origin.x += deltaX
+                candidate.horizontalCompressionScale = 1
+                candidate.importedFitNeedsMoreSpace = false
+                let paint = paintedBounds(candidate, uncompressed: true)
+                guard !paint.isNull, !paint.isEmpty,
+                      paint.minX >= interval.minimumX - 0.0001,
+                      paint.maxX <= interval.maximumX + 0.0001,
+                      fixedBounds.values.allSatisfy({ hasGap(paint, $0) }),
+                      acceptedNaturalBounds.values.allSatisfy({ hasGap(paint, $0) }),
+                      candidates.allSatisfy({ hasGap(paint, $0.2) }) else { isClear = false; break }
+                candidates.append((location, candidate, paint))
+            }
+            guard isClear else { continue }
+            for (location, candidate, paint) in candidates {
+                resolved[location.measure].chordLayouts[location.chord] = candidate
+                naturalChoices[candidate.id] = candidate
+                acceptedNaturalBounds[candidate.id] = paint
+            }
+        }
+        // Register every proven natural placement before fallback processing,
+        // including later measures, so no compressed neighbor can collide with it.
+        fixedBounds.merge(acceptedNaturalBounds) { _, natural in natural }
+        for (index, location) in locations.enumerated() where location.layout.usesAutomaticImportedFit {
+            if naturalChoices[location.layout.id] != nil { continue }
+            var layout = location.layout
+            let anchorX = layout.frame.minX
+            let interval = availableInterval(for: location.measure)
+            var minimumX = interval.minimumX
+            var maximumX = interval.maximumX
             if let next = locations.dropFirst(index + 1).first(where: { $0.measure == location.measure }) {
                 var nextLeft = next.layout.frame.minX
                 if let ink = naturalBounds[next.layout.id], !ink.isNull {

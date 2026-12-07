@@ -734,6 +734,8 @@ struct ChartSystem: Identifiable, Codable, Hashable {
     var lineBreakRule: LineBreakRule
     var startsNewPage: Bool
     var measures: [Measure]
+    // Stable import row intent; chord edits never decide measure width.
+    var usesImportedFullRowWidth: Bool?
 
     init(
         id: UUID,
@@ -741,7 +743,8 @@ struct ChartSystem: Identifiable, Codable, Hashable {
         spacingMode: SpacingMode,
         lineBreakRule: LineBreakRule,
         startsNewPage: Bool = false,
-        measures: [Measure]
+        measures: [Measure],
+        usesImportedFullRowWidth: Bool? = nil
     ) {
         self.id = id
         self.index = index
@@ -749,6 +752,7 @@ struct ChartSystem: Identifiable, Codable, Hashable {
         self.lineBreakRule = lineBreakRule
         self.startsNewPage = startsNewPage
         self.measures = measures
+        self.usesImportedFullRowWidth = usesImportedFullRowWidth
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -758,6 +762,7 @@ struct ChartSystem: Identifiable, Codable, Hashable {
         case lineBreakRule
         case startsNewPage
         case measures
+        case usesImportedFullRowWidth
     }
 
     init(from decoder: Decoder) throws {
@@ -768,6 +773,7 @@ struct ChartSystem: Identifiable, Codable, Hashable {
         lineBreakRule = try container.decode(LineBreakRule.self, forKey: .lineBreakRule)
         startsNewPage = try container.decodeIfPresent(Bool.self, forKey: .startsNewPage) ?? false
         measures = try container.decode([Measure].self, forKey: .measures)
+        usesImportedFullRowWidth = try container.decodeIfPresent(Bool.self, forKey: .usesImportedFullRowWidth)
     }
 }
 
