@@ -139,7 +139,10 @@ final class PDFImportedChordGestureParityTests: XCTestCase {
 
     private func fixture(_ style: ChartLayoutStyle, laterPaper: Bool) throws -> Fixture {
         NotationFontRegistrar.registerBundledFontsIfNeeded()
-        let cell = "Bbmaj7(#11)/D Db7(#11)/F#"
+        let twoLong = "Bbmaj7(#11)/D Db7(#11)/F#"
+        // Native natural packing correctly leaves two Rhythm labels full-size.
+        // Four long labels retain real compression with a feasible 24pt move.
+        let cell = style == .simpleChordSheet ? twoLong : "\(twoLong) \(twoLong)"
         let draft = PDFEditableChartDraft(title: "Synthetic import gesture parity",
             rows: [[cell, "F", "G7", "C"], [cell, "Dm7", "G7", "F"]],
             drawnBarlineRows: [0, 1], layoutStyle: style)

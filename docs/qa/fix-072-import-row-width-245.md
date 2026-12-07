@@ -102,3 +102,21 @@ that intrude across a barline. A proposed natural placement may be rejected even
 if another placement could clear that obstacle. The existing fitter and spacing
 warning remain the recovery; this patch does not solve a global obstacle-aware
 placement problem or move an authored chord.
+
+## Broader candidate and gesture-fixture correction
+
+The first broad native candidate executed 582 methods: 580 passed and two
+interaction methods stopped at their shared fixture premise. The two-label
+Rhythm fixture now correctly fits naturally, so it could not supply the
+genuinely compressed glyph required for the drag/resize/reset checks. The
+fixture alone now uses four of the same long Rhythm labels; Simple retains
+two. The viewport search, positive feasible post-move budget, scale floor,
+exact preview/commit, saved left position, reset, musical data, source ink and
+reopen assertions are unchanged. Both corrected interaction methods executed
+and passed before the final full gate. Product code did not change.
+
+The first portable candidate executed 308 methods with zero failures. The
+first signed candidate built successfully from clean `e07e2317a2c587dad1084380800f365d21b357bd`. Final exact-revision native, portable and
+signed receipts are separate from these preliminary candidate results and
+remain pending in this source record. Device preservation and user acceptance
+remain pending.
