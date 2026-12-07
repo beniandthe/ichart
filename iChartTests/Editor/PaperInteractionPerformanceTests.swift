@@ -56,11 +56,15 @@ final class PaperInteractionPerformanceTests: XCTestCase {
             let frame = LeadSheetMeasureResizeGeometry.handleFrames(for: measure).right
             start = CGPoint(x: frame.midX, y: frame.midY)
         case .chordResize:
-            // Use the actual provider's protected/relocated handle target. The
-            // simple controlFrames overload ignores neighboring glyph bodies.
+            // Contact the painted pill. The generous raw target's midpoint
+            // can lie on a protected neighbor outside the visible grip.
             let target = try XCTUnwrap(ChordRenderedEditHitTargetProvider().hitTargets(in: context)
                 .first { $0.objectID == .chord(chordID) && $0.action == .resizeTrailing })
-            start = CGPoint(x: target.frame.midX, y: target.frame.midY)
+            let glyph = try XCTUnwrap(measure.chordLayouts.first { $0.id == chordID })
+            let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: glyph, in: page,
+                screenPointsPerDisplayedPoint: context.screenPointsPerDisplayedPoint)
+            start = CGPoint(x: controls.trailingResize.midX, y: controls.trailingResize.midY)
+            XCTAssertTrue(target.frame.contains(start), "The provider must include the painted pill contact")
         }
 
         if operation == .measureResize {

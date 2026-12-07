@@ -210,8 +210,6 @@ final class ChordResizeCrowdingTests: XCTestCase {
                     XCTAssertFalse(deleteHit.intersects(body), "The delete action must leave the body selectable")
                     XCTAssertEqual(deleteHit.width * scale, 42, accuracy: 0.001)
                     XCTAssertEqual(deleteHit.height * scale, 42, accuracy: 0.001)
-                    XCTAssertFalse(deleteHit.intersects(controls.leadingResize))
-                    XCTAssertFalse(deleteHit.intersects(controls.trailingResize))
                     if scale == 0.5 {
                         XCTAssertLessThan(body.minY - paper.minY, 42 / scale,
                             "The original above-glyph target cannot fit above this continuation-row glyph")
@@ -229,6 +227,10 @@ final class ChordResizeCrowdingTests: XCTestCase {
                     ] {
                         assertAttached(grip, hit: hit, box: body, edgeX: edgeX, scale: scale)
                         let point = CGPoint(x: grip.midX, y: grip.midY)
+                        XCTAssertFalse(grip.contains(deletePoint),
+                            "The delete button center must remain separate from each painted pill")
+                        XCTAssertNotEqual(router.tapTarget(at: point, in: context)?.action, .delete,
+                            "An overlapping delete halo must yield at the painted grip")
                         XCTAssertEqual(router.dragTarget(at: point, in: context)?.objectID, .chord(selectedID))
                         XCTAssertEqual(router.dragTarget(at: point, in: context)?.action, action)
                     }

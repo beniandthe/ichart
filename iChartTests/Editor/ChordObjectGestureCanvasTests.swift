@@ -25,7 +25,9 @@ final class ChordObjectGestureCanvasTests: XCTestCase {
                 original.systems[0].measures[lastMeasureIndex].chordEvents = [event]
                 let neighbor = try chart(style: style, text: "C7").measures[0].chordEvents[0]
                 original.systems[0].measures[0].chordEvents = [neighbor]
-                original.pageHandwrittenNotationData = sourceArchive()
+                let pageInk = try XCTUnwrap(LeadSheetPersistentInkColorPolicy.normalizedDrawingData(sourceArchive()))
+                XCTAssertFalse(LeadSheetPersistentInkColorPolicy.needsNormalization(try PKDrawing(data: pageInk)))
+                original.pageHandwrittenNotationData = pageInk
                 let host = mount(original)
                 defer { host.close() }
                 host.canvas.selectedChordID = event.id
@@ -84,9 +86,70 @@ final class ChordObjectGestureCanvasTests: XCTestCase {
                 XCTAssertEqual(host.canvas.chart.pageHandwrittenNotationData, original.pageHandwrittenNotationData)
                 XCTAssertEqual(host.canvas.chart.measures.map(\.id), original.measures.map(\.id))
                 XCTAssertEqual(writes, 1)
-                let reopened = try ChartPersistenceCoders.decoder.decode(Chart.self,
-                    from: ChartPersistenceCoders.encoder.encode(host.canvas.chart))
-                XCTAssertEqual(reopened, host.canvas.chart)
+                let persisted = host.canvas.chart
+                let encodedBefore = try ChartPersistenceCoders.encoder.encode(persisted)
+                let reopened = try ChartPersistenceCoders.decoder.decode(Chart.self, from: encodedBefore)
+                let encodedAfter = try ChartPersistenceCoders.encoder.encode(reopened)
+                let diagnosticContext = "style=\(style), edge=\(edge)"
+                func dateDetails(_ name: String, _ before: Date, _ after: Date) -> String {
+                    let lhs = before.timeIntervalSinceReferenceDate
+                    let rhs = after.timeIntervalSinceReferenceDate
+                    return "\(name): DateEqual=\(before == after), intervalEqual=\(lhs == rhs), before=\(String(format: "%.17g", lhs)) [0x\(String(lhs.bitPattern, radix: 16))], after=\(String(format: "%.17g", rhs)) [0x\(String(rhs.bitPattern, radix: 16))], delta=\(String(format: "%.17g", rhs - lhs))"
+                }
+                let beforeLayout = LeadSheetPageLayoutEngine.pageLayout(for: persisted, pageSize: host.canvas.bounds.size)
+                let afterLayout = LeadSheetPageLayoutEngine.pageLayout(for: reopened, pageSize: host.canvas.bounds.size)
+                let diagnostic = [
+                    diagnosticContext,
+                    dateDetails("createdAt", persisted.createdAt, reopened.createdAt),
+                    dateDetails("updatedAt", persisted.updatedAt, reopened.updatedAt),
+                    "encodedJSONEqual=\(encodedBefore == encodedAfter), beforeBytes=\(encodedBefore.count), afterBytes=\(encodedAfter.count)",
+                    "systemsEqual=\(persisted.systems == reopened.systems)",
+                    "chordSourceBytesEqual=\(persisted.measures.flatMap(\.chordEvents).map(\.sourceInkData) == reopened.measures.flatMap(\.chordEvents).map(\.sourceInkData))",
+                    "pageInkBytesEqual=\(persisted.pageHandwrittenNotationData == reopened.pageHandwrittenNotationData)",
+                    "pageInkSpaceEqual=\(persisted.pageHandwrittenNotationCoordinateSpace == reopened.pageHandwrittenNotationCoordinateSpace)",
+                    "layoutFramesEqual=\(beforeLayout.pageBounds == afterLayout.pageBounds && beforeLayout.paperFrames == afterLayout.paperFrames && beforeLayout.systems.map(\.frame) == afterLayout.systems.map(\.frame))"
+                ].joined(separator: "\n")
+                if reopened != persisted {
+                    let ledger = XCTAttachment(string: diagnostic)
+                    ledger.name = "Synthetic roundtrip diagnostics \(diagnosticContext)"
+                    ledger.lifetime = .keepAlways
+                    add(ledger)
+                    for (name, bytes) in [("before", encodedBefore), ("after", encodedAfter)] {
+                        let attachment = XCTAttachment(data: bytes, uniformTypeIdentifier: "public.json")
+                        attachment.name = "Synthetic roundtrip \(name) \(diagnosticContext)"
+                        attachment.lifetime = .keepAlways
+                        add(attachment)
+                    }
+                }
+                XCTAssertEqual(reopened.createdAt, persisted.createdAt, diagnostic)
+                XCTAssertEqual(reopened.updatedAt, persisted.updatedAt, diagnostic)
+                XCTAssertEqual(reopened.createdAt.timeIntervalSinceReferenceDate,
+                    persisted.createdAt.timeIntervalSinceReferenceDate, diagnostic)
+                XCTAssertEqual(reopened.updatedAt.timeIntervalSinceReferenceDate,
+                    persisted.updatedAt.timeIntervalSinceReferenceDate, diagnostic)
+                XCTAssertEqual(encodedAfter, encodedBefore, diagnostic)
+                XCTAssertEqual(reopened.systems, persisted.systems, diagnostic)
+                XCTAssertEqual(reopened.measures.flatMap(\.chordEvents).map(\.sourceInkData),
+                    persisted.measures.flatMap(\.chordEvents).map(\.sourceInkData), diagnostic)
+                XCTAssertEqual(reopened.pageHandwrittenNotationData, persisted.pageHandwrittenNotationData, diagnostic)
+                XCTAssertEqual(reopened.pageHandwrittenNotationCoordinateSpace,
+                    persisted.pageHandwrittenNotationCoordinateSpace, diagnostic)
+                // Runtime layout IDs can be regenerated for synthetic rows;
+                // persisted source identities and actual geometry must remain exact.
+                XCTAssertEqual(afterLayout.pageBounds, beforeLayout.pageBounds, diagnostic)
+                XCTAssertEqual(afterLayout.paperFrames, beforeLayout.paperFrames, diagnostic)
+                XCTAssertEqual(afterLayout.systems.map(\.frame), beforeLayout.systems.map(\.frame), diagnostic)
+                let beforeMeasures = beforeLayout.systems.flatMap(\.measures)
+                let afterMeasures = afterLayout.systems.flatMap(\.measures)
+                XCTAssertEqual(afterMeasures.map(\.sourceMeasureID), beforeMeasures.map(\.sourceMeasureID), diagnostic)
+                XCTAssertEqual(afterMeasures.map(\.frame), beforeMeasures.map(\.frame), diagnostic)
+                XCTAssertEqual(afterMeasures.map(\.staffFrame), beforeMeasures.map(\.staffFrame), diagnostic)
+                XCTAssertEqual(afterMeasures.map(\.chordBandFrame), beforeMeasures.map(\.chordBandFrame), diagnostic)
+                XCTAssertEqual(afterMeasures.flatMap(\.chordLayouts).map(\.id),
+                    beforeMeasures.flatMap(\.chordLayouts).map(\.id), diagnostic)
+                XCTAssertEqual(afterMeasures.flatMap(\.chordLayouts).map(\.frame),
+                    beforeMeasures.flatMap(\.chordLayouts).map(\.frame), diagnostic)
+                XCTAssertEqual(reopened, host.canvas.chart, diagnostic)
             }
         }
     }
