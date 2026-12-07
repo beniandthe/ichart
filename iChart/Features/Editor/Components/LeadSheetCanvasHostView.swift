@@ -6368,7 +6368,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         let rows = pageLayout.systems.compactMap { system -> [UUID: ClosedRange<Double>]? in
             guard let row = system.paperMeasurePositioningFrame(in: pageLayout.paperFrame(for: system)),
                   row.width > 0 else { return nil }
-            let positions = Dictionary(uniqueKeysWithValues: system.measures.compactMap { measure in
+            let positions: [UUID: ClosedRange<Double>] = Dictionary(uniqueKeysWithValues: system.measures.compactMap { measure in
                 guard let id = measure.sourceMeasureID else { return nil }
                 let left = max(0, min(1, Double((measure.staffFrame.minX - row.minX) / row.width)))
                 let right = max(left, min(1, Double((measure.staffFrame.maxX - row.minX) / row.width)))
