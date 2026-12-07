@@ -577,6 +577,7 @@ final class ChordInkNaturalWritingCadenceWorkflowTests: XCTestCase {
                 chordInkUserCorrectionMemoryStore: .init(url: directory.appendingPathComponent("corrections.json")),
                 initialCanvasMode: .chordEntry)
         }
+        .environment(\.accessibilityEnabled, true)
         .environmentObject(ChartLibraryStore(charts: [chart], selectedChartID: chart.id))
         .environmentObject(IChartPDFLibraryStore(baseDirectory: directory.appendingPathComponent("PDF Library")))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }

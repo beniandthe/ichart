@@ -169,7 +169,7 @@ The ordinary canvas availability guard also remains unchanged.
 The new page-route and scrolling UI proof now belongs to the separate-process
 XCUI target. Only the two newly introduced hosted route/overflow methods and
 their fixture were migrated. All five pre-existing menu test bodies remain;
-short menu and writing-lock cases stay in the scoped native gate. The older
+short menu cases stay in the scoped native gate. Writing-lock behavior is checked through real app controls, with native command-policy coverage separately selected. The older
 hosted key/instrument scroll cases are not certified by these page tests.
 All twelve native review methods remain. The virtualized per-page reason-text
 assertion moves to XCUI, while native controls, helper, preview bounds, larger
@@ -194,3 +194,16 @@ Final native/portable/XCUI receipts and the signed-artifact binding are recorded
 separately under the root-owned FIX-073 QA packet after execution. This ticket
 remains open for fresh backup/install preservation and user acceptance; interior
 page deletion remains outside this build. API recognition stays parked.
+
+
+The first final native run on clean `4172a933bf077c4e0a98007db66767c603115c08`
+executed 706 methods: 703 passed, three failed, zero skipped. All twelve new
+native review methods passed. Two cadence cases initially could not see the
+manual Render action because their test host omitted the explicit accessibility
+environment. After the one-line test-host correction, the single/double-boundary
+case passed; the half-height case exposed a Rhythm writing replay failure that
+is not yet attributed to this change. An isolated exact Build 245 source control
+is being built before making that attribution. The original writing-lock hosted
+lookup also encounters the documented scroll-provider limit; its method body
+remains intact and a real app-process replacement is now added, not yet run.
+Installation and signing remain held while these results are understood.

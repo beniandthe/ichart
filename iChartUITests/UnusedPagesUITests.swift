@@ -20,6 +20,97 @@ final class UnusedPagesUITests: XCTestCase {
     }
 
     @MainActor
+    func testWritingToolsKeepPageAndHeaderActionsLockedWithoutChangingModeOrSavedPages() throws {
+        let app = try fixtureApplication(narrow: false)
+        app.launch()
+        defer { app.terminate() }
+        let writingTools = [
+            (title: "Write & Render", purpose: "Turn handwriting into chart notation"),
+            (title: "Free Ink", purpose: "Write notes and reminders on the page")
+        ]
+
+        for title in fixtureTitles {
+            openFixture(title, in: app)
+            for tool in writingTools {
+                let mode = app.buttons[tool.title].firstMatch
+                requireHittable(mode, in: app)
+                mode.tap()
+                let purpose = app.staticTexts["editor-guidance-purpose"]
+                let step1 = app.staticTexts["editor-guidance-step-1"]
+                let step2 = app.staticTexts["editor-guidance-step-2"]
+                let guide = app.buttons["editor-tool-guide-button"]
+                let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    mode.exists && mode.isSelected && purpose.exists && purpose.label == tool.purpose
+                        && step1.exists && step2.exists && guide.exists
+                }, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+                let originalSteps = [step1.label, step2.label]
+                let originalGuide = guide.label
+                XCTAssertFalse(originalSteps.contains(where: { $0.isEmpty }))
+                requireHittable(app.buttons["Done"].firstMatch, in: app)
+
+                let documentTitle = app.buttons["editor-document-settings"]
+                requireHittable(documentTitle, in: app)
+                documentTitle.tap()
+                let menu = app.descendants(matching: .any)
+                    .matching(identifier: "editor-document-settings-popover").firstMatch
+                XCTAssertTrue(menu.waitForExistence(timeout: 5))
+                XCTAssertTrue(app.staticTexts["Choose Done before changing other document settings."]
+                    .waitForExistence(timeout: 5))
+                for identifier in ["document-settings-add-page", "document-settings-delete-unused-pages",
+                                   "document-settings-header"] {
+                    let action = app.buttons[identifier]
+                    for _ in 0..<3 {
+                        if action.exists && action.frame.intersects(menu.frame) { break }
+                        menu.swipeUp()
+                    }
+                    XCTAssertTrue(action.exists, "The locked command remains discoverable: \(identifier)")
+                    XCTAssertTrue(action.frame.intersects(menu.frame), "The locked row is visible: \(identifier)")
+                    XCTAssertFalse(action.isEnabled, "Writing cannot run a document command: \(identifier)")
+                }
+                XCTAssertFalse(app.buttons["unused-pages-cancel"].exists)
+                XCTAssertFalse(app.staticTexts["unused-pages-summary"].exists)
+                attach(app, name: "\(title) \(tool.title) document actions locked")
+
+                // A normal finger tap outside the popover dismisses it. This
+                // sends no Pencil strokes and does not invoke a command handler.
+                app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.07, dy: 0.86)).tap()
+                let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    !menu.exists && mode.isHittable && app.buttons["Done"].firstMatch.isHittable
+                }, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+                XCTAssertTrue(mode.isSelected, "Opening document settings must preserve the writing tool")
+                XCTAssertEqual(purpose.label, tool.purpose)
+                XCTAssertEqual([step1.label, step2.label], originalSteps)
+                XCTAssertEqual(guide.label, originalGuide)
+                XCTAssertFalse(app.buttons["unused-pages-cancel"].exists)
+
+                // Done is the existing active-tool action, separate from a
+                // guide's Done or a page-review Close button.
+                let done = app.buttons["Done"].firstMatch
+                requireHittable(done, in: app)
+                done.tap()
+                let select = app.buttons["Select"].firstMatch
+                let selected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    select.exists && select.isSelected && purpose.exists
+                        && purpose.label == "Edit items on the chart"
+                }, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
+
+                // Save and reopen the same chart in the same app process.
+                // No reseeding, ink injection or production override is used.
+                exitToLibrary(in: app)
+                openFixture(title, in: app)
+                openUnusedPages(in: app)
+                assertReviewedPageCount(1, in: app)
+                XCTAssertFalse(app.buttons["unused-pages-undo"].exists)
+                closeUnusedPages(in: app)
+            }
+            exitToLibrary(in: app)
+        }
+    }
+
+    @MainActor
     private func exerciseUnusedPages(narrow: Bool) throws {
         let app = try fixtureApplication(narrow: narrow)
         app.launch()
