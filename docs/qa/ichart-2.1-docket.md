@@ -2,9 +2,8 @@
 
 Recorded December 6, 2026. Owner: Codex / iChart Fix Docket.
 
-This is the ordered scope for the user's twelve new requests. Every ticket is
-queued; source inspection and a supplied screenshot are evidence for planning,
-not a runtime fix, tested build or physical acceptance. Version **2.1** is the
+This is the ordered scope for the user's twelve new requests. Status is tracked per ticket below. Source inspection and a supplied screenshot
+are evidence for planning, not a runtime fix or physical acceptance. Version **2.1** is the
 release target. This documentation patch does not change `project.yml`, allocate
 a build number, publish source, install an app or alter paid access.
 
@@ -18,7 +17,7 @@ new tickets is not recorded as an explicit pass of that matrix.
 
 | Order | Ticket | Scope | Status |
 | --- | --- | --- | --- |
-| 1 | FIX-070 | Reliable measure movement and resizing | Implementing; native and device verification pending |
+| 1 | FIX-070 | Reliable measure movement and resizing | Accepted on physical iPad in both styles, Build 241 |
 | 2 | FIX-071 | Local chord resize handles and consistent selection | Screenshot confirmed; cause unproved |
 | 3 | FIX-072 | Fit imported chords within their actual measures | Scoped design and layout audit |
 | 4 | FIX-073 | Delete unused pages safely | Page/content ownership audit required |
@@ -53,17 +52,20 @@ still author a measure in that space, and unmarked legacy gaps still recover.
 A separate native baseline reproduced a lost initial resize grip and a
 shared-edge preview exceeding the stored maximum (three executed tests failed).
 Resize admission now captures the contacted grip and Pencil origin before pan
-recognition, validates cancellation and applies symmetric neighbor limits. The
-initial combined native check passed all admission/bounds, gesture, workflow,
-performance and guidance tests, but found failures in the new native source-ink
-fixture comparisons; those passed after the fixture used the actual persistent ink setter, retaining
-all exact comparisons. A further native baseline reproduced two legacy
-preview/save cases. The unsupported fixed-margin outer-left handle is now
-hidden in older Simple/Rhythm rows, while paper/shared left handles remain.
-A committed oversized Rhythm terminal-right edit uses the existing paper
-representation without broadening stored manual widths. Final combined gates
-remain pending.
-No physical acceptance or repair of the exact photographed chart is claimed.
+recognition, validates cancellation and applies symmetric neighbor limits. Final evidence for clean implementation HEAD
+`2015fea364b135251f7a0951973b8005b3117e78`: 2,394 portable tests passed
+(96 optional skips), 416 native tests passed (two opt-in private replays
+skipped), and both actual-app row-layout UI tests passed at regular and narrow
+widths. Build 241 was signed and installed after fresh stopped-app backups;
+prelaunch and postlaunch readbacks preserved saved charts, source ink, PDFs,
+setlists and projects. Independent preservation audit passed 66 checks.
+
+**Physical acceptance.** On December 6 the user reported that moving and
+resizing measures work in both chart styles and requested the next ticket.
+FIX-070 is closed on that acceptance. This report does not separately establish
+physical save/reopen, export, or every geometry combination in the full matrix.
+Exact-case replay of the photographed chart is not claimed. See
+[the verification record](fix-070-measure-integrity.md).
 
 **Required result.** A move or resize changes existing geometry without
 creating measures. Musical order changes only through the intended move. Real

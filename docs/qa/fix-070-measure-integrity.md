@@ -3,7 +3,9 @@
 Target: iChart 2.1, local Build 241. Implementation branch:
 `codex/fix070-measure-integrity-20261206`, based on
 `7e49b816103c3edf3ea4ba9491c649fae9503035` (the scoped 2.1 docket atop
-accepted Build 240). This is not an App Store submission or device acceptance.
+accepted Build 240). Implementation HEAD: `2015fea364b135251f7a0951973b8005b3117e78`.
+The user accepted moving and resizing in both chart styles on December 6.
+No App Store submission is included.
 
 ## Defects and scope
 
@@ -55,17 +57,37 @@ fixture correction canonicalizes ink before the baseline roundtrip: it does not
 relax source preservation or change production normalization. The failed
 receipt is retained.
 
-## Remaining gates
+## Final verification and acceptance
 
-- Execute the final supported wide-legacy preview/commit and cancellation regressions.
-- Freeze and commit the complete candidate; run portable, relevant native and
-  actual-app UI checks against that exact source and generated project.
-- Verify normal paid Release signing and exact 2.1 (241) artifact identity.
-- Obtain current saved-work confirmation, make fresh stopped-app paired backups,
-  install and compare protected saved content before and after normal launch.
-- Physical Apple Pencil retest in both styles: repeated backward/forward moves,
-  shared and terminal edges, later pages, compact/custom spacing and narrow
-  windows; save/reopen and export.
+The durable private receipt root is
+`/Users/benirossman/.local/share/ichart/qa/fix070-241-20261206-2015fea`.
+Earlier failed runs remain available; they are not counted as passes.
+
+- Portable suite: 2,490 total, 2,394 passed, 96 optional skips, zero failures.
+  After the UIKit-only type annotation, the scoped portable suite passed 109
+  tests; final fixture-only native changes did not change portable inputs.
+- Final exact-head native suite: 418 total, 416 passed, two opt-in private replay
+  skips, zero failures.
+- Actual-app UI: both row-layout tests passed, with four inspected regular/narrow
+  screenshots spanning both chart styles. An earlier Simulator preflight failure
+  is retained separately.
+- Normal paid Release 2.1 (241) artifact passed signing and identity checks.
+- Fresh paired stopped-app backups, installation, prelaunch and postlaunch
+  protected-content checks passed. Saved content includes 22 charts, 565 ink
+  archives, 42 PDFs, four setlists and one project. Seven preexisting unavailable
+  PDF links were preserved unchanged under an exact baseline policy; the initial
+  strict backup failure is retained and was not reclassified as a pass.
+- Independent preservation audit: 66 checks passed. The separate normal-launch
+  handoff audit passed ten checks. Startup/access-clock/cache metadata and one
+  backup acknowledgment were classified separately from exact musical content
+  and ink preservation.
+- Physical iPad: the user reported that moving and resizing work in both chart
+  styles and requested the next ticket. This closes FIX-070. A fresh physical
+  save/reopen or export result and every matrix combination are not claimed by
+  that short acceptance; automated roundtrip and geometry checks remain distinct.
+
+The accepted implementation, signed artifact, private source archive and device
+backups remain preserved. FIX-071 starts separately from this accepted source.
 
 The screenshot supports a visible empty selected bar and crowded following row.
 It does not establish the model, binary or a coordinate root cause. The affected
