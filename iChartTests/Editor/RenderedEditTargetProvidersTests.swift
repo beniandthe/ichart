@@ -90,7 +90,7 @@ final class RenderedEditTargetProvidersTests: XCTestCase {
         XCTAssertEqual(leadingDragTarget?.action, .resizeLeading)
     }
 
-    func testNarrowChordBodiesStaySelectableAndMovableOutsideControlHitAreas() throws {
+    func testNarrowChordBodyInteriorStaysSelectableAndMovableBetweenAttachedPills() throws {
         for width: CGFloat in [14, 20, 28] {
             let fixture = pageFixture(chordFrame: CGRect(x: 130, y: 128, width: width, height: 28))
             let objectID = RenderedEditObjectID.chord(fixture.chordID)
@@ -99,17 +99,29 @@ final class RenderedEditTargetProvidersTests: XCTestCase {
             let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: fixture.chordLayout)
             let deleteHit = controls.delete.insetBy(dx: -LeadSheetChordEditOverlayGeometry.controlHitOutset,
                 dy: -LeadSheetChordEditOverlayGeometry.controlHitOutset)
-            let resizeHit = LeadSheetChordEditOverlayGeometry.resizeHitFrame(for: controls.trailingResize, edge: .trailing)
             let router = RenderedEditRouter(providers: [ChordRenderedEditHitTargetProvider()])
-            for x in [fixture.chordLayout.frame.minX + 1, fixture.chordLayout.frame.midX,
-                fixture.chordLayout.frame.maxX - 1] {
-                let point = CGPoint(x: x, y: fixture.chordLayout.frame.midY)
+            let box = LeadSheetChordEditOverlayGeometry.editFrame(for: fixture.chordLayout)
+            for fraction: CGFloat in [0.25, 0.5, 0.75] {
+                let point = CGPoint(x: box.minX + box.width * fraction, y: box.midY)
                 XCTAssertFalse(deleteHit.contains(point))
-                XCTAssertFalse(resizeHit.contains(point))
+                XCTAssertFalse(controls.leadingResize.contains(point))
+                XCTAssertFalse(controls.trailingResize.contains(point))
                 XCTAssertEqual(router.tapTarget(at: point, in: context)?.action, .select)
                 let move = try XCTUnwrap(router.dragTarget(at: point, in: context))
                 XCTAssertEqual(move.objectID, objectID)
                 XCTAssertEqual(move.action, .move)
+            }
+            for (pill, edgeX, action) in [
+                (controls.leadingResize, box.minX, RenderedEditAction.resizeLeading),
+                (controls.trailingResize, box.maxX, .resizeTrailing)
+            ] {
+                XCTAssertEqual(pill.midX, edgeX, accuracy: 0.000_001)
+                XCTAssertEqual(pill.midY, box.midY, accuracy: 0.000_001)
+                XCTAssertEqual(pill.width, min(8, box.width / 3), accuracy: 0.000_001)
+                XCTAssertEqual(pill.height, 18, accuracy: 0.001)
+                let target = try XCTUnwrap(router.dragTarget(at: CGPoint(x: pill.midX, y: pill.midY), in: context))
+                XCTAssertEqual(target.objectID, objectID)
+                XCTAssertEqual(target.action, action)
             }
         }
     }

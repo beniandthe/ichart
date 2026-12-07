@@ -5,7 +5,7 @@ import XCTest
 final class EditorCommandLayoutPolicyTests: XCTestCase {
     func testSelectedChordWidthControlIsContextualAndUsesTheSafeResetPolicy() throws {
         XCTAssertEqual(EditorChordWidthAdjustmentPolicy.selectionInstruction,
-                       "Drag the chord to move it. Drag a handle left or right to change its width.")
+                       "Drag the chord to move it. Drag a handle on the side of the chord box left or right to change its width.")
         let projectRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let editor = try String(contentsOf: projectRoot.appendingPathComponent("iChart/Features/Editor/EditorView.swift"))

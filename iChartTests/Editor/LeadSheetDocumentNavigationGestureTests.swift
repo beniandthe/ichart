@@ -307,18 +307,31 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
         let actualControls = LeadSheetChordEditOverlayGeometry.controlFrames(
             for: chord, within: currentLayout.pageBounds)
         let outset = LeadSheetChordEditOverlayGeometry.controlHitOutset
-        let actualHitFrames = [actualControls.delete.insetBy(dx: -outset, dy: -outset),
-            LeadSheetChordEditOverlayGeometry.resizeHitFrame(for: actualControls.leadingResize, edge: .leading),
-            LeadSheetChordEditOverlayGeometry.resizeHitFrame(for: actualControls.trailingResize, edge: .trailing)]
-        for hitFrame in actualHitFrames {
-            XCTAssertFalse(hitFrame.intersects(LeadSheetChordEditOverlayGeometry.bodySelectionFrame(for: chord)),
-                "Padded controls must stay outside the complete narrow glyph body")
+        let body = LeadSheetChordEditOverlayGeometry.bodySelectionFrame(for: chord)
+        let bodyCenter = CGPoint(x: body.midX, y: body.midY)
+        XCTAssertFalse(actualControls.delete.insetBy(dx: -outset, dy: -outset).intersects(body),
+            "Delete must remain outside the narrow chord body")
+        for (grip, edgeX) in [(actualControls.leadingResize, body.minX),
+                              (actualControls.trailingResize, body.maxX)] {
+            XCTAssertEqual(grip.midX, edgeX, accuracy: 0.001)
+            XCTAssertEqual(grip.midY, body.midY, accuracy: 0.001)
+            XCTAssertEqual(grip.width, min(8, body.width / 3), accuracy: 0.001)
+            XCTAssertEqual(grip.height, 18, accuracy: 0.001)
+            XCTAssertFalse(grip.contains(bodyCenter), "Attached painted grips must leave the body center available")
         }
         for glyphPoint in glyphPoints {
             let target = try XCTUnwrap(LeadSheetChordEditOverlayGeometry.hitTarget(
                 at: glyphPoint, in: currentLayout))
-            XCTAssertEqual(target.action, .review,
-                "Visible glyph samples must no longer be intercepted by padded controls")
+            let expectedAction: ChordEditHitTarget.Action
+            if actualControls.leadingResize.contains(glyphPoint) {
+                expectedAction = .resizeLeading
+            } else if actualControls.trailingResize.contains(glyphPoint) {
+                expectedAction = .resizeTrailing
+            } else {
+                expectedAction = .review
+            }
+            XCTAssertEqual(target.action, expectedAction,
+                "Generic routing follows painted attached grips while the glyph interior remains available")
             XCTAssertEqual(target.chordID, chord.id)
             XCTAssertEqual(target.measureID, sourceMeasure)
         }

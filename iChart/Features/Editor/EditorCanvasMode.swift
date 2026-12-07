@@ -231,7 +231,7 @@ enum EditorCanvasMode: Hashable {
         case .browse:
             var details = [EditorToolGuidanceSection(
                 title: "Chords",
-                text: "Drag a chord with Apple Pencil, then lift to place it. Snap to beat 1 at the first guide, or keep dragging toward the left barline for tighter spacing. Cross the barline to move into the previous measure in the row. Tap a chord to highlight it and show its resize handles. Drag a handle left or right to change that chord's width, or tap the red X to delete it. Double-tap a chord to correct it, or select it and choose Correct. After resizing, Reset Width restores its natural width without moving it."
+                text: "Drag a chord with Apple Pencil, then lift to place it. Snap to beat 1 at the first guide, or keep dragging toward the left barline for tighter spacing. Cross the barline to move into the previous measure in the row. Tap a chord to show handles on the sides of the chord box. Drag a handle left or right to change that chord's width, or tap the red X to delete it. Double-tap a chord to correct it, or select it and choose Correct. After resizing, Reset Width restores its natural width without moving it."
             ), .init(
                 title: "Moving text cues",
                 text: "Tap a cue to show Aa (Edit), its attached size controls, and the red X (Delete). Use the attached controls to resize it. Edit changes the whole cue's wording, Bold, Italic, or Left, Center, or Right alignment; Apply saves the changes and Cancel keeps the cue unchanged. " + Self.cueMoveGuidance
@@ -278,7 +278,7 @@ enum EditorCanvasMode: Hashable {
                             ? (usesPaperMeasureLayout
                                 ? "Drag the selected measure's grab handle to move it, or its edge handles to resize it."
                                 : "Drag the grab handle to move the measure. Use an inside handle or the row’s right handle to resize.")
-                            : "Tap a chord for width handles. Drag its body to move it."],
+                            : "Tap a chord for handles on the sides of its box. Drag its body to move it."],
                 detailsTitle: "Select guide",
                 details: details
             )

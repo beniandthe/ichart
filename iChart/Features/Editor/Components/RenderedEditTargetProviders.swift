@@ -186,7 +186,7 @@ struct ChordRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
                     frame: controlFrames.delete.insetBy(dx: -controlOutset, dy: -controlOutset),
                     requiresSelection: true,
                     mutationRisk: .destructive,
-                    excludedFrames: protectedBodies
+                    excludedFrames: protectedBodies + [controlFrames.leadingResize, controlFrames.trailingResize]
                 )
             )
             targets.append(
@@ -207,9 +207,9 @@ struct ChordRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
     }
 
     private func bodyExclusions(_ bodies: [CGRect], allowingVisibleGrip grip: CGRect) -> [CGRect] {
-        // A fully crowded local fallback may paint the grip over another
-        // glyph. Only its visible rectangle wins there; the generous halo
-        // still yields to every neighboring body outside the painted grip.
+        // Edge grips are attached to the selected box and can cover another
+        // glyph. Only the painted rectangle wins there; its generous halo
+        // still yields to every body outside the painted grip.
         bodies.flatMap { body -> [CGRect] in
             let overlap = body.intersection(grip)
             guard !overlap.isNull, !overlap.isEmpty else { return [body] }

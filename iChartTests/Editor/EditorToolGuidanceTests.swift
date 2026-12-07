@@ -221,7 +221,7 @@ final class EditorToolGuidanceTests: XCTestCase {
                 XCTAssertTrue(guidance.steps.contains(paper ? paperPrompt : legacyPrompt))
                 XCTAssertFalse(guidance.steps.contains(paper ? legacyPrompt : paperPrompt))
                 XCTAssertTrue(guidance.referenceText.contains("Moving or resizing does not add measures."))
-                XCTAssertFalse(guidance.steps.contains("Tap a chord for width handles. Drag its body to move it."))
+                XCTAssertFalse(guidance.steps.contains("Tap a chord for handles on the sides of its box. Drag its body to move it."))
             }
         }
     }
@@ -309,8 +309,8 @@ final class EditorToolGuidanceTests: XCTestCase {
                 XCTAssertTrue(guidance.steps.joined().contains("Scroll with a finger"))
                 XCTAssertTrue(guidance.referenceText.contains("Drag a chord with Apple Pencil, then lift to place it"))
                 XCTAssertTrue(guidance.referenceText.contains("tap the red X to delete"))
-                XCTAssertTrue(guidance.steps.contains("Tap a chord for width handles. Drag its body to move it."))
-                XCTAssertTrue(guidance.referenceText.contains("Tap a chord to highlight it and show its resize handles."))
+                XCTAssertTrue(guidance.steps.contains("Tap a chord for handles on the sides of its box. Drag its body to move it."))
+                XCTAssertTrue(guidance.referenceText.contains("Tap a chord to show handles on the sides of the chord box."))
                 XCTAssertTrue(guidance.referenceText.contains("Drag a handle left or right to change that chord's width"))
                 XCTAssertTrue(guidance.referenceText.contains("Snap to beat 1 at the first guide"))
                 XCTAssertTrue(guidance.referenceText.contains("Cross the barline to move into the previous measure"))

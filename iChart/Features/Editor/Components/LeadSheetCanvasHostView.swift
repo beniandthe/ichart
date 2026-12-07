@@ -2420,13 +2420,13 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             if activeChordResizeDrag == nil {
                 chordResizePreview.end()
                 chordResizeGrip.removeFromSuperlayer()
-                chordResizeGripInitialFrame = nil
+                chordResizeGripImageSize = nil
             }
         }
     }
     private let chordResizePreview = LeadSheetCachedDragPreview(name: "chordResize.preview")
     private let chordResizeGrip = CALayer()
-    private var chordResizeGripInitialFrame: CGRect?
+    private var chordResizeGripImageSize: CGSize?
     private let roadmapMovePreview = LeadSheetCachedDragPreview(name: "roadmapMove.preview")
     private var roadmapMovePreviewSourceFrame: CGRect?
     private let annotationMovePreview = LeadSheetCachedDragPreview(name: "annotationMove.preview")
@@ -4381,10 +4381,12 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             return
         }
 
+        let screenScale = canvasScreenPointsPerDisplayedPoint()
         let controlFrames = pageLayout.map {
             LeadSheetChordEditOverlayGeometry.controlFrames(for: chordLayout, in: $0,
-                screenPointsPerDisplayedPoint: canvasScreenPointsPerDisplayedPoint())
-        } ?? LeadSheetChordEditOverlayGeometry.controlFrames(for: chordLayout, within: bounds)
+                screenPointsPerDisplayedPoint: screenScale)
+        } ?? LeadSheetChordEditOverlayGeometry.controlFrames(for: chordLayout, within: bounds,
+            screenPointsPerDisplayedPoint: screenScale)
 
         let deletePath = UIBezierPath(ovalIn: controlFrames.delete)
         UIColor.white.withAlphaComponent(0.96).setFill()
@@ -4403,28 +4405,19 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         for (frame, edge): (CGRect, ActiveChordResizeDrag.Edge) in [
             (controlFrames.leadingResize, .leading), (controlFrames.trailingResize, .trailing)
         ] {
-            let anchor = CGPoint(x: edge == .leading ? editFrame.minX : editFrame.maxX, y: editFrame.midY)
-            let innerPoint = CGPoint(x: edge == .leading ? frame.maxX : frame.minX, y: frame.midY)
-            if abs(innerPoint.y - anchor.y) > 1 || abs(innerPoint.x - anchor.x) > 6 {
-                let connector = UIBezierPath()
-                connector.move(to: anchor)
-                connector.addLine(to: CGPoint(x: anchor.x, y: innerPoint.y))
-                connector.addLine(to: innerPoint)
-                UIColor(red: 0.16, green: 0.38, blue: 0.86, alpha: 0.55).setStroke()
-                connector.lineWidth = 1 / max(0.05, canvasScreenPointsPerDisplayedPoint())
-                connector.stroke()
-            }
             drawChordResizeHandle(frame,
-                isActive: activeChordResizeDrag?.chordID == chordLayout.id && activeChordResizeDrag?.edge == edge)
+                isActive: activeChordResizeDrag?.chordID == chordLayout.id && activeChordResizeDrag?.edge == edge,
+                screenPointsPerDisplayedPoint: screenScale)
         }
     }
 
-    private func drawChordResizeHandle(_ frame: CGRect, isActive: Bool) {
-        let handlePath = UIBezierPath(roundedRect: frame, cornerRadius: 5)
+    private func drawChordResizeHandle(_ frame: CGRect, isActive: Bool,
+        screenPointsPerDisplayedPoint: CGFloat) {
+        let handlePath = UIBezierPath(roundedRect: frame, cornerRadius: min(frame.width, frame.height) / 2)
         UIColor.white.withAlphaComponent(0.96).setFill()
         handlePath.fill()
         UIColor(red: 0.16, green: 0.38, blue: 0.86, alpha: isActive ? 0.95 : 0.72).setStroke()
-        handlePath.lineWidth = isActive ? 1.3 : 1
+        handlePath.lineWidth = (isActive ? 1.3 : 1) / max(0.05, screenPointsPerDisplayedPoint)
         handlePath.stroke()
 
         let barInset = frame.insetBy(dx: frame.width * 0.38, dy: frame.height * 0.22)
@@ -4878,7 +4871,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         }
 
         return LeadSheetChordObjectInteractionPolicy.resolvedTapTarget(
-            LeadSheetChordEditOverlayGeometry.hitTarget(at: location, in: pageLayout),
+            LeadSheetChordEditOverlayGeometry.hitTarget(at: location, in: pageLayout,
+                screenPointsPerDisplayedPoint: canvasScreenPointsPerDisplayedPoint()),
             selectedChordID: selectedChordID,
             requiresSelectionBeforeAction: interactionMode.requiresChordSelectionBeforeObjectActions
         )
@@ -5004,7 +4998,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         }
 
         return LeadSheetChordObjectInteractionPolicy.resolvedMoveTarget(
-            LeadSheetChordEditOverlayGeometry.moveHitTarget(at: location, in: pageLayout),
+            LeadSheetChordEditOverlayGeometry.moveHitTarget(at: location, in: pageLayout,
+                screenPointsPerDisplayedPoint: canvasScreenPointsPerDisplayedPoint()),
             selectedChordID: selectedChordID,
             requiresSelectionBeforeMove: false
         )
@@ -5019,7 +5014,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         return LeadSheetChordEditOverlayGeometry.resizeHitTarget(
             at: location,
             in: pageLayout,
-            selectedChordID: selectedChordID
+            selectedChordID: selectedChordID,
+            screenPointsPerDisplayedPoint: canvasScreenPointsPerDisplayedPoint()
         )
     }
 
@@ -7547,34 +7543,37 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         applyTapSelection(ending.startMeasureID)
     }
 
-    private func beginChordResizeGripPreview(for drag: ActiveChordResizeDrag, glyph: LeadSheetChordLayout) {
-        let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: glyph,
-            in: drag.sourcePageLayout, screenPointsPerDisplayedPoint: drag.screenPointsPerDisplayedPoint)
-        let frame = drag.edge == .leading ? controls.leadingResize : controls.trailingResize
-        chordResizeGripInitialFrame = frame
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = window?.screen.scale ?? UIScreen.main.scale
-        let image = UIGraphicsImageRenderer(size: frame.size, format: format).image { context in
-            context.cgContext.translateBy(x: -frame.minX, y: -frame.minY)
-            drawChordResizeHandle(frame, isActive: true)
-        }
+    private func beginChordResizeGripPreview(for drag: ActiveChordResizeDrag) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         chordResizeGrip.name = "chordResize.activeGrip"
-        chordResizeGrip.contents = image.cgImage
-        chordResizeGrip.contentsScale = image.scale
         layer.addSublayer(chordResizeGrip)
         CATransaction.commit()
+        updateChordResizeGripPreview(for: drag)
     }
 
     private func updateChordResizeGripPreview(for drag: ActiveChordResizeDrag) {
-        guard let initial = chordResizeGripInitialFrame else { return }
-        let dx = drag.edge == .leading
-            ? drag.currentFrame.minX - drag.initialFrame.minX
-            : drag.currentFrame.maxX - drag.initialFrame.maxX
+        guard chordResizeGrip.superlayer != nil else { return }
+        let frame = LeadSheetChordEditOverlayGeometry.resizeControlFrame(forChordFrame: drag.currentFrame,
+            edge: drag.edge, screenPointsPerDisplayedPoint: drag.screenPointsPerDisplayedPoint)
+        var image: UIImage?
+        if chordResizeGripImageSize != frame.size || chordResizeGrip.contents == nil {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = (window?.screen.scale ?? UIScreen.main.scale) * max(0.05, drag.screenPointsPerDisplayedPoint)
+            image = UIGraphicsImageRenderer(size: frame.size, format: format).image { context in
+                context.cgContext.translateBy(x: -frame.minX, y: -frame.minY)
+                drawChordResizeHandle(frame, isActive: true,
+                    screenPointsPerDisplayedPoint: drag.screenPointsPerDisplayedPoint)
+            }
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        chordResizeGrip.frame = initial.offsetBy(dx: dx, dy: 0)
+        if let image {
+            chordResizeGrip.contents = image.cgImage
+            chordResizeGrip.contentsScale = image.scale
+            chordResizeGripImageSize = frame.size
+        }
+        chordResizeGrip.frame = frame
         CATransaction.commit()
     }
 
@@ -7604,7 +7603,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                     scale: (window?.screen.scale ?? UIScreen.main.scale) * canvasScreenPointsPerDisplayedPoint()) {
                     renderer.drawChord(glyph)
                 }
-                beginChordResizeGripPreview(for: drag, glyph: glyph)
+                beginChordResizeGripPreview(for: drag)
                 chordResizePreview.update(contentFrame: drag.currentFrame)
                 updateChordResizeGripPreview(for: drag)
             }

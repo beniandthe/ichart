@@ -10,7 +10,7 @@ final class ChordResizeLocalityTests: XCTestCase {
     private let styles: [ChartLayoutStyle] = [.simpleChordSheet, .rhythmSectionSheet]
     private let scales: [CGFloat] = [0.5, 1, 2.5]
 
-    func testActualCompactRowsKeepControlsLocalOnFirstMiddleLastAndLaterPages() throws {
+    func testActualCompactRowsAttachGripsToBoxEdgesOnFirstMiddleLastAndLaterPages() throws {
         for style in styles {
             let page = try compactPage(style)
             XCTAssertGreaterThan(page.pages.count, 1)
@@ -21,14 +21,14 @@ final class ChordResizeLocalityTests: XCTestCase {
                 for index in Set([0, rows.count / 2, rows.count - 1]) {
                     let selected = try XCTUnwrap(rows[index].measures.dropFirst().first?.chordLayouts.first)
                     for scale in scales {
-                        try assertLocalAndReachable(selected, in: page, style: style, scale: scale)
+                        try assertAttachedAndReachable(selected, in: page, style: style, scale: scale)
                     }
                 }
             }
         }
     }
 
-    func testDenseColumnsUseNearbyHorizontalSpaceInsteadOfEscapingSeveralSystems() throws {
+    func testDenseColumnsCannotDetachGripsFromTheSelectedBox() throws {
         for style in styles {
             var page = try compactPage(style)
             let paper = try XCTUnwrap(page.pages.last)
@@ -41,9 +41,8 @@ final class ChordResizeLocalityTests: XCTestCase {
             let selectedFrame = CGRect(x: paper.frame.midX - 40,
                 y: original.frame.minY, width: 80, height: 30)
 
-            // Ordinary-height glyphs share columns across compact rows. At
-            // half scale, 84-display-point targets cannot fit their vertical
-            // gaps, but there is ample clear space immediately to either side.
+            // Neighbor geometry must never relocate an attached grip, even
+            // when compact rows cover both its visible pill and touch halo.
             for (index, row) in rows.enumerated() {
                 let y = selectedFrame.minY + CGFloat(index - middle) * 80
                 let leftID = try XCTUnwrap(row.measures[0].chordLayouts.first?.id)
@@ -60,8 +59,7 @@ final class ChordResizeLocalityTests: XCTestCase {
             replace(selectedID, frame: selectedFrame, in: &page)
             let selected = try chord(selectedID, in: page)
             for scale in scales {
-                try assertLocalAndReachable(selected, in: page, style: style, scale: scale,
-                    requireFullNeighborClearance: true)
+                try assertAttachedAndReachable(selected, in: page, style: style, scale: scale)
             }
             let neighborID = try XCTUnwrap(rows[middle].measures[0].chordLayouts.first?.id)
             let neighbor = try chord(neighborID, in: page)
@@ -101,13 +99,61 @@ final class ChordResizeLocalityTests: XCTestCase {
                 XCTAssertEqual(before.leadingResize, after.leadingResize)
                 XCTAssertEqual(before.trailingResize, after.trailingResize)
                 XCTAssertEqual(before.delete, after.delete)
-                try assertLocalAndReachable(selected, in: changed, style: style, scale: scale)
+                try assertAttachedAndReachable(selected, in: changed, style: style, scale: scale)
             }
         }
     }
 
-    private func assertLocalAndReachable(_ selected: LeadSheetChordLayout, in page: LeadSheetPageLayout,
-        style: ChartLayoutStyle, scale: CGFloat, requireFullNeighborClearance: Bool = false,
+    func testTinyBoxesKeepBodyCenterAndBothAttachedPillContactsDistinct() throws {
+        for style in styles {
+            var page = try compactPage(style)
+            let selectedID = try XCTUnwrap(page.systems[0].measures[1].chordLayouts.first?.id)
+            let original = try chord(selectedID, in: page)
+            for width: CGFloat in [1, 3, 14] {
+                replace(selectedID, frame: CGRect(x: original.frame.minX, y: original.frame.minY,
+                    width: width, height: 4), in: &page)
+                let selected = try chord(selectedID, in: page)
+                for scale in scales {
+                    try assertAttachedAndReachable(selected, in: page, style: style, scale: scale)
+                }
+            }
+        }
+    }
+
+    func testMoveAndWidthPreviewGeometryKeepsGripsAttachedToThePreviewBox() throws {
+        for style in styles {
+            let page = try compactPage(style)
+            let selected = try XCTUnwrap(page.systems[0].measures[1].chordLayouts.first)
+            for scale in scales {
+                var movedPage = page
+                let movedFrame = selected.frame.offsetBy(dx: 27 / scale, dy: 19 / scale)
+                replace(selected.id, frame: movedFrame, in: &movedPage)
+                try assertAttachedAndReachable(chord(selected.id, in: movedPage),
+                    in: movedPage, style: style, scale: scale)
+                for edge in [ActiveChordResizeDrag.Edge.leading, .trailing] {
+                    let start = CGPoint(x: edge == .leading ? selected.frame.minX : selected.frame.maxX,
+                        y: selected.frame.midY)
+                    let drag = ActiveChordResizeDrag(chordID: selected.id, sourcePageLayout: page,
+                        edge: edge, initialFrame: selected.frame, currentFrame: selected.frame,
+                        startLocation: start, initialHorizontalScale: selected.horizontalCompressionScale)
+                    let preview = LeadSheetChordResizeDragPolicy.previewFrame(for: drag,
+                        at: CGPoint(x: start.x + (edge == .leading ? 6 : -6) / scale, y: start.y),
+                        boundedBy: page.paperFrame)
+                    XCTAssertEqual(preview.height, selected.frame.height)
+                    XCTAssertEqual(preview.midY, selected.frame.midY)
+                    if edge == .leading { XCTAssertEqual(preview.maxX, selected.frame.maxX) }
+                    else { XCTAssertEqual(preview.minX, selected.frame.minX) }
+                    var resizedPage = page
+                    replace(selected.id, frame: preview, in: &resizedPage)
+                    try assertAttachedAndReachable(chord(selected.id, in: resizedPage),
+                        in: resizedPage, style: style, scale: scale)
+                }
+            }
+        }
+    }
+
+    private func assertAttachedAndReachable(_ selected: LeadSheetChordLayout, in page: LeadSheetPageLayout,
+        style: ChartLayoutStyle, scale: CGFloat,
         file: StaticString = #filePath, line: UInt = #line) throws {
         let owner = try XCTUnwrap(page.systems.first {
             $0.measures.contains { $0.chordLayouts.contains { $0.id == selected.id } }
@@ -116,8 +162,6 @@ final class ChordResizeLocalityTests: XCTestCase {
         let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: selected,
             in: page, screenPointsPerDisplayedPoint: scale)
         let body = LeadSheetChordEditOverlayGeometry.bodySelectionFrame(for: selected)
-        let neighbors = page.systems.flatMap(\.measures).flatMap(\.chordLayouts)
-            .filter { $0.id != selected.id }.map { LeadSheetChordEditOverlayGeometry.bodySelectionFrame(for: $0) }
         let context = context(page, selectedID: selected.id, style: style, scale: scale)
         let router = RenderedEditRouter(providers: [ChordRenderedEditHitTargetProvider()])
         let leadingHit = LeadSheetChordEditOverlayGeometry.resizeHitFrame(for: controls.leadingResize,
@@ -126,41 +170,38 @@ final class ChordResizeLocalityTests: XCTestCase {
             edge: .trailing, screenPointsPerDisplayedPoint: scale)
         let outset = LeadSheetChordEditOverlayGeometry.controlHitOutset / scale
         let deleteHit = controls.delete.insetBy(dx: -outset, dy: -outset)
-        let hits = [leadingHit, trailingHit, deleteHit]
         let geometryDescription = "Synthetic geometry: style=\(style), scale=\(scale), body=\(body), paper=\(paper), leading=\(leadingHit), trailing=\(trailingHit), delete=\(deleteHit)"
-        for hit in hits {
-            XCTAssertEqual(hit.width * scale, 42, accuracy: 0.001, file: file, line: line)
-            XCTAssertEqual(hit.height * scale, 42, accuracy: 0.001, file: file, line: line)
-            XCTAssertTrue(paper.contains(hit), "A selected chord's complete target belongs on its own paper",
-                file: file, line: line)
-            XCTAssertFalse(body.intersects(hit), "Body overlap: \(geometryDescription)", file: file, line: line)
-        }
-        XCTAssertFalse(leadingHit.intersects(trailingHit), "Grip overlap: \(geometryDescription)", file: file, line: line)
-        XCTAssertFalse(leadingHit.intersects(deleteHit), "Leading/delete overlap: \(geometryDescription)", file: file, line: line)
-        XCTAssertFalse(trailingHit.intersects(deleteHit), "Trailing/delete overlap: \(geometryDescription)", file: file, line: line)
-        for (frame, hit, preferredX, action) in [
-            (controls.leadingResize, leadingHit, body.minX - 11 / scale, RenderedEditAction.resizeLeading),
-            (controls.trailingResize, trailingHit, body.maxX + 11 / scale, .resizeTrailing)
+        XCTAssertTrue(paper.contains(deleteHit), file: file, line: line)
+        XCTAssertFalse(body.intersects(deleteHit), "Delete/body overlap: \(geometryDescription)", file: file, line: line)
+        XCTAssertEqual(controls.delete.width * scale, 18, accuracy: 0.001, file: file, line: line)
+        XCTAssertEqual(controls.delete.height * scale, 18, accuracy: 0.001, file: file, line: line)
+        for (frame, hit, edgeX, action) in [
+            (controls.leadingResize, leadingHit, body.minX, RenderedEditAction.resizeLeading),
+            (controls.trailingResize, trailingHit, body.maxX, .resizeTrailing)
         ] {
-            // 64 screen points permits a whole accessible target to lift or
-            // shift around a neighbor, while ruling out multi-system escape.
-            XCTAssertLessThanOrEqual(abs(frame.midY - body.midY) * scale, 64.001,
-                "Keep the handle vertically near its selected glyph", file: file, line: line)
-            XCTAssertLessThanOrEqual(abs(frame.midX - preferredX) * scale, 64.001,
-                "Keep the handle horizontally near its preferred edge grip", file: file, line: line)
+            XCTAssertEqual(frame.midX, edgeX, accuracy: 0.000_001,
+                "The visible grip center must attach exactly to the box edge", file: file, line: line)
+            XCTAssertEqual(frame.midY, body.midY, accuracy: 0.000_001,
+                "The visible grip center must attach exactly to the box midpoint", file: file, line: line)
+            XCTAssertGreaterThan(frame.width, 0, file: file, line: line)
+            XCTAssertLessThanOrEqual(frame.width * scale, 8.000_001, file: file, line: line)
+            XCTAssertLessThanOrEqual(frame.width, body.width / 3 + 0.000_001, file: file, line: line)
+            XCTAssertEqual(frame.height * scale, 18, accuracy: 0.001, file: file, line: line)
+            XCTAssertGreaterThanOrEqual(hit.width * scale, 41.999, file: file, line: line)
+            XCTAssertGreaterThanOrEqual(hit.height * scale, 41.999, file: file, line: line)
             let point = CGPoint(x: frame.midX, y: frame.midY)
-            XCTAssertFalse(neighbors.contains { $0.contains(point) },
-                "Synthetic geometry: style=\(style), scale=\(scale), body=\(body), grip=\(frame), paper=\(paper), neighbors=\(neighbors.filter { $0.intersects(hit) })",
-                file: file, line: line)
-            if requireFullNeighborClearance {
-                XCTAssertFalse(neighbors.contains { $0.intersects(hit) },
-                    "This stress fixture has clear horizontal space for a full target", file: file, line: line)
-            }
             let target = try XCTUnwrap(router.dragTarget(at: point, in: context), file: file, line: line)
             XCTAssertEqual(target.objectID, .chord(selected.id), file: file, line: line)
             XCTAssertEqual(target.action, action, file: file, line: line)
             XCTAssertEqual(target.mutationRisk, .visual, file: file, line: line)
         }
+        let center = CGPoint(x: body.midX, y: body.midY)
+        XCTAssertFalse(controls.leadingResize.contains(center), file: file, line: line)
+        XCTAssertFalse(controls.trailingResize.contains(center), file: file, line: line)
+        XCTAssertEqual(router.tapTarget(at: center, in: context)?.objectID, .chord(selected.id), file: file, line: line)
+        XCTAssertEqual(router.tapTarget(at: center, in: context)?.action, .select, file: file, line: line)
+        XCTAssertEqual(router.dragTarget(at: center, in: context)?.objectID, .chord(selected.id), file: file, line: line)
+        XCTAssertEqual(router.dragTarget(at: center, in: context)?.action, .move, file: file, line: line)
     }
 
     private func compactPage(_ style: ChartLayoutStyle) throws -> LeadSheetPageLayout {

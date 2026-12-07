@@ -18,7 +18,7 @@ new tickets is not recorded as an explicit pass of that matrix.
 | Order | Ticket | Scope | Status |
 | --- | --- | --- | --- |
 | 1 | FIX-070 | Reliable measure movement and resizing | Accepted on physical iPad in both styles, Build 241 |
-| 2 | FIX-071 | Local chord resize handles and consistent selection | Reproduced natively; local Build 242 repair in progress |
+| 2 | FIX-071 | Chord-box-attached resize handles and consistent selection | Build 242 floating controls rejected; attached Build 243 revision in progress |
 | 3 | FIX-072 | Fit imported chords within their actual measures | Scoped design and layout audit |
 | 4 | FIX-073 | Delete unused pages safely | Page/content ownership audit required |
 | 5 | FIX-074 | Keyboard-only chord editing and search | Shared input policy inventory complete |
@@ -92,39 +92,23 @@ C7 in the context toolbar is a generic chord pictograph, not the selected
 chord's value; the screenshot does not prove a selection-ID mismatch. The
 original image and chart content remain private and are not committed.
 
-**Current evidence.** On unchanged production based on
-`0bcbf0e6d24f0e14632d499ec005e965ca6abc5c`, seven native regression tests
-executed: one passed, six failed, zero skipped (81 assertion failures).
-Actual compact layouts reproduced distant grips, and later-page stress geometry
-reproduced targets outside the owning paper. The global vertical-only obstacle
-search has no local displacement limit. Separate installed-delegate tests
-proved that a pending or active resize can survive a geometry/owner change and
-write its old placement back. The ink/timestamp-only echo control passed.
+**Current evidence.** Build 242 was installed and its saved musical content
+was preserved, but the user rejected the physical handle placement. The grips
+must sit directly on the left and right edges of the selected chord box.
+The actual selected-chord label and geometry-change cancellation remain valid.
 
-The scoped repair bounds handle placement near the selected glyph on its own
-paper, considers nearby horizontal alternatives and shares the same geometry
-between drawing and routing. The visible grip remains reachable in unavoidable
-crowding without taking over neighboring bodies through its padded halo.
-Geometry changes cancel the captured resize; compatible persistence-only echoes
-retain it. The toolbar will show the actual displayed chord instead of static
-C7 artwork. Matching width guidance is updated. Final gates and physical
-acceptance remain pending; see [the verification record](fix-071-chord-handles.md).
+**Build 243 contract.** Exact box-edge/midpoint anchors, slim grips, generous
+invisible outward targets and no connector wires or neighbor-avoidance
+placement. The current cached resize preview must remain attached too.
+Body-center movement, neighboring body selection, delete separation, chord
+ownership and original ink remain protected. Guidance identifies the handles
+on the chord box.
 
-**Required result.** Small, reachable handles stay near the selected chord.
-The toolbar, outline, hit target, drag preview and final edit all refer to the
-same chord ID. A handle must not jump to an unrelated system or edit a neighbor.
-Keep the successful overlap reachability and width-only resize behavior.
-
-**Acceptance.** Both handles, overlapping/long/narrow chords, first/middle/last
-systems and a later page, both styles, scrolling, zoom, rotation, narrow windows
-and compact/custom spacing. Check locality, visible/hit geometry, selection
-changes during a pending gesture, preview/commit, cancellation, persisted width
-and unchanged chord timing/measure ownership/source ink.
-
-**Start here.** `LeadSheetChordEditOverlayGeometry.swift`,
-`RenderedEditTargetProviders.swift`, `LeadSheetCanvasHostView.swift`,
-`ChordResizeReachabilityTests.swift`, `LeadSheetChordEditOverlayGeometryTests.swift`
-and `ChordObjectGestureCanvasTests.swift` in the editor component/test folders.
+Nine frozen native regressions failed against unchanged Build 242 production,
+with zero skips and unchanged source during execution. They cover both styles,
+compact systems, later pages, zoom, crowded and tiny boxes and preview frames.
+Final candidate gates and physical acceptance are separate milestones. See
+`docs/qa/fix-071-chord-handles.md` and the private exact-source QA receipts.
 
 ## FIX-072 — Automatic chord fitting for PDF conversions
 
@@ -339,7 +323,7 @@ does not improve readability safely, return that evidence before expanding it.
 - Route the eventual accepted **2.1** candidate through the release owner.
   Existing Apple review, paid policy, Study and parked API ownership stay intact.
 
-Current implementation: finish FIX-070's exact-source native, portable and UI
-checks, then perform preservation-first Build 241 installation and physical
-retest. FIX-071 follows with the supplied handle-locality and selection-
-consistency evidence. Other tickets remain queued.
+Current implementation: FIX-070 is accepted on the physical iPad. Finish the
+Build 243 directly attached chord controls for FIX-071, including fresh device
+preservation and a physical retest. FIX-072 imported-chord fitting follows
+acceptance. Other tickets remain queued.

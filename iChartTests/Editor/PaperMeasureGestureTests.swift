@@ -444,42 +444,73 @@ final class PaperMeasureGestureTests: XCTestCase {
 
     func testChordResizeKeepsTheActiveGripWithThePencilAndClearsItOnCancel() throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
-            let original = try fixture(style)
-            let host = mount(original)
-            defer { host.close() }
-            let chordID = try XCTUnwrap(original.measures.first?.chordEvents.first?.id)
-            host.canvas.selectedChordID = chordID
-            let page = layout(host.canvas)
-            let glyph = try XCTUnwrap(page.systems.flatMap(\.measures).flatMap(\.chordLayouts)
-                .first { $0.id == chordID })
-            let context = RenderedEditContext(pageLayout: page, layoutStyle: style,
-                selection: RenderedEditSelectionState(selectedObjectID: .chord(chordID)),
-                allowsUnselectedChordMove: true, allowsSelectedMeasureMove: true)
-            let target = try XCTUnwrap(ChordRenderedEditHitTargetProvider().hitTargets(in: context)
-                .first { $0.objectID == .chord(chordID) && $0.action == .resizeTrailing })
-            let start = CGPoint(x: target.frame.midX, y: target.frame.midY)
-            XCTAssertTrue(host.canvas.beginRenderedObjectMoveTouch(at: start, touchType: .pencil))
-            let pan = PaperMeasurePan(point: start, movement: .zero, state: .began, view: host.canvas)
-            host.canvas.handleRenderedObjectMovePan(pan)
-            let grip = try XCTUnwrap(host.canvas.layer.sublayers?.first { $0.name == "chordResize.activeGrip" })
-            XCTAssertNotNil(grip.contents)
-            let initialGripX = grip.frame.midX
-            host.canvas.layer.displayIfNeeded()
-            pan.simulatedState = .changed
-            // This fixture is already at maximum horizontal scale. Resize
-            // inward so the policy permits a real width change rather than
-            // correctly clamping an outward drag at the existing width.
-            let movement = min(12, glyph.frame.width * 0.15)
-            pan.point.x -= movement
-            pan.movement.x = -movement
-            host.canvas.handleRenderedObjectMovePan(pan)
-            XCTAssertLessThan(grip.frame.midX, initialGripX)
-            XCTAssertEqual(grip.frame.midX, initialGripX - movement, accuracy: 0.001)
-            XCTAssertFalse(host.canvas.layer.needsDisplay())
-            pan.simulatedState = .cancelled
-            host.canvas.handleRenderedObjectMovePan(pan)
-            XCTAssertNil(grip.superlayer)
-            XCTAssertEqual(host.canvas.chart, original)
+            for narrow in [false, true] {
+                var original = try fixture(style)
+                if narrow {
+                    original.systems[0].measures[0].chordEvents[0].symbol = try ChordSymbolParser.parse("C")
+                    original.systems[0].measures[0].chordEvents[0].rawInput = "C"
+                    original.systems[0].measures[0].chordEvents[0].manualHorizontalScale = ChordEvent.minimumManualHorizontalScale
+                }
+                let host = mount(original)
+                defer { host.close() }
+                let chordID = try XCTUnwrap(original.measures.first?.chordEvents.first?.id)
+                host.canvas.selectedChordID = chordID
+                let page = layout(host.canvas)
+                let glyph = try XCTUnwrap(page.systems.flatMap(\.measures).flatMap(\.chordLayouts)
+                    .first { $0.id == chordID })
+                let control = LeadSheetChordEditOverlayGeometry.controlFrames(for: glyph, in: page).trailingResize
+                let start = CGPoint(x: control.midX, y: control.midY)
+                var writes = 0
+                host.canvas.onChartChanged = { _ in writes += 1 }
+                XCTAssertTrue(host.canvas.beginRenderedObjectMoveTouch(at: start, touchType: .pencil))
+                let pan = PaperMeasurePan(point: start, movement: .zero, state: .began, view: host.canvas)
+                host.canvas.handleRenderedObjectMovePan(pan)
+                let grip = try XCTUnwrap(host.canvas.layer.sublayers?.first { $0.name == "chordResize.activeGrip" })
+                let preview = try XCTUnwrap(host.canvas.layer.sublayers?.first { $0.name == "chordResize.preview" })
+                let outline = try XCTUnwrap(preview.sublayers?.first { $0.name == "chordResize.preview.selection" } as? CAShapeLayer)
+                let cachedGlyph = try XCTUnwrap(preview.sublayers?.first { $0.name == "chordResize.preview.glyph" })
+                let cachedImage = try XCTUnwrap(cachedGlyph.contents)
+                XCTAssertNotNil(grip.contents)
+                let initialBox = try XCTUnwrap(outline.path).boundingBoxOfPath
+                if narrow { XCTAssertLessThan(initialBox.width, 24, "The actual narrow chord must exercise the one-third cap") }
+                XCTAssertEqual(grip.frame.midX, initialBox.maxX, accuracy: 0.001)
+                XCTAssertEqual(grip.frame.midY, initialBox.midY, accuracy: 0.001)
+                XCTAssertEqual(grip.frame.width, min(8, initialBox.width / 3), accuracy: 0.001)
+                XCTAssertEqual(grip.frame.height, 18, accuracy: 0.001)
+                host.canvas.layer.displayIfNeeded()
+                pan.simulatedState = .changed
+                // A tiny C starts at minimum width; the ordinary slash chord
+                // starts at maximum width. Move toward the available range.
+                let direction: CGFloat = narrow ? 1 : -1
+                for distance: CGFloat in [2, 4, 8, 12] {
+                    pan.point.x = start.x + direction * distance
+                    pan.movement.x = direction * distance
+                    host.canvas.handleRenderedObjectMovePan(pan)
+                    let currentBox = try XCTUnwrap(outline.path).boundingBoxOfPath
+                    XCTAssertNotEqual(currentBox.width, initialBox.width)
+                    XCTAssertEqual(grip.frame.midX, currentBox.maxX, accuracy: 0.001)
+                    XCTAssertEqual(grip.frame.midY, currentBox.midY, accuracy: 0.001)
+                    XCTAssertEqual(grip.frame.width, min(8, currentBox.width / 3), accuracy: 0.001,
+                        "The live painted grip must use the current box width, not its initial cap")
+                    XCTAssertEqual(grip.frame.height, 18, accuracy: 0.001)
+                    XCTAssertTrue((cachedGlyph.contents as AnyObject?) === (cachedImage as AnyObject))
+                    XCTAssertFalse(host.canvas.layer.needsDisplay())
+                    XCTAssertEqual(host.canvas.chart, original)
+                    XCTAssertEqual(writes, 0)
+                }
+                let attachment = XCTAttachment(image: UIGraphicsImageRenderer(bounds: host.canvas.bounds).image { _ in
+                    host.canvas.drawHierarchy(in: host.canvas.bounds, afterScreenUpdates: true)
+                })
+                attachment.name = "chord-active-attached-grip-\(style)-\(narrow ? "narrow" : "ordinary")"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                pan.simulatedState = .cancelled
+                host.canvas.handleRenderedObjectMovePan(pan)
+                XCTAssertNil(grip.superlayer)
+                XCTAssertNil(preview.superlayer)
+                XCTAssertEqual(host.canvas.chart, original)
+                XCTAssertEqual(writes, 0)
+            }
         }
     }
 

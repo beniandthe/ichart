@@ -8,55 +8,136 @@ import XCTest
 final class ChordObjectGestureCanvasTests: XCTestCase {
     func testCanvasEdgeWidthControlMatchesVisibleRoutingInBothStyles() throws {
         for style in [ChartLayoutStyle.rhythmSectionSheet, .simpleChordSheet] {
-            let authored = try chart(style: style, text: "Db7(b9)")
-            var event = authored.measures[0].chordEvents[0]
-            var original = Chart.blank(title: "Canvas edge controls", measureCount: 4, layoutStyle: style)
-            for systemIndex in original.systems.indices {
-                for measureIndex in original.systems[systemIndex].measures.indices {
-                    original.systems[systemIndex].measures[measureIndex].authoringState = .committed
+            for edge in [ActiveChordResizeDrag.Edge.leading, .trailing] {
+                let authored = try chart(style: style, text: "Db7(b9)")
+                var event = authored.measures[0].chordEvents[0]
+                var original = Chart.blank(title: "Canvas edge controls", measureCount: 4, layoutStyle: style)
+                for systemIndex in original.systems.indices {
+                    for measureIndex in original.systems[systemIndex].measures.indices {
+                        original.systems[systemIndex].measures[measureIndex].authoringState = .committed
+                    }
                 }
+                event.manualDisplayWidth = 60
+                event.manualLaneFraction = 0.55
+                event.manualVisualLaneFraction = 0.55
+                let lastMeasureIndex = original.systems[0].measures.count - 1
+                XCTAssertGreaterThan(lastMeasureIndex, 0)
+                original.systems[0].measures[lastMeasureIndex].chordEvents = [event]
+                let neighbor = try chart(style: style, text: "C7").measures[0].chordEvents[0]
+                original.systems[0].measures[0].chordEvents = [neighbor]
+                original.pageHandwrittenNotationData = sourceArchive()
+                let host = mount(original)
+                defer { host.close() }
+                host.canvas.selectedChordID = event.id
+                let glyph = try chordLayout(id: event.id, in: host.canvas)
+                let page = LeadSheetPageLayoutEngine.pageLayout(for: host.canvas.chart,
+                    pageSize: host.canvas.bounds.size)
+                let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: glyph, in: page)
+                let owner = try XCTUnwrap(page.systems.first {
+                    $0.measures.contains { $0.chordLayouts.contains { $0.id == event.id } }
+                })
+                let box = LeadSheetChordEditOverlayGeometry.editFrame(for: glyph)
+                let paper = page.paperFrame(for: owner)
+                XCTAssertTrue(paper.contains(box), "The selected chord must actually be visible on the paper")
+                XCTAssertLessThan(paper.maxX - box.maxX, 120,
+                    "This fixture exercises a visible chord near the right paper edge")
+                for (grip, expectedX) in [(controls.leadingResize, box.minX), (controls.trailingResize, box.maxX)] {
+                    XCTAssertEqual(grip.midX, expectedX, accuracy: 0.001)
+                    XCTAssertEqual(grip.midY, box.midY, accuracy: 0.001)
+                    XCTAssertEqual(grip.width, min(8, box.width / 3), accuracy: 0.001)
+                    XCTAssertEqual(grip.height, 18, accuracy: 0.001)
+                }
+                let grip = edge == .leading ? controls.leadingResize : controls.trailingResize
+                let start = CGPoint(x: grip.midX, y: grip.midY)
+                let context = RenderedEditContext(pageLayout: page, layoutStyle: style,
+                    selection: .init(selectedObjectID: .chord(event.id)), allowsUnselectedChordMove: true)
+                let target = RenderedEditRouter(providers: [ChordRenderedEditHitTargetProvider()])
+                    .dragTarget(at: start, in: context)
+                XCTAssertEqual(target?.objectID, .chord(event.id))
+                XCTAssertEqual(target?.action, edge == .leading ? .resizeLeading : .resizeTrailing)
+                let attachment = XCTAttachment(image: UIGraphicsImageRenderer(bounds: host.canvas.bounds).image { _ in
+                    host.canvas.drawHierarchy(in: host.canvas.bounds, afterScreenUpdates: true)
+                })
+                attachment.name = "chord-edge-attached-controls-\(style)-\(edge)"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                var writes = 0
+                host.canvas.onChartChanged = { _ in writes += 1 }
+                XCTAssertTrue(host.canvas.beginRenderedObjectMoveTouch(at: start, touchType: .pencil))
+                let pan = ChordMovePanFixture(point: start,
+                    translation: .zero, state: .began, coordinateView: host.canvas)
+                host.canvas.handleRenderedObjectMovePan(pan)
+                let movement: CGFloat = edge == .leading ? 10 : -10
+                pan.point.x += movement
+                pan.movement.x = movement
+                pan.simulatedState = .changed
+                host.canvas.handleRenderedObjectMovePan(pan)
+                XCTAssertEqual(writes, 0)
+                pan.simulatedState = .ended
+                host.canvas.handleRenderedObjectMovePan(pan)
+                let resized = try XCTUnwrap(host.canvas.chart.chordEvent(id: event.id))
+                XCTAssertNotEqual(resized.manualHorizontalScale, event.manualHorizontalScale)
+                XCTAssertEqual(resized.sourceInkData, event.sourceInkData)
+                XCTAssertEqual(resized.symbol, event.symbol)
+                XCTAssertEqual(resized.rawInput, event.rawInput)
+                XCTAssertEqual(host.canvas.chart.chordEvent(id: neighbor.id), neighbor)
+                XCTAssertEqual(host.canvas.chart.pageHandwrittenNotationData, original.pageHandwrittenNotationData)
+                XCTAssertEqual(host.canvas.chart.measures.map(\.id), original.measures.map(\.id))
+                XCTAssertEqual(writes, 1)
+                let reopened = try ChartPersistenceCoders.decoder.decode(Chart.self,
+                    from: ChartPersistenceCoders.encoder.encode(host.canvas.chart))
+                XCTAssertEqual(reopened, host.canvas.chart)
             }
-            event.manualDisplayWidth = 60
-            event.manualLaneFraction = 0.9999
-            event.manualVisualLaneFraction = 0.9999
-            let lastMeasureIndex = original.systems[0].measures.count - 1
-            original.systems[0].measures[lastMeasureIndex].chordEvents = [event]
-            let host = mount(original)
+        }
+    }
+
+    func testMountedAttachedControlsOnFirstMiddleAndLaterPapersInBothStyles() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            var original = Chart.blank(title: "Synthetic attached chord controls", measureCount: 27, layoutStyle: style)
+            original.hasCompletedInitialSetup = true
+            original.customSystemSpacingScale = 0.55
+            let measures = original.measures
+            original.systems = (0..<9).map { row in
+                ChartSystem(id: UUID(), index: row, spacingMode: .automatic, lineBreakRule: .forced,
+                    startsNewPage: row == 3 || row == 6, measures: Array(measures[(row * 3)..<(row * 3 + 3)]))
+            }
+            for (index, measure) in original.measures.enumerated() {
+                let text = ["Dbmaj7(#11)/Ab", "Cm7/Bb", "G7(b9)"][index % 3]
+                XCTAssertNotNil(original.appendRecognizedChordEvent(try ChordSymbolParser.parse(text),
+                    rawInput: text, to: measure.id, atFraction: 0))
+            }
+            let plan = LeadSheetPageLayoutEngine.pageLayout(for: original,
+                pageSize: CGSize(width: 900, height: 1_400))
+            XCTAssertGreaterThanOrEqual(plan.pages.count, 3)
+            let host = mount(original, size: plan.pageBounds.size)
             defer { host.close() }
-            host.canvas.selectedChordID = event.id
-            let glyph = try chordLayout(id: event.id, in: host.canvas)
-            let unbounded = LeadSheetChordEditOverlayGeometry.resizeHitFrame(
-                for: LeadSheetChordEditOverlayGeometry.controlFrames(for: glyph).trailingResize, edge: .trailing)
-            XCTAssertGreaterThan(unbounded.maxX, host.canvas.bounds.maxX,
-                "This full-row fixture must actually require the edge fallback")
-            // Contact the actual painted grip. The paper has side insets;
-            // canvas-bound controls are not the shipped page-bound controls.
-            let page = LeadSheetPageLayoutEngine.pageLayout(for: host.canvas.chart,
-                pageSize: host.canvas.bounds.size)
-            let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: glyph, in: page)
-            let widthHit = LeadSheetChordEditOverlayGeometry.resizeHitFrame(for: controls.trailingResize, edge: .trailing)
-            let owner = try XCTUnwrap(page.systems.first {
-                $0.measures.contains { $0.chordLayouts.contains { $0.id == event.id } }
-            })
-            XCTAssertTrue(page.paperFrame(for: owner).contains(widthHit))
-            XCTAssertTrue(host.canvas.bounds.contains(widthHit))
-            XCTAssertFalse(widthHit.intersects(LeadSheetChordEditOverlayGeometry.bodySelectionFrame(for: glyph)))
-            let start = CGPoint(x: controls.trailingResize.midX, y: controls.trailingResize.midY)
-            XCTAssertTrue(host.canvas.beginRenderedObjectMoveTouch(at: start, touchType: .pencil))
-            let pan = ChordMovePanFixture(point: CGPoint(x: start.x + 10, y: start.y),
-                translation: CGPoint(x: 10, y: 0), state: .began, coordinateView: host.canvas)
-            host.canvas.handleRenderedObjectMovePan(pan)
-            pan.simulatedState = .ended
-            host.canvas.handleRenderedObjectMovePan(pan)
-            let resized = try XCTUnwrap(host.canvas.chart.chordEvent(id: event.id))
-            XCTAssertNotEqual(resized.manualHorizontalScale, event.manualHorizontalScale)
-            XCTAssertEqual(resized.sourceInkData, event.sourceInkData)
-            let attachment = XCTAttachment(image: UIGraphicsImageRenderer(bounds: host.canvas.bounds).image { _ in
-                host.canvas.drawHierarchy(in: host.canvas.bounds, afterScreenUpdates: true)
-            })
-            attachment.name = "chord-edge-controls-\(style)"
-            attachment.lifetime = .keepAlways
-            add(attachment)
+            var writes = 0
+            host.canvas.onChartChanged = { _ in writes += 1 }
+            let page = LeadSheetPageLayoutEngine.pageLayout(for: original, pageSize: host.canvas.bounds.size)
+            for paperIndex in [0, page.pages.count / 2, page.pages.count - 1] {
+                let paper = page.pages[paperIndex]
+                let rows = page.systems.filter { paper.systemIDs.contains($0.id) }
+                let row = try XCTUnwrap(rows.dropFirst().first)
+                let glyph = try XCTUnwrap(row.measures[1].chordLayouts.first)
+                host.canvas.selectedChordID = glyph.id
+                host.canvas.layer.displayIfNeeded()
+                let box = LeadSheetChordEditOverlayGeometry.editFrame(for: glyph)
+                let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: glyph, in: page)
+                XCTAssertEqual(controls.leadingResize.midX, box.minX, accuracy: 0.001)
+                XCTAssertEqual(controls.trailingResize.midX, box.maxX, accuracy: 0.001)
+                XCTAssertEqual(controls.leadingResize.midY, box.midY, accuracy: 0.001)
+                XCTAssertEqual(controls.trailingResize.midY, box.midY, accuracy: 0.001)
+                let image = UIGraphicsImageRenderer(size: paper.frame.size).image { context in
+                    context.cgContext.translateBy(x: -paper.frame.minX, y: -paper.frame.minY)
+                    host.canvas.drawHierarchy(in: host.canvas.bounds, afterScreenUpdates: true)
+                }
+                let attachment = XCTAttachment(image: image)
+                attachment.name = "attached-chord-controls-\(style)-paper-\(paper.index + 1)"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                XCTAssertEqual(host.canvas.chart, original)
+                XCTAssertEqual(writes, 0)
+            }
         }
     }
 
@@ -167,7 +248,7 @@ final class ChordObjectGestureCanvasTests: XCTestCase {
                 defer { host.close() }
                 let chordID = original.measures[0].chordEvents[0].id
                 let glyph = try chordLayout(id: chordID, in: host.canvas)
-                let start = CGPoint(x: glyph.frame.minX + 1, y: glyph.frame.midY)
+                let start = CGPoint(x: glyph.frame.midX, y: glyph.frame.midY)
                 let current = CGPoint(x: start.x + 54, y: start.y + 6)
                 let pan = try installedMovePan(in: host.canvas)
                 var writes = [Chart]()
@@ -248,7 +329,7 @@ final class ChordObjectGestureCanvasTests: XCTestCase {
         defer { host.close() }
         let id = original.measures[0].chordEvents[0].id
         let glyph = try chordLayout(id: id, in: host.canvas)
-        let start = CGPoint(x: glyph.frame.minX + 1, y: glyph.frame.midY)
+        let start = CGPoint(x: glyph.frame.midX, y: glyph.frame.midY)
         XCTAssertTrue(host.canvas.beginRenderedObjectMoveTouch(at: start, touchType: .pencil))
         host.canvas.selectedChordID = neighbor.id
         let event = ChordMovePanFixture(point: CGPoint(x: start.x + 40, y: start.y),
@@ -272,7 +353,7 @@ final class ChordObjectGestureCanvasTests: XCTestCase {
             let chordID = original.measures[0].chordEvents[0].id
             host.canvas.selectedChordID = chordID
             let glyph = try chordLayout(id: chordID, in: host.canvas)
-            let body = CGPoint(x: glyph.frame.minX + 1, y: glyph.frame.midY)
+            let body = CGPoint(x: glyph.frame.midX, y: glyph.frame.midY)
             let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: glyph)
             let delete = CGPoint(x: controls.delete.midX, y: controls.delete.midY)
             var writes = 0
@@ -430,7 +511,7 @@ final class ChordObjectGestureCanvasTests: XCTestCase {
             let barlineX = measure.staffFrame.minX
             XCTAssertGreaterThan(guideX - barlineX, 8, "The fixture needs room between the barline and beat 1")
             let chord = try chordLayout(id: event.id, in: host.canvas)
-            let start = CGPoint(x: chord.frame.maxX - 2, y: chord.frame.midY)
+            let start = CGPoint(x: chord.frame.midX, y: chord.frame.midY)
             let grabOffset = start.x - chord.frame.minX
             let installedPan = try installedMovePan(in: host.canvas)
             XCTAssertTrue(try receivesPencil(installedPan, at: start, in: host.canvas))
@@ -462,7 +543,7 @@ final class ChordObjectGestureCanvasTests: XCTestCase {
             XCTAssertEqual(committedGlyph.frame.minX, insidePreview.minX, accuracy: 0.05)
 
             host.canvas.layoutIfNeeded()
-            let nextStart = CGPoint(x: committedGlyph.frame.maxX - 2, y: committedGlyph.frame.midY)
+            let nextStart = CGPoint(x: committedGlyph.frame.midX, y: committedGlyph.frame.midY)
             let leftOfBarline = CGPoint(
                 x: barlineX - 2 + nextStart.x - committedGlyph.frame.minX,
                 y: nextStart.y
@@ -519,8 +600,8 @@ final class ChordObjectGestureCanvasTests: XCTestCase {
         }
     }
 
-    private func mount(_ chart: Chart) -> Host {
-        let canvas = LeadSheetCanvasUIKitView(frame: CGRect(x: 0, y: 0, width: 900, height: 1_400))
+    private func mount(_ chart: Chart, size: CGSize = CGSize(width: 900, height: 1_400)) -> Host {
+        let canvas = LeadSheetCanvasUIKitView(frame: CGRect(origin: .zero, size: size))
         canvas.recognizesChordInk = false
         canvas.chart = chart
         canvas.interactionMode = .browse
