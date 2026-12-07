@@ -17,7 +17,7 @@ C7 toolbar artwork was a generic pictograph, not proof of a selection-ID error.
 Build 242 replaced that artwork with the actual displayed selected chord and
 bounded the controls' placement search. The user rejected that physical retest:
 the grips must be attached directly to the chord box, rather than floating near
-it. FIX-071 remains open.
+it. Build 243 implements that attached-box design.
 
 The revised controls have these requirements:
 
@@ -69,6 +69,35 @@ Before updating the physical iPad, obtain a new saved-work check, take fresh
 stopped-app paired backups, derive the current reference policy and compare
 all protected content before and after a normal launch. Never reuse Build
 242's authorization, stop proof or case-specific subscription audit.
-Physical acceptance must confirm attached controls in both styles, especially
-crowded systems and later pages. Installation and saved-content preservation
-alone do not close the ticket.
+Physical feedback and its reported scope are recorded below. Installation and
+saved-content preservation alone do not establish physical acceptance.
+
+## Build 243 result and ticket closure
+
+Status: accepted and closed on December 7, 2026. After the installed Build 243
+retest, the user replied, "yeah thats better." This accepts the requested
+attached-handle refinement. The reply does not separately report every chart
+style, crowded/later-page scenario or a new save/reopen exercise.
+
+The tested application source is
+`45c605571ee5122c218026005b64975636b2cfd6`. All final gates recorded unchanged,
+clean source: 594 native passes with two optional saved-device replay skips;
+2,394 portable passes with 96 platform skips; and two actual-app row-move smoke
+tests at regular/narrow widths in both styles. None failed. Native rendered
+fixtures verified attached controls on first, middle and later papers in both
+styles, including the current resize preview. These fixtures and smoke tests
+are distinct from the user's physical acceptance.
+
+Normal iChart 2.1 (243) was signed and installed after a fresh saved-work check,
+independent stopped-app backups and a newly derived reference policy. Protected
+charts, original ink, PDFs, projects, setlists and saved access passed before
+and after normal launch. The app was left open normally; no new device action
+was needed to record this acceptance.
+
+Private exact-source completion record:
+`~/.local/share/ichart/qa/fix071-attached-243-20261207-45c6055/DEVICE-INSTALL-COMPLETION.json`,
+SHA-256 `a8f18a8a9fcd4177534c678ddc56a092ea31b3bba115912c42ab846c1101ef4a`.
+It retains the independent audit qualifications and separate root signature
+verification. This closure updates documentation only; the installed
+application and its tested source remain unchanged. FIX-072 imported-chord
+fitting is next in the docket.

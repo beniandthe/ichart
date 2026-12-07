@@ -18,7 +18,7 @@ new tickets is not recorded as an explicit pass of that matrix.
 | Order | Ticket | Scope | Status |
 | --- | --- | --- | --- |
 | 1 | FIX-070 | Reliable measure movement and resizing | Accepted on physical iPad in both styles, Build 241 |
-| 2 | FIX-071 | Chord-box-attached resize handles and consistent selection | Build 242 floating controls rejected; attached Build 243 revision in progress |
+| 2 | FIX-071 | Chord-box-attached resize handles and consistent selection | Attached Build 243 controls accepted; closed December 7, 2026 |
 | 3 | FIX-072 | Fit imported chords within their actual measures | Scoped design and layout audit |
 | 4 | FIX-073 | Delete unused pages safely | Page/content ownership audit required |
 | 5 | FIX-074 | Keyboard-only chord editing and search | Shared input policy inventory complete |
@@ -107,8 +107,14 @@ on the chord box.
 Nine frozen native regressions failed against unchanged Build 242 production,
 with zero skips and unchanged source during execution. They cover both styles,
 compact systems, later pages, zoom, crowded and tiny boxes and preview frames.
-Final candidate gates and physical acceptance are separate milestones. See
-`docs/qa/fix-071-chord-handles.md` and the private exact-source QA receipts.
+**Closure.** Build 243 at tested application source
+`45c605571ee5122c218026005b64975636b2cfd6` passed the final native, portable,
+regular/narrow app smoke, signing and physical-install preservation gates.
+The user then accepted the attached-handle refinement: "yeah thats better."
+FIX-071 is closed. This feedback does not separately certify every style,
+later-page gesture or a fresh save/reopen; automated evidence and protected-data
+readbacks remain distinct. See `docs/qa/fix-071-chord-handles.md` and the private
+exact-source QA receipts.
 
 ## FIX-072 — Automatic chord fitting for PDF conversions
 
@@ -323,7 +329,6 @@ does not improve readability safely, return that evidence before expanding it.
 - Route the eventual accepted **2.1** candidate through the release owner.
   Existing Apple review, paid policy, Study and parked API ownership stay intact.
 
-Current implementation: FIX-070 is accepted on the physical iPad. Finish the
-Build 243 directly attached chord controls for FIX-071, including fresh device
-preservation and a physical retest. FIX-072 imported-chord fitting follows
-acceptance. Other tickets remain queued.
+Current docket: FIX-070 and the Build 243 attached controls for FIX-071 are
+accepted. FIX-072 imported-chord fitting is next; its implementation has not
+started. Other tickets remain queued.
