@@ -82,6 +82,43 @@ enum LeadSheetChordEditOverlayGeometry {
             delete.origin.y = min(max(delete.minY, canvasBounds.minY + outset),
                 canvasBounds.maxY - size - outset)
         }
+        if delete.insetBy(dx: -outset, dy: -outset).intersects(editFrame) {
+            // At the top of a later paper, keeping the full touch target on
+            // paper can push an above-glyph X back across the selected body.
+            // Move it to the nearest clear side or below the glyph instead.
+            let preferred = delete
+            let options = [
+                CGRect(x: editFrame.minX - gap - size - outset, y: delete.minY, width: size, height: size),
+                CGRect(x: editFrame.maxX + gap + outset, y: delete.minY, width: size, height: size),
+                CGRect(x: delete.minX, y: editFrame.minY - gap - size - outset, width: size, height: size),
+                CGRect(x: delete.minX, y: editFrame.maxY + gap + outset, width: size, height: size)
+            ].map { frame -> CGRect in
+                guard let canvasBounds else { return frame }
+                var frame = frame
+                frame.origin.x = min(max(frame.minX, canvasBounds.minX + outset),
+                    canvasBounds.maxX - size - outset)
+                frame.origin.y = min(max(frame.minY, canvasBounds.minY + outset),
+                    canvasBounds.maxY - size - outset)
+                return frame
+            }.filter { frame in
+                let target = frame.insetBy(dx: -outset, dy: -outset)
+                return (canvasBounds?.contains(target) ?? true) && !target.intersects(editFrame)
+            }
+            func distance(_ frame: CGRect) -> CGFloat {
+                let dx = frame.midX - preferred.midX
+                let dy = frame.midY - preferred.midY
+                return dx * dx + dy * dy
+            }
+            if let nearest = options.min(by: { lhs, rhs in
+                let leftDistance = distance(lhs)
+                let rightDistance = distance(rhs)
+                if leftDistance != rightDistance { return leftDistance < rightDistance }
+                if lhs.minY != rhs.minY { return lhs.minY < rhs.minY }
+                return lhs.minX < rhs.minX
+            }) {
+                delete = nearest
+            }
+        }
         let deleteHit = delete.insetBy(dx: -outset, dy: -outset)
 
         func placedHandle(edge: ActiveChordResizeDrag.Edge, avoiding controls: [CGRect]) -> CGRect {
