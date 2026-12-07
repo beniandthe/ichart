@@ -319,6 +319,7 @@ struct LeadSheetCanvasHostView: UIViewRepresentable {
     var rhythmicNotationPreviewConfirmationRequestID: UUID? = nil
     var onRhythmicNotationPreviewChanged: ((LeadSheetRhythmicNotationPreviewState?) -> Void)? = nil
     var onRhythmicNotationDiagnostic: ((RhythmRecognitionDiagnosticEvent) -> Void)? = nil
+    var unusedPageCanvasCoordinator: UnusedPageCanvasCoordinator? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -377,6 +378,9 @@ struct LeadSheetCanvasHostView: UIViewRepresentable {
     }
 
     private func configure(_ view: LeadSheetCanvasUIKitView, context: Context) {
+        unusedPageCanvasCoordinator?.preparer = { [weak view] latestChart in
+            view?.prepareForUnusedPageRemoval(latestChart: latestChart) ?? .blocked(.unavailable)
+        }
         chordDraftRenderCoordinator?.renderer = { [weak view] chart, state in
             view?.renderChordDraftAtomically(chart: chart, state: state)
         }
@@ -738,6 +742,7 @@ enum LeadSheetCanvasChartUpdateReason {
     case resizeEndingSpan
     case adjustAnnotationPosition
     case persistActiveInk
+    case prepareUnusedPageReview
     case convertFreeInkArticulation
     case moveFreeInkArticulation
     case deleteFreeInkArticulation
@@ -767,6 +772,7 @@ enum LeadSheetCanvasChartUpdateReason {
              .moveEndingSpan,
              .resizeEndingSpan,
              .adjustAnnotationPosition,
+             .prepareUnusedPageReview,
              .convertFreeInkArticulation,
              .moveFreeInkArticulation,
              .deleteFreeInkArticulation,
@@ -953,6 +959,12 @@ private final class LeadSheetRhythmicNotationAnalysisSession {
     )
     private let operationLock = NSLock()
     private var activeOperationID: UUID?
+
+    var hasPendingWork: Bool {
+        operationLock.lock()
+        defer { operationLock.unlock() }
+        return activeOperationID != nil
+    }
 
     func start(
         request: LeadSheetRhythmicNotationAnalysisRequest,
@@ -8615,6 +8627,47 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         )
     }
 
+    /// Only explicit page review/removal calls this barrier. No recognition
+    /// request is started or cancelled, and canonical ink is never consumed.
+    func prepareForUnusedPageRemoval(latestChart: Chart) -> UnusedPageCanvasCoordinator.Preparation {
+        guard latestChart.id == chart.id, pageLayout != nil, window != nil else {
+            return .blocked(.unavailable)
+        }
+        guard !isUsingInkTool else { return .blocked(.activeInput) }
+        let scope = activeCanvasScope ?? activeInkScope()
+        let role = scope.flatMap(LeadSheetInkAuthoringSessionRole.resolve(activeInkScope:))
+        guard !hasDeferredActiveInkGeometrySync,
+              pendingInkRenderingAcknowledgementRevision == nil,
+              chordInkRecognitionRequestState.activeRequestID == nil,
+              automaticFreeInkArticulationTask == nil,
+              !rhythmicNotationAnalysisSession.hasPendingWork,
+              !inkSerializationSession.hasPendingWork,
+              rhythmicNotationPreviewState == nil,
+              !(role == .chord && recognizesChordInk && inkSchedulingCoordinator.hasScheduledWork),
+              activePaperMeasureMove == nil, activeMeasureResizeDrag == nil,
+              activeChordResizeDrag == nil, activeChordMoveDrag == nil,
+              activeCueTextMoveDrag == nil, activeRoadmapMarkerEditDrag == nil,
+              activeAnnotationPositionDrag == nil,
+              !LeadSheetCanvasChartUpdatePolicy.requiresLayoutRefresh(previousChart: chart, nextChart: latestChart) else {
+            return .blocked(.pendingInk)
+        }
+        var prepared = chartByApplyingPendingPersistedInk(to: latestChart)
+        if let scope, let role, inkAuthoringSessionState.isDirty(role) {
+            // Concurrent parent ink cannot be ranked against dirty resident ink.
+            // Wait for ordinary synchronization rather than overwrite either.
+            guard scope.drawingData(in: prepared) == scope.drawingData(in: chart),
+                  scope.drawingCoordinateSpace(in: prepared) == scope.drawingCoordinateSpace(in: chart) else {
+                return .blocked(.pendingInk)
+            }
+            persistActiveInkIfNeeded(cancelPendingRecognition: false, activeInkScope: scope,
+                persistenceBaseChart: prepared, writebackReason: .prepareUnusedPageReview)
+            guard !inkAuthoringSessionState.isDirty(role) else { return .blocked(.pendingInk) }
+            prepared = chartByApplyingPendingPersistedInk(to: prepared)
+        }
+        if chart != prepared { applyUpdatedChart(prepared, reason: .prepareUnusedPageReview) }
+        return .ready(prepared)
+    }
+
     fileprivate func chartByApplyingPendingPersistedInk(to incomingChart: Chart) -> Chart {
         inkPersistenceCoordinator.chartByApplyingPendingPersistedInk(to: incomingChart)
     }
@@ -9092,7 +9145,9 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         activeInkScope explicitActiveInkScope: LeadSheetActiveInkScope? = nil,
         clearsDirtyAuthoringRole: Bool = true,
         knownInkSnapshot: LeadSheetInkDrawingSnapshot? = nil,
-        knownSerialization: LeadSheetPersistentInkSerialization? = nil
+        knownSerialization: LeadSheetPersistentInkSerialization? = nil,
+        persistenceBaseChart: Chart? = nil,
+        writebackReason: LeadSheetCanvasChartUpdateReason = .persistActiveInk
     ) {
         inkSchedulingCoordinator.cancelInputCoalescing()
 
@@ -9140,7 +9195,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         guard let updatedChart = activeInkScope.chartByPersistingDrawingData(
             drawingData,
             coordinateSpace: coordinateSpace,
-            in: chart,
+            in: persistenceBaseChart ?? chart,
             assumesNormalizedPersistentInk: true
         ) else {
             recordInkPersistenceWriteback(
@@ -9185,7 +9240,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 coordinateSpace: coordinateSpace
             )
         }
-        applyUpdatedChart(updatedChart, reason: .persistActiveInk)
+        applyUpdatedChart(updatedChart, reason: writebackReason)
         recordInkPersistenceWriteback(
             durationMilliseconds: (ProcessInfo.processInfo.systemUptime - writebackStartedAt) * 1_000,
             activeInkScope: activeInkScope,

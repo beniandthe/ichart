@@ -272,6 +272,14 @@ final class LeadSheetInkSerializationSession {
     private let operationLock = NSLock()
     private var activeOperationID: UUID?
 
+    /// Readiness for explicit destructive page review; normal ink scheduling
+    /// does not query this observation or change its operation lifecycle.
+    var hasPendingWork: Bool {
+        operationLock.lock()
+        defer { operationLock.unlock() }
+        return activeOperationID != nil
+    }
+
     init(queue: DispatchQueue) {
         self.queue = queue
     }

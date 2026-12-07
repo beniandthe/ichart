@@ -19,8 +19,8 @@ new tickets is not recorded as an explicit pass of that matrix.
 | --- | --- | --- | --- |
 | 1 | FIX-070 | Reliable measure movement and resizing | Accepted on physical iPad in both styles, Build 241 |
 | 2 | FIX-071 | Chord-box-attached resize handles and consistent selection | Attached Build 243 controls accepted; closed December 7, 2026 |
-| 3 | FIX-072 | Fit imported chords within their actual measures | Build 245 row-width repair: 18 focused checks passed; final gates and physical retest pending |
-| 4 | FIX-073 | Delete unused pages safely | Page/content ownership audit required |
+| 3 | FIX-072 | Fit imported chords within their actual measures | Build 245 reported row-width edge case accepted; closed December 7, 2026 |
+| 4 | FIX-073 | Delete unused pages safely | Implementation candidate under verification; parent-owned Build 246 gates pending |
 | 5 | FIX-074 | Keyboard-only chord editing and search | Shared input policy inventory complete |
 | 6 | FIX-075 | Show measure Quick Actions only for a real selection | Selection and layout audit complete |
 | 7 | FIX-076 | Increase Basic creation capacity from three to five | Rule and copy locations identified |
@@ -140,15 +140,20 @@ manual width overrides win and survive reopening. Define a readable minimum:
 if shrinking cannot resolve a bar safely, offer a clear review/layout outcome
 instead of silently making text illegible or changing bar boundaries.
 
-**Build 245 follow-up, pending.** Retain Build 244's fitting and verification
-history. New conversions should use available row width before narrowing chords.
-Persist optional row intent independently of chord edits; nil legacy intent and
-explicit manual measure geometry retain their existing behavior. Manual glyph
-choices still win, and source PDF and musical data remain protected. The initial
-RED executed three methods, with one pass and two failures: a real width/paint
-failure and a transient UUID fixture comparison. The bounded fixture correction passed. The combined repair passed 18 focused
-checks; final regression, signing and physical verification remain pending. No
-physical acceptance is claimed. See `docs/qa/fix-072-import-row-width-245.md`.
+**Build 245 closure — December 7, 2026.** Build 244's fitting and verification
+history remains retained. New conversions use available row width before
+narrowing chords, with optional row intent independent of chord edits; legacy
+nil intent and explicit manual geometry retain their behavior. Final tested
+application source `ef30a6beef7238f584152a95aec62b1c499d3210` passed
+582 native and 308 portable checks, with strict signed-artifact verification.
+The successful 245-r2 attempt passed all six preservation/install/normal-launch
+phases, retaining 22 charts, 564 ink archives, 42 PDFs, four setlists and one
+project. An independent current frozen-copy quality scan passed 21 checks.
+The user accepted the reported two-measure imported-row edge case and asked to
+continue. FIX-072 is closed. This does not separately certify a blanket
+physical style/font/spacing matrix or a fresh physical save/reopen; automated
+coverage and saved-data readbacks remain distinct. Initial failures and all
+prior evidence remain retained. See `docs/qa/fix-072-import-row-width-245.md`.
 
 **Start here.** `iChart/Services/PDFEditableChartDraft.swift`,
 `PDFChartReviewPreview.swift`, `LeadSheetPageLayout.swift`,
@@ -157,27 +162,60 @@ physical acceptance is claimed. See `docs/qa/fix-072-import-row-width-245.md`.
 
 ## FIX-073 — Delete unused pages
 
-**Current evidence.** Pages are layout output, not stored page entities.
-Add Page creates a forced page boundary with an empty measure, or open paper
-writing rows. Layout also preserves pages needed by ink or floating objects.
-An apparently blank page is therefore not necessarily empty.
+**Implementation in progress — December 7, 2026.** The page/content ownership
+audit followed the user's FIX-072 acceptance. The candidate model policy is
+implemented and the native page review/UI V4 with an explicit canvas barrier
+is integrated in source. Native V1 found an unsafe invalid-source-geometry case;
+V2 guards are applied and combined verification is pending. This is not a final
+test pass, installation or acceptance.
 
-**Required result.** Provide a discoverable Delete Page action for unused pages.
-Start with unused trailing pages and automatic overflow collapse; cover an
-unused interior page only after safe boundary/ink remapping is established.
-Remove the empty rows/boundary that generate the page, without deleting saved
-music or recoverable ink. Show why a page containing protected content cannot
-be removed as unused. Retain at least the chart's initial usable page.
+**Current evidence and safety.** Pages are actual layout output, not stored
+page entities or a hidden count. The candidate removes only one proven-unused
+last page, retains the first usable page and at least one measure, and requires
+the remaining pages and content to keep their geometry. Only a complete
+trailing source-measure suffix can be trimmed; retained systems are not
+normalized or rebuilt. An apparently blank page is not proof that it is unused.
+Saved music, attached/floating objects, raw ink, chord draft ink and recoverable
+source ink must remain protected. Unknown, malformed or unlocatable content
+makes page deletion unavailable with a reason; clearing ink is not a workaround.
 
-**Acceptance.** Add pages two/three then remove unused pages; no-op/cancel,
-genuine overflow collapse after removing content, both styles, explicit breaks,
-page-indexed ink, floating marks, hidden Restore Ink source, previous-page
-content stability, undo and save/reopen/export. Test empty interior pages
-separately; do not reindex page-owned content by guesswork.
+**Review, stale state and Undo.** Review must display the actual laid-out pages
+and each page's eligibility. Removal rechecks the exact chart snapshot and
+candidate before changing anything. Undo restores the exact prior content only
+while the chart still matches the removal result; neither stale action may
+overwrite intervening edits. The integrated native entry path flushes/preflights live ink and reattests it
+before removal/Undo. Runtime verification is pending. These checks belong only
+to the requested deletion action and must not halt ordinary writing, rendering
+or saving. Finish/render a pending chord preview, then return to page review;
+no ink is automatically cleared.
 
-**Start here.** `EditorView.handleAddPageTapped`, `Chart.appendPage`,
-`LeadSheetPageLayout.swift`, `ChartEditingTests.swift` and
-`SimpleArticulationPageContinuityTests.swift`.
+**Verification recorded so far.** The native baseline completed 475 tests:
+473 passed, two existing PDF tests failed and zero were skipped. The failures
+were `PDFChartExporterTests/testDenseSystemSpacingPDFUsesSamePaginationAndRowsAsEditorLayout()`
+and `PDFChartExporterTests/testThirtyTwoMeasureRhythmExportUsesMultipleFixedPages()`.
+The portable baseline passed 383 tests, and a separate focused run passed six
+new portable checks; both recorded zero failures and unchanged source. These
+are baseline/focused results, not a final Build 246 gate. Native V1 completed
+ten methods: nine passed, one failed, zero skipped; source stayed unchanged.
+`UnusedChartPageRemovalNativeTests/testCorruptOrUnprojectableNativeArchivesAndStaleInkReviewsFailClosed()`
+exposed admission of invalid 0×0 source geometry in a method covering both
+styles. V2 source/anchor guards, stroke identity and canvas-bounds checks are
+applied; a combined passing rerun is still pending.
+
+**Acceptance still required.** Add pages two/three, review and remove only
+unused trailing pages, and exercise cancel/no-op, both styles, explicit page
+breaks, paper-writing rows, page-indexed and pending ink, floating marks, hidden
+Restore Ink source, earlier-page geometry, stale review, Undo and save/reopen/
+export. Preview must show actual pages rather than hide paper or adjust a count.
+The parent owns final native/UI, exact signed Build 246, fresh backup/install
+preservation and physical acceptance gates. Interior-page removal and its
+content remapping are deferred; automatic overflow collapse is not certified
+by this implementation record.
+
+**Evidence.** See `docs/qa/fix-073-delete-unused-pages.md`,
+`UnusedChartPageRemovalPolicy`, `UnusedChartPageRemovalPolicyTests` and
+`UnusedChartPageRemovalNativeTests`. The integrated native entry point, guidance, actual-page preview and lifecycle
+barrier must be exercised on the finished candidate.
 
 ## FIX-074 — Keyboard-only chord editing and search
 
@@ -341,7 +379,9 @@ does not improve readability safely, return that evidence before expanding it.
 
 Current docket: FIX-070 and the Build 243 attached controls for FIX-071 are
 accepted. Build 244 imported-chord fitting and its evidence remain retained.
-FIX-072 stays open for the Build 245 row-width follow-up; final checks, device
-preservation and user retest are pending. Other tickets remain queued. See
-`docs/qa/fix-072-import-chord-fitting.md` and
-`docs/qa/fix-072-import-row-width-245.md`.
+FIX-072 is closed after Build 245 verification and acceptance of the reported
+row-width edge case. FIX-073 has an implementation candidate under verification;
+its parent-owned Build 246 gates remain pending. Other docket entries retain
+their recorded status. See `docs/qa/fix-072-import-chord-fitting.md`,
+`docs/qa/fix-072-import-row-width-245.md` and
+`docs/qa/fix-073-delete-unused-pages.md`.

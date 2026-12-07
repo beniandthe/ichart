@@ -696,6 +696,8 @@ struct EditorView: View {
     @State private var showingTypographySheet = false
     @State private var showingNotationReadabilitySheet = false
     @State private var showingCustomSystemSpacingPreview = false
+    @State private var showingUnusedPagesReview = false
+    @State private var unusedPageCanvasCoordinator = UnusedPageCanvasCoordinator()
     @State private var documentSettingsMenuPage: DocumentSettingsMenuPage = .root
     @State private var endingEditorRequest: EndingEditorRequest?
     @State private var repeatTargetChoice: RepeatTargetChoice?
@@ -976,6 +978,12 @@ struct EditorView: View {
                 guard draft.originalChart.id == chart.id, draft.hasAdjustedSpacing else { return }
                 activateSelectTool(clearsMeasureSelection: true)
                 runEditorOperation("Updating system spacing...") { draft.apply(to: &chart) }
+            }
+        }
+        .fullScreenCover(isPresented: $showingUnusedPagesReview) {
+            UnusedPagesReviewSheet(chart: $chart, canvasCoordinator: unusedPageCanvasCoordinator,
+                deletionBlockReason: unusedPageDeletionBlockReason) {
+                activateSelectTool(clearsMeasureSelection: true)
             }
         }
         .sheet(item: $endingEditorRequest, onDismiss: handleEndingEditorDismissed) { request in
@@ -1780,6 +1788,10 @@ struct EditorView: View {
             EditorToolMenuRow("Add Page", systemImage: "doc.badge.plus", identifier: "document-settings-add-page",
                 action: handleAddPageTapped)
                 .disabled(!chart.hasCompletedInitialSetup || canvasMode.locksDocumentActions)
+            EditorToolMenuRow("Delete Unused Pages…", systemImage: "trash",
+                identifier: "document-settings-delete-unused-pages", action: handleReviewUnusedPagesTapped)
+                .disabled(!chart.hasCompletedInitialSetup || canvasMode.locksDocumentActions)
+                .accessibilityHint("Review the last page and why it can or cannot be deleted. Music and handwriting stay protected.")
             documentSettingsNavigationRow("Header (\(chart.headerInputMode.displayText))",
                 systemImage: "character.cursor.ibeam", page: .header, identifier: "document-settings-header")
 
@@ -3436,7 +3448,8 @@ struct EditorView: View {
                 : nil,
             onRhythmicNotationPreviewChanged: isDedicatedRhythmToolAvailable
                 ? handleRhythmicNotationPreviewChanged
-                : nil
+                : nil,
+            unusedPageCanvasCoordinator: unusedPageCanvasCoordinator
         )
         .ichartDocumentDisplayAppearance()
         .onAppear {
@@ -3458,6 +3471,7 @@ struct EditorView: View {
     private var isPresentingEditorPanel: Bool {
         activeSheet != nil || showingSetupSheet || showingHeaderSheet
             || showingTypographySheet || showingNotationReadabilitySheet || showingPersonalHandwriting
+            || showingUnusedPagesReview
             || showingToolGuide
             || pendingSingleMeasureDeletion != nil
             || endingEditorRequest != nil
@@ -3707,6 +3721,18 @@ struct EditorView: View {
         runEditorOperation("Adding page...") {
             selectedMeasureID = chart.appendPage()
         }
+    }
+
+    private var unusedPageDeletionBlockReason: String? {
+        guard manualRenderWithPreview, hasPendingChordDraftInk || pendingManualChordRender != nil else { return nil }
+        return "Finish the chord preview before deleting a page."
+    }
+
+    private func handleReviewUnusedPagesTapped() {
+        guard chart.hasCompletedInitialSetup, !canvasMode.locksDocumentActions else { return }
+        _ = UnusedPagesReviewModel.prepareForReview(chart: &chart, coordinator: unusedPageCanvasCoordinator)
+        activateSelectTool(clearsMeasureSelection: true)
+        showingUnusedPagesReview = true
     }
 
     private var personalPDFExportContext: ChartPDFExportContext {

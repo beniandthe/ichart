@@ -2,7 +2,9 @@
 
 Target: iChart 2.1, local Build 245. Base:
 `6a63728dafec80c02d4af13d26ecb9822a56f242`.
-Status: implementation and 18 focused native checks passed; final regression checks, signed build, device preservation and user retest pending.
+Status: closed December 7, 2026 after final Build 245 verification and user
+acceptance of the reported two-measure imported-row edge case. Tested
+application source: `ef30a6beef7238f584152a95aec62b1c499d3210`.
 
 ## Build 244 context
 
@@ -59,7 +61,7 @@ clipping, chord corrections and glyph resizing, unmarked insertion and clearing,
 explicit manual measure geometry, legacy nil intent and repository reopening.
 Keep source music and archive comparisons separate from transient layout IDs.
 
-## Pending verification
+## Final verification and acceptance scope
 
 | Gate | Current state |
 | --- | --- |
@@ -67,16 +69,17 @@ Keep source music and archive comparisons separate from transient layout IDs.
 | Corrected frozen baseline | 9 executed: 3 passed, 6 expected failures; source unchanged |
 | Codec, row intent and manual/legacy protection | Passed in the 18-test focused gate |
 | Native row geometry and painted-glyph fitting | Passed in the 18-test focused gate, both styles |
-| Review/editor/export and guidance checks | Pending |
-| Exact-source signed Build 245 | Pending |
-| Fresh device backup, install and pre/postlaunch preservation | Pending |
-| User physical retest | Pending |
+| Review/editor/export and guidance checks | Passed in the final native gate; automated evidence |
+| Final exact-source native and portable gates | 582 native and 308 portable checks passed; zero failures or skips |
+| Exact-source signed Build 245 | Passed: normal 2.1 (245), strict development signature/profile and exact artifact tree |
+| Fresh device backup, install and pre/postlaunch preservation | Successful 245-r2 attempt: all six phases passed; inventory recorded below |
+| User physical retest | User accepted the reported row-width edge case; no blanket physical matrix or fresh save/reopen claim |
 
-The root owner will replace pending rows with exact source identities, executed
-counts and evidence after the corresponding gates finish. No Build 245 runtime,
-installation or physical acceptance is certified by this staged record. A future
-iPad restart requires fresh saved-work assurance and fresh stopped-app backups;
-previous-build consent and case-specific metadata exceptions are not reused.
+The final evidence below separates executed automated checks, signed-artifact
+verification, saved-data readbacks and the user's reported acceptance. A future
+iPad restart still requires fresh saved-work assurance and fresh stopped-app
+backups; previous-build consent and case-specific metadata exceptions are not
+reused.
 API recognition, backend, billing and release work remain outside this follow-up.
 
 ## Focused candidate evidence
@@ -117,6 +120,48 @@ and passed before the final full gate. Product code did not change.
 
 The first portable candidate executed 308 methods with zero failures. The
 first signed candidate built successfully from clean `e07e2317a2c587dad1084380800f365d21b357bd`. Final exact-revision native, portable and
-signed receipts are separate from these preliminary candidate results and
-remain pending in this source record. Device preservation and user acceptance
-remain pending.
+signed receipts are separate from these preliminary candidate results. Their
+final outcomes, device preservation and bounded user acceptance are recorded
+below; the earlier receipts remain unchanged.
+
+
+## Closure evidence — December 7, 2026
+
+The tested application source is
+`ef30a6beef7238f584152a95aec62b1c499d3210`. The final native gate executed
+582 methods with 582 passes, zero failures and zero skips. The final portable
+gate executed 308 methods with 308 passes, zero failures and zero skips. Both
+receipts record unchanged source at that exact revision. Automated interaction,
+reopen and export coverage remains distinct from a fresh physical check.
+
+The normal development-signed iChart 2.1 (245) artifact passed strict signing
+and profile verification. Its packet-algorithm app-tree SHA256 is
+`4b6b0e40fcc6e42f8dc39dbb8612d263965136ed5c9c11380d5074c68ae05c3b`.
+The artifact receipt's historical-device profile coverage did not itself claim
+a live device identity or lock state; those were verified in the separately
+authorized preservation flow.
+
+The successful **245-r2** attempt passed all six phases: backup, install,
+prelaunch, initial normal launch, postlaunch and normal handoff. The app was
+left open for retest. The preserved inventory was 22 charts, 564 ink archives
+(544 source, 18 notation and two header), 42 PDFs, four setlists and one
+project. Readbacks before and after normal launch protected saved musical
+content and source archives. Earlier reopened-app and missing-backup guard
+failures were retained as failures, not relabeled as successful phases.
+The aggregate `DEVICE-INSTALL-COMPLETION.json` SHA256 is
+`fa419803bff5dc4e8586e0e11e1752fbec05aaea562dcb956e2e4fd192d1772a`.
+
+An independent read-only quality scan passed 21 checks against the current
+recovery baseline, policy, packet/seals and both actual frozen postlaunch
+copies. Saved chart/ink content, projects, selection, billing values, PDF files
+and setlist bytes matched the current backup; both reports had zero
+unclassified changes. This scan was quality support after the root-owned
+operation, not additional pre-install authorization. Private receipts and all
+failed attempts remain retained separately.
+
+After the requested fresh-conversion row-width retest, the user replied:
+"ok great that did it. Lets continue to the next fix". FIX-072 is closed on
+that reported edge case. This feedback does not separately certify every
+style/font/spacing combination, every physical gesture or a fresh physical
+save/reopen/export. The automated coverage and protected-data readbacks above
+remain the evidence for their respective scopes.

@@ -193,7 +193,9 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previousKey = scene.windows.first(where: \.isKeyWindow)
-        let host = DocumentMenuHostingController(rootView: root.frame(width: width)
+        let host = DocumentMenuHostingController(rootView: root
+            .environment(\.accessibilityEnabled, true)
+            .frame(width: width)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading))
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds
@@ -219,14 +221,17 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
         return PKDrawing(strokes: [stroke]).dataRepresentation()
     }
 
-    private func node(_ identifier: String, in window: UIWindow) async throws -> NativeAccessibilityLookup.Node {
+    private func node(_ identifier: String, in window: UIWindow,
+                      buttonsOnly: Bool = true) async throws -> NativeAccessibilityLookup.Node {
         for _ in 0..<60 {
             window.layoutIfNeeded()
             if let found = try NativeAccessibilityLookup.nodes(in: window).first(where: {
-                $0.identifier == identifier && $0.isButton
+                $0.identifier == identifier && (!buttonsOnly || $0.isButton)
+                    && (buttonsOnly || !$0.frame(in: window).intersection(window.bounds).isEmpty)
             }) { return found }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
+        XCTFail("Missing native menu control \(identifier); see the retained view/accessibility tree")
         attach(window, name: "Missing menu control \(identifier)")
         throw MenuFailure.missingControl(identifier)
     }
@@ -312,6 +317,47 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
     }
 
     private func attach(_ window: UIWindow, name: String) {
+        var viewLines = [String]()
+        func describeView(_ view: UIView, depth: Int = 0) {
+            guard viewLines.count < 1_000, depth < 32 else { return }
+            let scroll = (view as? UIScrollView).map {
+                " offset=\($0.contentOffset) content=\($0.contentSize) viewport=\($0.bounds)"
+            } ?? ""
+            let dynamicCount = view.accessibilityElementCount()
+            let staticCount = view.accessibilityElements?.count
+            let automationCount = dynamicCount >= 0 && dynamicCount <= 4_096
+                ? view.automationElements?.count : nil
+            viewLines.append("\(depth):\(type(of: view)) id=\(view.accessibilityIdentifier ?? "-") label=\(view.accessibilityLabel ?? "-") frame=\(view.convert(view.bounds, to: window)) hidden=\(view.isHidden) alpha=\(view.alpha) axElement=\(view.isAccessibilityElement) axHidden=\(view.accessibilityElementsHidden) dynamicCount=\(dynamicCount) staticCount=\(String(describing: staticCount)) automationCount=\(String(describing: automationCount))\(scroll)")
+            for child in view.subviews { describeView(child, depth: depth + 1) }
+        }
+        describeView(window)
+        var axLines = [String]()
+        do {
+            axLines = try NativeAccessibilityLookup.nodes(in: window).prefix(1_000).map { node in
+                "\(type(of: node.element)) id=\(node.identifier ?? "-") label=\(node.element.accessibilityLabel ?? "-") frame=\(node.frame(in: window)) button=\(node.isButton) enabled=\(node.isEnabled) owner=\(type(of: node.owner))"
+            }
+        } catch {
+            axLines = ["Accessibility traversal failed: \(error)"]
+        }
+        var controllerLines = [String]()
+        func describeController(_ controller: UIViewController?, depth: Int = 0) {
+            guard let controller, depth < 12 else { return }
+            controllerLines.append("\(depth):\(type(of: controller)) presenting=\(controller.isBeingPresented) dismissing=\(controller.isBeingDismissed) transition=\(controller.transitionCoordinator != nil)")
+            for child in controller.children { describeController(child, depth: depth + 1) }
+            describeController(controller.presentedViewController, depth: depth + 1)
+        }
+        describeController(window.rootViewController)
+        let windows = window.windowScene?.windows.map {
+            "\(type(of: $0)) key=\($0.isKeyWindow) hidden=\($0.isHidden) frame=\($0.frame) root=\(String(describing: $0.rootViewController.map { type(of: $0) }))"
+        } ?? []
+        let diagnostic = (["key=\(window.isKeyWindow) hidden=\(window.isHidden) bounds=\(window.bounds)", "WINDOWS"]
+            + windows + ["CONTROLLERS"] + controllerLines + ["VIEWS"] + viewLines
+            + ["ACCESSIBILITY"] + axLines).joined(separator: "\n")
+        let tree = XCTAttachment(string: diagnostic)
+        tree.name = name + " view and accessibility tree"
+        tree.lifetime = .keepAlways
+        add(tree)
+
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
