@@ -148,7 +148,9 @@ final class ChordResizeLocalityTests: XCTestCase {
             XCTAssertLessThanOrEqual(abs(frame.midX - preferredX) * scale, 64.001,
                 "Keep the handle horizontally near its preferred edge grip", file: file, line: line)
             let point = CGPoint(x: frame.midX, y: frame.midY)
-            XCTAssertFalse(neighbors.contains { $0.contains(point) }, file: file, line: line)
+            XCTAssertFalse(neighbors.contains { $0.contains(point) },
+                "Synthetic geometry: style=\(style), scale=\(scale), body=\(body), grip=\(frame), paper=\(paper), neighbors=\(neighbors.filter { $0.intersects(hit) })",
+                file: file, line: line)
             if requireFullNeighborClearance {
                 XCTAssertFalse(neighbors.contains { $0.intersects(hit) },
                     "This stress fixture has clear horizontal space for a full target", file: file, line: line)

@@ -174,6 +174,13 @@ enum LeadSheetChordEditOverlayGeometry {
                     if isUsable(candidate) { candidates.append(candidate) }
                 }
             }
+            // A local painted fallback wins over a remote clear halo. Only
+            // expand past the ordinary range when no hard-usable local target
+            // can clear the selected body and its own controls at all.
+            let ordinaryCandidates = candidates.filter {
+                abs($0.midY - editFrame.midY) <= 64 / scale + 0.0001
+            }
+            if !ordinaryCandidates.isEmpty { candidates = ordinaryCandidates }
             func distance(_ frame: CGRect) -> CGFloat {
                 let dx = frame.midX - preferred.midX
                 let dy = frame.midY - preferred.midY

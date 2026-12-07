@@ -29,8 +29,16 @@ final class ChordObjectGestureCanvasTests: XCTestCase {
                 for: LeadSheetChordEditOverlayGeometry.controlFrames(for: glyph).trailingResize, edge: .trailing)
             XCTAssertGreaterThan(unbounded.maxX, host.canvas.bounds.maxX,
                 "This full-row fixture must actually require the edge fallback")
-            let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: glyph, within: host.canvas.bounds)
+            // Contact the actual painted grip. The paper has side insets;
+            // canvas-bound controls are not the shipped page-bound controls.
+            let page = LeadSheetPageLayoutEngine.pageLayout(for: host.canvas.chart,
+                pageSize: host.canvas.bounds.size)
+            let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: glyph, in: page)
             let widthHit = LeadSheetChordEditOverlayGeometry.resizeHitFrame(for: controls.trailingResize, edge: .trailing)
+            let owner = try XCTUnwrap(page.systems.first {
+                $0.measures.contains { $0.chordLayouts.contains { $0.id == event.id } }
+            })
+            XCTAssertTrue(page.paperFrame(for: owner).contains(widthHit))
             XCTAssertTrue(host.canvas.bounds.contains(widthHit))
             XCTAssertFalse(widthHit.intersects(LeadSheetChordEditOverlayGeometry.bodySelectionFrame(for: glyph)))
             let start = CGPoint(x: controls.trailingResize.midX, y: controls.trailingResize.midY)

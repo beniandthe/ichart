@@ -1312,7 +1312,7 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(libraryText.contains("separate horizontal arrows (Move) to shift its measure range or the connected horizontal arrow (Lengthen) to change the last measure."))
         XCTAssertTrue(libraryText.contains("Drag a chord body to move it, then lift to place it."))
         XCTAssertTrue(libraryText.contains("Cross the barline to move into the previous measure in the row."))
-        XCTAssertTrue(libraryText.contains("Drag a side handle to resize the selected chord. Tap the red X to delete it."))
+        XCTAssertTrue(libraryText.contains("Tap a chord to highlight it and show its resize handles. Drag a handle left or right to change that chord's width. Tap the red X to delete it."))
         XCTAssertTrue(libraryText.contains("If a selected chord has a custom width, Reset Width returns it to 100% width without changing its placement."))
         XCTAssertTrue(libraryText.contains("Measures, Repeats, And Quick Actions"))
         XCTAssertTrue(libraryText.contains("Use Add bar after to insert one measure or Add bar stack to choose how many."))

@@ -2779,6 +2779,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 }
             }
         }
+        drawSelectedChordEditOverlay(in: pageLayout, using: renderer)
     }
 
     private func prepareFreeInkArticulationDragOverlay(for drag: FreeInkArticulationDrag) {
@@ -3501,7 +3502,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 renderer.drawChord(chordLayoutForDisplay)
                 if interactionMode.allowsChordObjectEditing,
                    measure.sourceMeasureID != nil,
-                   shouldDrawChordEditOverlay(for: chordLayoutForDisplay) {
+                   shouldDrawChordEditOverlay(for: chordLayoutForDisplay),
+                   chordLayoutForDisplay.id != selectedChordID {
                     drawChordEditOverlay(for: chordLayoutForDisplay, using: renderer)
                 }
             }
@@ -4327,6 +4329,22 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             preview.labelFrame = preview.labelFrame.offsetBy(dx: 0, dy: dy)
         }
         return preview
+    }
+
+    private func drawSelectedChordEditOverlay(in pageLayout: LeadSheetPageLayout,
+        using renderer: LeadSheetNotationRenderer) {
+        guard interactionMode.allowsChordObjectEditing, let selectedChordID,
+              !(chordMoveOverlayView.isActive && activeChordMoveDrag?.chordID == selectedChordID),
+              !(chordResizePreview.isActive && activeChordResizeDrag?.chordID == selectedChordID) else { return }
+        for measure in pageLayout.systems.flatMap(\.measures) where measure.sourceMeasureID != nil {
+            guard let glyph = renderer.fittedChordLayouts(measure.chordLayouts).first(where: {
+                $0.id == selectedChordID
+            }) else { continue }
+            // Local crowded grips must remain visible above later chords and
+            // saved staff ink, matching their explicit painted-grip hit target.
+            drawChordEditOverlay(for: displayChordLayout(for: glyph), using: renderer)
+            return
+        }
     }
 
     private func drawChordEditOverlay(

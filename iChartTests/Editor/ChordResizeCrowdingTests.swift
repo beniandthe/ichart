@@ -120,6 +120,60 @@ final class ChordResizeCrowdingTests: XCTestCase {
         }
     }
 
+    func testTallBodyKeepsLocalFallbackBeforeClearNeighborSpaceOutsideTheOrdinaryRange() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            var chart = Chart.blank(title: "Synthetic tall crowded grips", measureCount: 4, layoutStyle: style)
+            let selectedID = try XCTUnwrap(chart.appendRecognizedChordEvent(
+                try ChordSymbolParser.parse("C7"), rawInput: "C7", to: chart.measures[0].id, atFraction: 0))
+            let neighborID = try XCTUnwrap(chart.appendRecognizedChordEvent(
+                try ChordSymbolParser.parse("G7"), rawInput: "G7", to: chart.measures[1].id, atFraction: 0))
+            var page = LeadSheetPageLayoutEngine.pageLayout(for: chart,
+                pageSize: CGSize(width: 900, height: 1_200))
+            let owner = try XCTUnwrap(page.systems.first {
+                $0.measures.contains { $0.chordLayouts.contains { $0.id == selectedID } }
+            })
+            let paper = page.paperFrame(for: owner)
+            let frame = CGRect(x: paper.midX - 40, y: paper.minY + 220, width: 80, height: 96)
+            replace(selectedID, frame: frame, in: &page)
+            let neighborFrame = CGRect(x: paper.minX, y: frame.minY, width: paper.width, height: frame.height)
+            replace(neighborID, frame: neighborFrame, in: &page)
+            let selected = try XCTUnwrap(page.systems.flatMap(\.measures)
+                .flatMap(\.chordLayouts).first { $0.id == selectedID })
+            let body = LeadSheetChordEditOverlayGeometry.bodySelectionFrame(for: selected)
+            let neighborBody = neighborFrame.insetBy(dx: -2, dy: -2)
+            let scale: CGFloat = 2.5
+            let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: selected,
+                in: page, screenPointsPerDisplayedPoint: scale)
+            let router = RenderedEditRouter(providers: [ChordRenderedEditHitTargetProvider()])
+            let context = RenderedEditContext(pageLayout: page, layoutStyle: style,
+                selection: .init(selectedObjectID: .chord(selectedID)),
+                screenPointsPerDisplayedPoint: scale, allowsUnselectedChordMove: true)
+            let leadingHit = LeadSheetChordEditOverlayGeometry.resizeHitFrame(for: controls.leadingResize,
+                edge: .leading, screenPointsPerDisplayedPoint: scale)
+            let trailingHit = LeadSheetChordEditOverlayGeometry.resizeHitFrame(for: controls.trailingResize,
+                edge: .trailing, screenPointsPerDisplayedPoint: scale)
+            let deleteHit = controls.delete.insetBy(dx: -12 / scale, dy: -12 / scale)
+            XCTAssertGreaterThan(body.height * scale / 2 + 21, 64,
+                "This tall fixture has clear expanded space beyond the ordinary range")
+            XCTAssertFalse(leadingHit.intersects(trailingHit))
+            for (grip, hit, action) in [
+                (controls.leadingResize, leadingHit, RenderedEditAction.resizeLeading),
+                (controls.trailingResize, trailingHit, .resizeTrailing)
+            ] {
+                XCTAssertTrue(paper.contains(hit))
+                XCTAssertFalse(hit.intersects(body))
+                XCTAssertFalse(hit.intersects(deleteHit))
+                XCTAssertLessThanOrEqual(abs(grip.midY - body.midY) * scale, 64.001,
+                    "A usable local fallback must win before clear space beyond the ordinary range")
+                let point = CGPoint(x: grip.midX, y: grip.midY)
+                XCTAssertTrue(neighborBody.contains(point),
+                    "The ordinary local corridor is crowded; the visible grip still owns its contact")
+                XCTAssertEqual(router.dragTarget(at: point, in: context)?.objectID, .chord(selectedID))
+                XCTAssertEqual(router.dragTarget(at: point, in: context)?.action, action)
+            }
+        }
+    }
+
     private func replace(_ id: UUID, frame: CGRect, in page: inout LeadSheetPageLayout) {
         for row in page.systems.indices {
             for measure in page.systems[row].measures.indices {
