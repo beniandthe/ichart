@@ -162,60 +162,38 @@ prior evidence remain retained. See `docs/qa/fix-072-import-row-width-245.md`.
 
 ## FIX-073 — Delete unused pages
 
-**Implementation in progress — December 7, 2026.** The page/content ownership
-audit followed the user's FIX-072 acceptance. The candidate model policy is
-implemented and the native page review/UI V4 with an explicit canvas barrier
-is integrated in source. Native V1 found an unsafe invalid-source-geometry case;
-V2 guards are applied and combined verification is pending. This is not a final
-test pass, installation or acceptance.
+**Selected checks passed — December 7, 2026.** Build 246 adds chart-title menu →
+**Delete Unused Pages…**. The actual-page preview explains protected pages,
+removes one proven-unused final page at a time and offers **Undo Delete Page**.
+The first usable page and at least one measure remain. Interior-page deletion
+is deferred.
 
-**Current evidence and safety.** Pages are actual layout output, not stored
-page entities or a hidden count. The candidate removes only one proven-unused
-last page, retains the first usable page and at least one measure, and requires
-the remaining pages and content to keep their geometry. Only a complete
-trailing source-measure suffix can be trimmed; retained systems are not
-normalized or rebuilt. An apparently blank page is not proof that it is unused.
-Saved music, attached/floating objects, raw ink, chord draft ink and recoverable
-source ink must remain protected. Unknown, malformed or unlocatable content
-makes page deletion unavailable with a reason; clearing ink is not a workaround.
+The policy proves a complete trailing source-measure suffix, exactly one fewer
+layout page and unchanged earlier geometry. Music, annotations, source marks,
+raw/pending/restorable ink and uncertain ownership block removal. Current
+resident ink is prepared before review and reattested before Delete/Undo;
+stale snapshots cannot replace later work. A pending manual preview must be
+finished, without clearing its ink. Guidance and How To match these actions.
 
-**Review, stale state and Undo.** Review must display the actual laid-out pages
-and each page's eligibility. Removal rechecks the exact chart snapshot and
-candidate before changing anything. Undo restores the exact prior content only
-while the chart still matches the removal result; neither stale action may
-overwrite intervening edits. The integrated native entry path flushes/preflights live ink and reattests it
-before removal/Undo. Runtime verification is pending. These checks belong only
-to the requested deletion action and must not halt ordinary writing, rendering
-or saving. Finish/render a pending chord preview, then return to page review;
-no ink is automatically cleared.
+On clean `944477f09434d446f4cb571da93713506f2c1f01`, 457 portable and 96 scoped
+native methods passed. The real app's narrow page workflow and writing-lock
+checks passed two methods, and the existing narrow System Spacing menu case
+passed one method, each covering both styles. The earlier regular page workflow
+also passed on its recorded candidate. These lanes are separate from physical
+Pencil input and the user's saved-library preservation.
 
-**Verification recorded so far.** The native baseline completed 475 tests:
-473 passed, two existing PDF tests failed and zero were skipped. The failures
-were `PDFChartExporterTests/testDenseSystemSpacingPDFUsesSamePaginationAndRowsAsEditorLayout()`
-and `PDFChartExporterTests/testThirtyTwoMeasureRhythmExportUsesMultipleFixedPages()`.
-The portable baseline passed 383 tests, and a separate focused run passed six
-new portable checks; both recorded zero failures and unchanged source. These
-are baseline/focused results, not a final Build 246 gate. Native V1 completed
-ten methods: nine passed, one failed, zero skipped; source stayed unchanged.
-`UnusedChartPageRemovalNativeTests/testCorruptOrUnprojectableNativeArchivesAndStaleInkReviewsFailClosed()`
-exposed admission of invalid 0×0 source geometry in a method covering both
-styles. V2 source/anchor guards, stroke identity and canvas-bounds checks are
-applied; a combined passing rerun is still pending.
+The broad native run retained three failures. Two test-host issues were traced
+and corrected or moved to actual app-process UI coverage, with original test
+bodies and receipts retained. The remaining compact Rhythm half-height replay
+fails identically on the exact pre-FIX-073 Build 245 source: a 20-point fixture
+falls below the unchanged 22-point divider floor. This is a separately recorded
+short-barline follow-up, not a page-deletion regression or a passing test.
+Recognition implementation remains unchanged.
 
-**Acceptance still required.** Add pages two/three, review and remove only
-unused trailing pages, and exercise cancel/no-op, both styles, explicit page
-breaks, paper-writing rows, page-indexed and pending ink, floating marks, hidden
-Restore Ink source, earlier-page geometry, stale review, Undo and save/reopen/
-export. Preview must show actual pages rather than hide paper or adjust a count.
-The parent owns final native/UI, exact signed Build 246, fresh backup/install
-preservation and physical acceptance gates. Interior-page removal and its
-content remapping are deferred; automatic overflow collapse is not certified
-by this implementation record.
-
-**Evidence.** See `docs/qa/fix-073-delete-unused-pages.md`,
-`UnusedChartPageRemovalPolicy`, `UnusedChartPageRemovalPolicyTests` and
-`UnusedChartPageRemovalNativeTests`. The integrated native entry point, guidance, actual-page preview and lifecycle
-barrier must be exercised on the finished candidate.
+**Remaining gates.** Verify the normal signed 2.1 (246) artifact, obtain fresh
+saved-work assurance, take stopped-app paired backups and complete install/
+relaunch preservation before physical retest. User acceptance remains open.
+See [the consolidated evidence and limits](fix-073-delete-unused-pages.md).
 
 ## FIX-074 — Keyboard-only chord editing and search
 
