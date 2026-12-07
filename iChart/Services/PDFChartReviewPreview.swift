@@ -1,9 +1,12 @@
+import CoreGraphics
 import CryptoKit
 import Foundation
 
 /// Transient engraving input only. Saving must still validate and convert the
 /// original PDFEditableChartDraft, never this preview's sanitized chart.
 struct PDFChartReviewPreview {
+    static let importedFitNeedsMoreSpaceMessage = "This measure needs more room. Save the chart, then widen the measure or move it to a new row."
+
     struct Measure: Identifiable, Equatable {
         let id: UUID
         let location: PDFImportedMeasureLocation
@@ -31,6 +34,7 @@ struct PDFChartReviewPreview {
     }
 
     let chart: Chart
+    let pageLayout: LeadSheetPageLayout
     let measures: [Measure]
     let measureIDsByLocation: [PDFImportedMeasureLocation: UUID]
     let measuresByID: [UUID: Measure]
@@ -148,12 +152,27 @@ struct PDFChartReviewPreview {
         chart.createdAt = Date(timeIntervalSinceReferenceDate: 0)
         chart.updatedAt = chart.createdAt
 
-        let issuesByLocation = Dictionary(uniqueKeysWithValues: issues.map { ($0.location, $0) })
+        // Fit warnings belong to the completed, stably identified chart. They
+        // never sanitize valid chord text or change the draft's save admission.
+        let pageLayout = LeadSheetPageLayoutEngine.pageLayout(for: chart,
+            pageSize: CGSize(width: LeadSheetFreeInkDocumentLayoutPolicy.portraitCanvasWidth,
+                             height: LeadSheetFreeInkDocumentLayoutPolicy.portraitPageHeight))
+        let measuresNeedingSpace = Set(pageLayout.systems.flatMap(\.measures).filter { measure in
+            measure.chordLayouts.contains { $0.importedFitNeedsMoreSpace }
+        }.compactMap(\.sourceMeasureID))
+        var issuesByLocation = Dictionary(uniqueKeysWithValues: issues.map { ($0.location, $0) })
         var measures: [Measure] = []
         for (rowIndex, system) in chart.systems.enumerated() {
             for (columnIndex, measure) in system.measures.enumerated() {
                 let location = PDFImportedMeasureLocation(rowIndex: rowIndex, measureIndex: columnIndex)
                 let sourceText = draft.rows[rowIndex][columnIndex]
+                if issuesByLocation[location] == nil, measuresNeedingSpace.contains(measure.id) {
+                    let issue = Issue(location: location, sourceText: sourceText,
+                        message: importedFitNeedsMoreSpaceMessage,
+                        sourcePageNumber: draft.sourcePageNumber(forRow: rowIndex))
+                    issues.append(issue)
+                    issuesByLocation[location] = issue
+                }
                 measures.append(Measure(id: measure.id, location: location, number: measure.index,
                     sourceText: sourceText, previewText: draft.previewText(forMeasure: sourceText, rowIndex: rowIndex),
                     cueTexts: chart.cueTexts.filter { $0.anchorMeasureID == measure.id }.map(\.text),
@@ -161,7 +180,10 @@ struct PDFChartReviewPreview {
                     sourcePageNumber: draft.sourcePageNumber(forRow: rowIndex)))
             }
         }
-        return Self(chart: chart, measures: measures,
+        issues.sort {
+            ($0.rowIndex, $0.columnIndex) < ($1.rowIndex, $1.columnIndex)
+        }
+        return Self(chart: chart, pageLayout: pageLayout, measures: measures,
             measureIDsByLocation: Dictionary(uniqueKeysWithValues: measures.map { ($0.location, $0.id) }),
             measuresByID: Dictionary(uniqueKeysWithValues: measures.map { ($0.id, $0) }), issues: issues)
     }

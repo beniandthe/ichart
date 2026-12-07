@@ -1313,7 +1313,7 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(libraryText.contains("Drag a chord body to move it, then lift to place it."))
         XCTAssertTrue(libraryText.contains("Cross the barline to move into the previous measure in the row."))
         XCTAssertTrue(libraryText.contains("Tap a chord to show handles on the sides of the chord box. Drag a handle left or right to change that chord's width, or tap the red X to delete it."))
-        XCTAssertTrue(libraryText.contains("If a selected chord has a custom width, Reset Width returns it to 100% width without changing its placement."))
+        XCTAssertTrue(libraryText.contains("Reset Width restores automatic fitting for newly converted PDF chords. Other chords return to 100% width. The chord stays in its chosen position."))
         XCTAssertTrue(libraryText.contains("Measures, Repeats, And Quick Actions"))
         XCTAssertTrue(libraryText.contains("Use Add bar after to insert one measure or Add bar stack to choose how many."))
         XCTAssertTrue(libraryText.contains("Tap Delete Measure… and confirm the measure shown."))
@@ -1863,7 +1863,7 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(projectText.contains("product: Supabase"))
         XCTAssertTrue(projectText.contains("path: iChart/App/Info.plist"))
         XCTAssertTrue(projectText.contains("MARKETING_VERSION: \"2.1\""))
-        XCTAssertTrue(projectText.contains("CURRENT_PROJECT_VERSION: \"243\""))
+        XCTAssertTrue(projectText.contains("CURRENT_PROJECT_VERSION: \"244\""))
         // The requested build identity is pinned above. Also validate the
         // strictly positive numeric format required by the bundle contract.
         XCTAssertNotNil(projectText.range(

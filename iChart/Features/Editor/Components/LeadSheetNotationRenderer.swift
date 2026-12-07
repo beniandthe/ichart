@@ -1269,6 +1269,53 @@ struct LeadSheetNotationRenderer {
         )
     }
 
+    /// Conservative painted bounds from the same fonts, token advances and
+    /// run origins used by drawChord. The final fixed outset covers raster
+    /// antialiasing; callers solving a fit request zero and reserve it once.
+    func chordPaintedBounds(for chordLayout: LeadSheetChordLayout) -> CGRect {
+        let fit = chordRenderFit(for: chordLayout)
+        return chordPaintedBounds(for: chordLayout, primaryFontSize: fit.rootFontSize,
+            horizontalScale: fit.horizontalScale)
+    }
+
+    func chordPaintedBounds(for chordLayout: LeadSheetChordLayout, primaryFontSize: CGFloat,
+        horizontalScale: CGFloat = 1, paintOutset: CGFloat = ImportedChordAutomaticFitPolicy.paintOutset) -> CGRect {
+        let isSimple = chart.layoutStyle == .simpleChordSheet
+        let rootSize = primaryFontSize.isFinite ? max(0.01, primaryFontSize) : 0.01
+        let suffixSize = isSimple ? style.simpleChordSuffixFontSize(primarySize: rootSize)
+            : style.structuredChordSuffixFontSize(primarySize: rootSize)
+        let bassSize = isSimple ? style.simpleChordSlashBassFontSize(primarySize: rootSize)
+            : style.structuredChordSlashBassFontSize(primarySize: rootSize)
+        let rootFont = style.chordFont(size: rootSize)
+        let runs = chordRenderRuns(for: chordLayout, rootFont: rootFont,
+            suffixFont: style.chordFont(size: suffixSize), slashBassFont: style.chordFont(size: bassSize),
+            symbolFont: style.chordSymbolFont(size: suffixSize), suffixFontSize: suffixSize)
+        let rootHeight = runs.filter { $0.role == .primaryText }.map(\.size.height).max()
+            ?? (chordLayout.text as NSString).size(withAttributes: [.font: rootFont]).height
+        let bassHeight = runs.filter { $0.role == .slashBassText }.map(\.size.height).max() ?? 0
+        let rootY = chordLayout.frame.midY - chordRenderSize(for: chordLayout, primaryFontSize: rootSize).height / 2
+        let configuredSize = isSimple ? ChartTypographyResolver.simpleChordPrimaryFontSize
+            : ChartTypographyResolver.structuredChordPrimaryFontSize
+        let placed = positionedChordRuns(runs, originX: chordLayout.frame.minX, rootY: rootY,
+            suffixY: rootY + rootHeight * (isSimple ? 0.16 : 0.18),
+            slashBassY: rootY + max(0, rootHeight - bassHeight * (isSimple ? 0.96 : 0.92)),
+            tokenGapWidth: ChartTypographyResolver.simpleChordTokenGapWidth * rootSize / configuredSize)
+        var bounds = CGRect.null
+        for item in placed {
+            let ink = item.run.drawsVectorSymbol
+                ? vectorChordSymbolPaintedBounds(item.run.text, in: item.frame)
+                : ChordRenderSizeCache.paintedBounds(for: item.run.text, font: item.run.font)
+                    .offsetBy(dx: item.frame.minX, dy: item.frame.minY)
+            if !ink.isNull, !ink.isEmpty { bounds = bounds.union(ink) }
+        }
+        guard !bounds.isNull else { return .null }
+        let scale = horizontalScale.isFinite ? min(1, max(0, horizontalScale)) : 1
+        let outset = paintOutset.isFinite ? max(0, paintOutset) : 0
+        return CGRect(x: chordLayout.frame.minX + (bounds.minX - chordLayout.frame.minX) * scale,
+            y: bounds.minY, width: bounds.width * scale, height: bounds.height)
+            .insetBy(dx: -outset, dy: -outset)
+    }
+
     func fittedChordLayouts(_ chordLayouts: [LeadSheetChordLayout]) -> [LeadSheetChordLayout] {
         // Compatibility entry point shared by editor and export. Layout has
         // already resolved the user's horizontal compression. Neighboring
@@ -1394,49 +1441,56 @@ struct LeadSheetNotationRenderer {
         }
     }
 
-    private func drawChordRuns(
-        _ runs: [ChordRenderRun],
-        originX: CGFloat,
-        rootY: CGFloat,
-        suffixY: CGFloat,
-        slashBassY: CGFloat,
-        tokenGapWidth: CGFloat
-    ) {
+    private func positionedChordRuns(_ runs: [ChordRenderRun], originX: CGFloat,
+        rootY: CGFloat, suffixY: CGFloat, slashBassY: CGFloat,
+        tokenGapWidth: CGFloat) -> [PositionedChordRenderRun] {
         var cursorX = originX
-
-        for (index, run) in runs.enumerated() {
-            if index > 0 {
-                cursorX += tokenGapWidth
-            }
-
+        return runs.enumerated().map { index, run in
+            if index > 0 { cursorX += tokenGapWidth }
             let y: CGFloat
             switch run.role {
-            case .primaryText:
-                y = rootY
-            case .slashBassText:
-                y = slashBassY
-            case .suffixText, .musicSymbol:
-                y = suffixY
+            case .primaryText: y = rootY
+            case .slashBassText: y = slashBassY
+            case .suffixText, .musicSymbol: y = suffixY
             }
-            if run.drawsVectorSymbol {
-                let symbolFrame = CGRect(
-                    x: cursorX,
-                    y: y + run.size.height * 0.12,
-                    width: run.size.width,
-                    height: run.size.height * 0.78
-                )
-                drawVectorChordSymbol(run.text, in: symbolFrame)
-            } else {
-                (run.text as NSString).draw(
-                    at: CGPoint(x: cursorX, y: y),
-                    withAttributes: [
-                        .font: run.font,
-                        .foregroundColor: style.inkColor
-                    ]
-                )
-            }
-
+            let frame = run.drawsVectorSymbol
+                ? CGRect(x: cursorX, y: y + run.size.height * 0.12,
+                    width: run.size.width, height: run.size.height * 0.78)
+                : CGRect(origin: CGPoint(x: cursorX, y: y), size: run.size)
             cursorX += run.size.width
+            return PositionedChordRenderRun(run: run, frame: frame)
+        }
+    }
+
+    private func drawChordRuns(_ runs: [ChordRenderRun], originX: CGFloat,
+        rootY: CGFloat, suffixY: CGFloat, slashBassY: CGFloat, tokenGapWidth: CGFloat) {
+        for item in positionedChordRuns(runs, originX: originX, rootY: rootY,
+            suffixY: suffixY, slashBassY: slashBassY, tokenGapWidth: tokenGapWidth) {
+            if item.run.drawsVectorSymbol {
+                drawVectorChordSymbol(item.run.text, in: item.frame)
+            } else {
+                (item.run.text as NSString).draw(at: item.frame.origin,
+                    withAttributes: [.font: item.run.font, .foregroundColor: style.inkColor])
+            }
+        }
+    }
+
+    private func vectorChordSymbolPaintedBounds(_ text: String, in frame: CGRect) -> CGRect {
+        let lineWidth = max(CGFloat(0.01), min(frame.width, frame.height) * 0.1)
+        switch text {
+        case "△", "Δ", "∆":
+            // Round joins and the half-stroke-inset vertices stay in frame.
+            return frame
+        case "°":
+            return frame.insetBy(dx: frame.width * 0.08, dy: frame.height * 0.08)
+                .insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
+        case "ø":
+            // The diagonal extends one stroke beyond the circle, then its
+            // round caps add another half stroke in both axes.
+            return frame.insetBy(dx: frame.width * 0.12, dy: frame.height * 0.12)
+                .insetBy(dx: -lineWidth * 1.5, dy: -lineWidth * 1.5)
+        default:
+            return frame
         }
     }
 
@@ -1593,6 +1647,39 @@ struct LeadSheetNotationRenderer {
 
     func drawRepeatMarker(_ marker: LeadSheetRepeatMarkerLayout) {
         drawRepeatBoundary([marker])
+    }
+
+    /// Conservative painted envelope of the same repeat boundary geometry used
+    /// below. Its left edge includes only the dots/wings actually present.
+    func repeatBoundaryPaintedBounds(_ markers: [LeadSheetRepeatMarkerLayout],
+        trailingLineX overrideX: CGFloat? = nil) -> CGRect? {
+        guard let first = markers.first else { return nil }
+        let frame = markers.dropFirst().reduce(first.frame) { $0.union($1.frame) }
+        let metrics = LeadSheetRepeatReadabilityMetrics(chart: chart, staffHeight: frame.height)
+        let trailingLineX = overrideX ?? first.frame.midX + metrics.separation / 2
+        let leadingLineX = overrideX.map { $0 - metrics.separation }
+            ?? first.frame.midX - metrics.separation / 2
+        let edges = Set(markers.map(\.edge))
+        var left = leadingLineX - metrics.lineWidth / 2
+        var right = trailingLineX + metrics.lineWidth / 2
+        if edges.contains(.trailing) {
+            left = min(left, leadingLineX - metrics.dotOffset - metrics.dotRadius)
+        }
+        if edges.contains(.leading) {
+            right = max(right, trailingLineX + metrics.dotOffset + metrics.dotRadius)
+        }
+        if chart.repeatWings {
+            if edges.contains(.leading) {
+                left = min(left, leadingLineX - metrics.wingLineWidth / 2)
+                right = max(right, leadingLineX + metrics.wingLength + metrics.wingLineWidth / 2)
+            }
+            if edges.contains(.trailing) {
+                left = min(left, trailingLineX - metrics.wingLength - metrics.wingLineWidth / 2)
+                right = max(right, trailingLineX + metrics.wingLineWidth / 2)
+            }
+        }
+        return CGRect(x: left, y: frame.minY - metrics.verticalOutset,
+            width: right - left, height: frame.height + 2 * metrics.verticalOutset)
     }
 
     func drawRepeatBoundary(
@@ -2730,6 +2817,28 @@ private enum ChordRenderSizeCache {
         return cache
     }()
 
+    private static let inkBounds: NSCache<NSString, NSValue> = {
+        let cache = NSCache<NSString, NSValue>()
+        cache.countLimit = 1_024
+        return cache
+    }()
+
+    static func paintedBounds(for text: String, font: UIFont) -> CGRect {
+        let key = "\(font.fontName)|\(font.pointSize)|\(text)" as NSString
+        if let cached = inkBounds.object(forKey: key) { return cached.cgRectValue }
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        let ink = CTLineGetBoundsWithOptions(line, [.useGlyphPathBounds])
+        guard !ink.isNull, !ink.isEmpty else { return .null }
+        let glyphTop = font.ascender - ink.maxY
+        let minimumY = min(0, glyphTop)
+        let maximumY = max(font.lineHeight, glyphTop + ink.height)
+        // Horizontal bounds include the selected font's real overhang. The
+        // vertical union is deliberately conservative about UIKit line origin.
+        let bounds = CGRect(x: ink.minX, y: minimumY, width: ink.width, height: maximumY - minimumY)
+        inkBounds.setObject(NSValue(cgRect: bounds), forKey: key)
+        return bounds
+    }
+
     static func size(for text: String, font: UIFont) -> CGSize {
         let key = "\(font.fontName)|\(font.pointSize)|\(text)" as NSString
         if let cached = sizes.object(forKey: key) { return cached.cgSizeValue }
@@ -2737,6 +2846,11 @@ private enum ChordRenderSizeCache {
         sizes.setObject(NSValue(cgSize: size), forKey: key)
         return size
     }
+}
+
+private struct PositionedChordRenderRun {
+    var run: ChordRenderRun
+    var frame: CGRect
 }
 
 private struct ChordRenderRun {

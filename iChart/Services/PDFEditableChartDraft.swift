@@ -217,9 +217,12 @@ struct PDFEditableChartDraft: Sendable {
                     let suggestion = MeasureChordInsertionSuggestion(startPosition: position,
                         duration: .slash, mappedRhythmSlotIndex: nil)
                     let normalizedToken = Self.normalizedChordToken(token)
-                    _ = measure.appendChordEvent(symbol: try ChordSymbolParser.parse(normalizedToken),
+                    let chordID = measure.appendChordEvent(symbol: try ChordSymbolParser.parse(normalizedToken),
                         spellingIntent: usesDrawnBarlines ? .explicit : .automatic,
                         rawInput: normalizedToken, suggestion: suggestion)
+                    if let eventIndex = measure.chordEvents.firstIndex(where: { $0.id == chordID }) {
+                        measure.chordEvents[eventIndex].automaticallyFitsImportedSlot = true
+                    }
                 }
                 return measure
             }

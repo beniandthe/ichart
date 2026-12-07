@@ -486,7 +486,8 @@ final class EditorToolGuidanceTests: XCTestCase {
             let guide = EditorCanvasMode.browse.toolGuidance(
                 layoutStyle: style, manualRenderWithPreview: false)
             XCTAssertTrue(guide.referenceText.contains("select it and choose Correct"))
-            XCTAssertTrue(guide.referenceText.contains("After resizing, Reset Width restores its natural width without moving it"))
+            XCTAssertTrue(guide.referenceText.contains("After resizing, Reset Width restores automatic fitting for newly converted PDF chords"))
+            XCTAssertTrue(guide.referenceText.contains("or natural width for other chords, without moving the chord."))
             let cues = try XCTUnwrap(guide.details.first { $0.title == "Moving text cues" })
             XCTAssertTrue(cues.text.contains("Aa (Edit), its attached size controls, and the red X (Delete)"))
             XCTAssertFalse(cues.text.contains("Smaller"))

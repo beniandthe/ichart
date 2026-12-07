@@ -50,6 +50,21 @@ final class PDFImportedCueGuidanceTests: XCTestCase {
         }
     }
 
+    func testImportFittingGuidanceKeepsSpacingWarningsDistinctFromUnreadChords() {
+        for style in ChartLayoutStyle.v1NewChartOptions {
+            let paragraphs = PDFImportedCueReviewPresentation.importDetails(layoutStyle: style,
+                hasCues: false, hasRepeatRanges: false)
+            XCTAssertTrue(paragraphs.contains { $0.contains("changing width while keeping their height")
+                && $0.contains("Manual width choices take priority") })
+            XCTAssertTrue(paragraphs.contains { $0.contains("Unread or invalid cells")
+                && $0.contains("stay empty in the preview until corrected")
+                && $0.contains("A spacing warning keeps valid chords and does not block saving") })
+            XCTAssertTrue(paragraphs.contains(PDFChartReviewPreview.importedFitNeedsMoreSpaceMessage))
+            XCTAssertTrue(PDFImportedCueReviewPresentation.overview(hasCues: false)
+                .contains("measures that need more room"))
+        }
+    }
+
     func testHowToDistinguishesEditableRepeatPairsFromLiteralImportedText() throws {
         let section = try XCTUnwrap(IChartHelpArticleSection.sections(for: .howTo)
             .first { $0.id == "pdf-import" })

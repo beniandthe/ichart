@@ -14,7 +14,7 @@ struct PDFChartReviewCanvas: View {
     let onSelect: (PDFImportedMeasureLocation) -> Void
 
     var body: some View {
-        let layout = PDFChartReviewLayoutCache.layout(for: preview.chart)
+        let layout = preview.pageLayout
         let projection = PDFChartReviewProjection(layout: layout, width: width)
         ZStack(alignment: .topLeading) {
             PDFChartReviewDrawing(preview: preview, layout: layout, projection: projection,
@@ -33,27 +33,6 @@ struct PDFChartReviewCanvas: View {
             }
         }
         .frame(width: projection.size.width, height: projection.size.height)
-    }
-}
-
-/// Selection is intentionally not part of this bounded cache's key. A tap only
-/// changes the small overlay; it does not run the page packer or redraw ink.
-@MainActor
-private enum PDFChartReviewLayoutCache {
-    private static var entries: [(chart: Chart, layout: LeadSheetPageLayout)] = []
-
-    static func layout(for chart: Chart) -> LeadSheetPageLayout {
-        if let index = entries.firstIndex(where: { $0.chart == chart }) {
-            let entry = entries.remove(at: index)
-            entries.append(entry)
-            return entry.layout
-        }
-        let layout = LeadSheetPageLayoutEngine.pageLayout(for: chart,
-            pageSize: CGSize(width: LeadSheetFreeInkDocumentLayoutPolicy.portraitCanvasWidth,
-                             height: LeadSheetFreeInkDocumentLayoutPolicy.portraitPageHeight))
-        entries.append((chart, layout))
-        if entries.count > 4 { entries.removeFirst(entries.count - 4) }
-        return layout
     }
 }
 
@@ -159,7 +138,7 @@ private final class PDFChartReviewDrawingView: UIView {
             button.accessibilityLabel = "Measure \(measure.number)"
             var value = [measure.previewText.isEmpty ? "No chord change" : measure.previewText]
             if !measure.cueText.isEmpty { value.append("Retained text: \(measure.cueText)") }
-            if measure.issue != nil { value.append("Check chords") }
+            if let issue = measure.issue { value.append(issue) }
             if let page = measure.sourcePageNumber { value.append("PDF page \(page)") }
             button.accessibilityValue = value.joined(separator: ". ")
             button.accessibilityHint = "Review this measure's chords."

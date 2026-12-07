@@ -2600,15 +2600,26 @@ struct EditorView: View {
         if let chord = selectedChord {
             let displayedChordText = chart.displayedChordSymbol(for: chord,
                 in: chart.measureContainingChordEvent(id: chord.id)?.id).displayText
-            Text(displayedChordText)
-                .font(.headline)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 160, alignment: .leading)
-                .accessibilityLabel("Selected chord")
-                .accessibilityValue(displayedChordText)
-                .accessibilityIdentifier("editor-selected-chord")
-                .accessibilityHint(EditorChordWidthAdjustmentPolicy.selectionInstruction)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(displayedChordText)
+                    .font(.headline)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 160, alignment: .leading)
+                    .accessibilityLabel("Selected chord")
+                    .accessibilityValue(displayedChordText)
+                    .accessibilityIdentifier("editor-selected-chord")
+                    .accessibilityHint(EditorChordWidthAdjustmentPolicy.selectionInstruction)
+                if selectedImportedChordNeedsMoreRoom(chord) {
+                    Text("Needs more room")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHint("Widen the measure or move it to a new row.")
+                        .accessibilityIdentifier("editor-selected-chord-fit-warning")
+                }
+            }
+            .frame(maxWidth: 160, alignment: .leading)
         } else if selectedCommittedBarlineMeasureID != nil {
             EditorPictographLabel(title: "Barline", pictograph: .barline)
         } else if selectedCueText != nil {
@@ -3850,6 +3861,14 @@ struct EditorView: View {
 
     private var selectedChord: ChordEvent? {
         selectedChordID.flatMap { chart.chordEvent(id: $0) }
+    }
+
+    private func selectedImportedChordNeedsMoreRoom(_ chord: ChordEvent) -> Bool {
+        guard chord.automaticallyFitsImportedSlot == true else { return false }
+        let layout = canvasGeometryCache.pageLayout(for: chart, pageSize: latestEditorContentSize)
+        return layout.systems.lazy.flatMap(\.measures).flatMap(\.chordLayouts).contains {
+            $0.id == chord.id && $0.importedFitNeedsMoreSpace
+        }
     }
 
     private var canResetSelectedChordWidth: Bool {

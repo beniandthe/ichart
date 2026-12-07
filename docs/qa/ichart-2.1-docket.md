@@ -19,7 +19,7 @@ new tickets is not recorded as an explicit pass of that matrix.
 | --- | --- | --- | --- |
 | 1 | FIX-070 | Reliable measure movement and resizing | Accepted on physical iPad in both styles, Build 241 |
 | 2 | FIX-071 | Chord-box-attached resize handles and consistent selection | Attached Build 243 controls accepted; closed December 7, 2026 |
-| 3 | FIX-072 | Fit imported chords within their actual measures | Scoped design and layout audit |
+| 3 | FIX-072 | Fit imported chords within their actual measures | Build 244 implementation; source and device verification in progress |
 | 4 | FIX-073 | Delete unused pages safely | Page/content ownership audit required |
 | 5 | FIX-074 | Keyboard-only chord editing and search | Shared input policy inventory complete |
 | 6 | FIX-075 | Show measure Quick Actions only for a real selection | Selection and layout audit complete |
@@ -330,5 +330,6 @@ does not improve readability safely, return that evidence before expanding it.
   Existing Apple review, paid policy, Study and parked API ownership stay intact.
 
 Current docket: FIX-070 and the Build 243 attached controls for FIX-071 are
-accepted. FIX-072 imported-chord fitting is next; its implementation has not
-started. Other tickets remain queued.
+accepted. FIX-072 imported-chord fitting is implemented for the local Build 244
+candidate; automated and physical verification remain separate. Other tickets
+remain queued. See `docs/qa/fix-072-import-chord-fitting.md`.
