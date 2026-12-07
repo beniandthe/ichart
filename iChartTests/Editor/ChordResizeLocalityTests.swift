@@ -127,16 +127,17 @@ final class ChordResizeLocalityTests: XCTestCase {
         let outset = LeadSheetChordEditOverlayGeometry.controlHitOutset / scale
         let deleteHit = controls.delete.insetBy(dx: -outset, dy: -outset)
         let hits = [leadingHit, trailingHit, deleteHit]
+        let geometryDescription = "Synthetic geometry: style=\(style), scale=\(scale), body=\(body), paper=\(paper), leading=\(leadingHit), trailing=\(trailingHit), delete=\(deleteHit)"
         for hit in hits {
             XCTAssertEqual(hit.width * scale, 42, accuracy: 0.001, file: file, line: line)
             XCTAssertEqual(hit.height * scale, 42, accuracy: 0.001, file: file, line: line)
             XCTAssertTrue(paper.contains(hit), "A selected chord's complete target belongs on its own paper",
                 file: file, line: line)
-            XCTAssertFalse(body.intersects(hit), file: file, line: line)
+            XCTAssertFalse(body.intersects(hit), "Body overlap: \(geometryDescription)", file: file, line: line)
         }
-        XCTAssertFalse(leadingHit.intersects(trailingHit), file: file, line: line)
-        XCTAssertFalse(leadingHit.intersects(deleteHit), file: file, line: line)
-        XCTAssertFalse(trailingHit.intersects(deleteHit), file: file, line: line)
+        XCTAssertFalse(leadingHit.intersects(trailingHit), "Grip overlap: \(geometryDescription)", file: file, line: line)
+        XCTAssertFalse(leadingHit.intersects(deleteHit), "Leading/delete overlap: \(geometryDescription)", file: file, line: line)
+        XCTAssertFalse(trailingHit.intersects(deleteHit), "Trailing/delete overlap: \(geometryDescription)", file: file, line: line)
         for (frame, hit, preferredX, action) in [
             (controls.leadingResize, leadingHit, body.minX - 11 / scale, RenderedEditAction.resizeLeading),
             (controls.trailingResize, trailingHit, body.maxX + 11 / scale, .resizeTrailing)
