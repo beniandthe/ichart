@@ -730,7 +730,9 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
-        let host = PictographicSurfaceHostingController(rootView: root.frame(width: width)
+        let host = PictographicSurfaceHostingController(rootView: root
+            .environment(\.accessibilityEnabled, true)
+            .frame(width: width)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading))
         let window = UIWindow(windowScene: scene)
         let sceneBounds = scene.coordinateSpace.bounds
@@ -850,12 +852,13 @@ final class EditorPictographicSurfaceTests: XCTestCase {
         let details = try NativeAccessibilityLookup.nodes(in: mounted.window).map {
             "type=\(String(reflecting: type(of: $0.element))) id=\($0.identifier ?? "nil") label=\($0.element.accessibilityLabel ?? "nil") button=\($0.isButton) enabled=\($0.isEnabled) frame=\($0.frame(in: mounted.window))"
         }.joined(separator: "\n")
-        let diagnostic = XCTAttachment(string: "Missing \(description)\n\(details)")
+        let lifecycle = "host=\(String(reflecting: type(of: mounted.host))) loaded=\(mounted.host.isViewLoaded) hostWindowMatches=\(mounted.host.viewIfLoaded?.window === mounted.window) isKey=\(mounted.window.isKeyWindow) hidden=\(mounted.window.isHidden) rootMatches=\(mounted.window.rootViewController === mounted.host) beingPresented=\(mounted.host.isBeingPresented) beingDismissed=\(mounted.host.isBeingDismissed) presented=\(String(describing: mounted.host.presentedViewController))"
+        let diagnostic = XCTAttachment(string: "Missing \(description)\n\(lifecycle)\n\(details)")
         diagnostic.name = "Missing control accessibility table"
         diagnostic.lifetime = .keepAlways
         add(diagnostic)
         attach(await screenshot(mounted.window), name: "Missing pictographic surface control \(description)")
-        XCTFail("Missing rendered control: \(description)")
+        XCTFail("Missing rendered control: \(description); \(lifecycle)")
         throw SurfaceFailure.missingControl
     }
 

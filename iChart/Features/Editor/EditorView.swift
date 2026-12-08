@@ -242,40 +242,6 @@ private struct RepeatTargetChoice {
     let targets: [RoadmapObject]
 }
 
-private enum EditorToolAccent {
-    static let semanticRead = Color(red: 0.16, green: 0.38, blue: 0.82)
-    static let persistentInk = Color.orange
-}
-
-private struct ActiveToolDoneButtonStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.subheadline.weight(.semibold))
-            .padding(.horizontal, 10)
-            .frame(minHeight: EditorCommandLayoutPolicy.minimumTapTarget)
-            .foregroundStyle(configuration.isPressed ? Color.white : EditorToolAccent.semanticRead)
-            .background(
-                configuration.isPressed
-                    ? EditorToolAccent.semanticRead
-                    : Color(uiColor: .systemBackground)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .contentShape(Rectangle())
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(
-                        EditorToolAccent.semanticRead.opacity(configuration.isPressed ? 0 : 0.48),
-                        lineWidth: 1.25
-                    )
-                    .allowsHitTesting(false)
-            )
-            .iChartRaisedToolFace(isPressed: configuration.isPressed)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: configuration.isPressed)
-    }
-}
-
 private struct EditorHorizontalToolActions<Content: View>: View {
     let minWidth: CGFloat
     @ViewBuilder let content: () -> Content
@@ -288,127 +254,6 @@ private struct EditorHorizontalToolActions<Content: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .center)
-    }
-}
-
-private struct EditorActionLabel: View {
-    let title: String
-    let systemImage: String?
-    var showsActionName = false
-    var usesPictographs = true
-    var displayTitle: String? = nil
-
-    var body: some View {
-        Group {
-            if !usesPictographs {
-                Text(displayTitle ?? title)
-            } else if showsActionName {
-                HStack(spacing: 5) {
-                    EditorPictographLabel(title: title, systemImage: systemImage)
-                        .scaleEffect(0.6)
-                        .frame(width: 32, height: 24)
-                        .accessibilityHidden(true)
-                    Text(title)
-                        .frame(maxWidth: .infinity)
-                }
-            } else {
-                EditorPictographLabel(title: title, systemImage: systemImage,
-                    showsCaption: EditorActionPictograph.resolve(title: title, systemImage: systemImage)?.hybridCaption != nil)
-            }
-        }
-    }
-}
-
-/// Resolve both labels at the same real content width before reserving height.
-/// The hidden alternate keeps state changes from resizing the action's face.
-private struct EditorToolLabelOverlayLayout: Layout {
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width: CGFloat
-        if let proposed = proposal.width, proposed.isFinite {
-            width = max(0, proposed)
-        } else {
-            width = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
-        }
-        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
-        return CGSize(width: max(width, sizes.map(\.width).max() ?? 0),
-            height: sizes.map(\.height).max() ?? 0)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
-        subviews: Subviews, cache: inout ()) {
-        for subview in subviews {
-            let size = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-            subview.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
-                proposal: ProposedViewSize(width: bounds.width, height: size.height))
-        }
-    }
-}
-
-/// A concrete boundary keeps a button's nested style metadata out of the
-/// editor toolbar's conditional generic types. Resolving the combined type
-/// overflowed the physical iPad's stack when entering Write & Render.
-private struct EditorToolActionButton: View {
-    let title: String
-    let systemImage: String?
-    let isSelected: Bool
-    let isDestructive: Bool
-    let isTourHighlighted: Bool
-    let isDisabled: Bool
-    var sizingLabel: (title: String, systemImage: String?)?
-    var fillsAvailableWidth = false
-    var showsActionName = false
-    var usesPictographs = true
-    var displayTitle: String? = nil
-    let action: () -> Void
-
-    var body: some View {
-        let selectedBackgroundColor = isDestructive
-            ? Color.red
-            : Color(red: 0.16, green: 0.38, blue: 0.82)
-
-        let hasCaption = usesPictographs && EditorActionPictograph.resolve(title: title, systemImage: systemImage)?.hybridCaption != nil
-        let expandsActionLabel = fillsAvailableWidth || sizingLabel != nil || hasCaption || !usesPictographs
-        return IChartTapFeedbackButton(isRaised: true, action: action) {
-            EditorToolLabelOverlayLayout {
-                if let sizingLabel {
-                    EditorActionLabel(title: sizingLabel.title, systemImage: sizingLabel.systemImage, showsActionName: showsActionName, usesPictographs: usesPictographs)
-                        .hidden()
-                        .accessibilityHidden(true)
-                }
-                EditorActionLabel(title: title, systemImage: systemImage, showsActionName: showsActionName, usesPictographs: usesPictographs, displayTitle: displayTitle)
-            }
-            .font(.caption.weight(.semibold))
-            .lineLimit(expandsActionLabel ? nil : 1)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 8)
-            .frame(
-                minWidth: EditorCommandLayoutPolicy.minimumTapTarget,
-                maxWidth: expandsActionLabel ? .infinity : nil,
-                minHeight: hasCaption ? 62 : EditorCommandLayoutPolicy.minimumTapTarget
-            )
-            .fixedSize(horizontal: false, vertical: expandsActionLabel)
-            .foregroundStyle(
-                isSelected
-                ? Color.white
-                : (isDestructive ? Color.red : Color.primary)
-            )
-            .background(
-                isSelected
-                ? selectedBackgroundColor
-                : Color(uiColor: .tertiarySystemBackground)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .disabled(isDisabled)
-        .opacity(isDisabled ? 0.45 : 1)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-        .tourActionHighlight(
-            isActive: isTourHighlighted && !isDisabled,
-            cornerRadius: 9,
-            tint: isDestructive ? .red : Color(red: 0.16, green: 0.38, blue: 0.82)
-        )
     }
 }
 
@@ -2482,8 +2327,10 @@ struct EditorView: View {
             }
         }
         .buttonStyle(ActiveToolDoneButtonStyle())
-        .fixedSize()
+        .fixedSize(horizontal: canvasMode != .measureEdit && canvasMode != .repeatEdit,
+            vertical: canvasMode != .measureEdit && canvasMode != .repeatEdit)
         .accessibilityLabel("Done")
+        .accessibilityIdentifier("editor-active-tool-done")
         .tourActionHighlight(
             isActive: isEditorGuidedTourDoneActionHighlighted,
             cornerRadius: 10,
@@ -2647,16 +2494,12 @@ struct EditorView: View {
     }
 
     private var measureToolControls: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                measureInsertionActions(compact: false).fixedSize(horizontal: true, vertical: false)
-                measureDeleteActions(compact: false).fixedSize(horizontal: true, vertical: false)
-            }
-            VStack(spacing: 6) {
-                measureInsertionActions(compact: true)
-                measureDeleteActions(compact: true)
-            }
+        EditorToolActionGrid {
+            measureInsertionActions(compact: false)
+            measureDeleteActions(compact: false)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("editor-measure-toolbar")
         .alert(
             pendingSingleMeasureDeletion?.resetsBarline == true ? "Reset Barline?" : "Delete Measure?",
             isPresented: Binding(
@@ -2685,15 +2528,7 @@ struct EditorView: View {
 
     private func measureInsertionActions(compact: Bool) -> some View {
         Group {
-            if compact {
-                FlowLayout(spacing: 5, rowSpacing: 5, centersRows: true) {
-                    measureInsertionItems(compact: true)
-                }
-            } else {
-                HStack(spacing: 5) {
-                    measureInsertionItems(compact: false)
-                }
-            }
+            measureInsertionItems(compact: compact)
         }
         // Keep the chart and range action slots steady while choosing a range.
         .opacity(isMeasureDeleteContinuationActive ? 0 : 1)
@@ -2739,7 +2574,9 @@ struct EditorView: View {
             fillsAvailableWidth: true,
             action: action
         )
-        .frame(width: compact ? 96 : 110)
+        // Refresh the restored button's hit region after range selection while
+        // the grid retains the same cell geometry for this action.
+        .id("\(title):\(isMeasureDeleteContinuationActive)")
     }
 
     private func measureDeleteActions(compact: Bool) -> some View {
@@ -2750,7 +2587,7 @@ struct EditorView: View {
             compact ? nil : "trash")
         let cancelLabel = ("Cancel", compact ? nil : "xmark.circle")
 
-        return HStack(spacing: 5) {
+        return Group {
             activeToolButton(
                 title: choosingEnd ? endLabel.0 : rangeLabel.0,
                 systemImage: choosingEnd ? endLabel.1 : rangeLabel.1,
@@ -2788,20 +2625,13 @@ struct EditorView: View {
     }
 
     private var repeatToolControls: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                repeatSpanActions(compact: false).fixedSize(horizontal: true, vertical: false)
-                repeatEndingActions(compact: false).fixedSize(horizontal: true, vertical: false)
-                activeToolDoneButton
-            }
-            VStack(spacing: 6) {
-                repeatSpanActions(compact: true)
-                HStack(spacing: 8) {
-                    repeatEndingActions(compact: true)
-                    activeToolDoneButton
-                }
-            }
+        EditorToolActionGrid {
+            repeatSpanActions(compact: false)
+            repeatEndingActions(compact: false)
+            activeToolDoneButton
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("editor-repeat-toolbar")
         .confirmationDialog(
             repeatTargetChoice?.operation.choiceTitle ?? "Choose a mark",
             isPresented: Binding(
@@ -2848,7 +2678,7 @@ struct EditorView: View {
     }
 
     private func repeatSpanActions(compact: Bool) -> some View {
-        HStack(spacing: 5) {
+        Group {
             repeatPrimaryActions(compact: compact)
             repeatSecondaryButton(
                 title: "Remove Repeat",
@@ -2909,7 +2739,7 @@ struct EditorView: View {
 
     private func repeatEndingActions(compact: Bool) -> some View {
         let hasEnding = !endingSpansAtSelectedMeasure.isEmpty
-        return HStack(spacing: 5) {
+        return Group {
             EditorToolActionMenu(menuIdentifier: "editor-add-ending-popover") {
                 EditorToolMenuRow("1st Ending…") { openEndingPreset(.ending1) }
                 EditorToolMenuRow("2nd Ending…") { openEndingPreset(.ending2) }
@@ -2921,7 +2751,8 @@ struct EditorView: View {
                 activeToolMenuLabel(
                     title: "Add Ending",
                     systemImage: compact ? nil : "text.badge.plus",
-                    fillsAvailableWidth: true
+                    fillsAvailableWidth: true,
+                    uniformCell: true
                 )
             }
             .disabled(isPlacingRepeatBoundary)
@@ -3313,7 +3144,8 @@ struct EditorView: View {
         isDestructive: Bool = false,
         isTourHighlighted: Bool = false,
         fillsAvailableWidth: Bool = false,
-        showsActionName: Bool = false
+        showsActionName: Bool = false,
+        uniformCell: Bool = false
     ) -> some View {
         let selectedBackgroundColor = isDestructive
             ? Color.red
@@ -3339,12 +3171,13 @@ struct EditorView: View {
             .font(.caption.weight(.semibold))
             .lineLimit(fillsAvailableWidth ? nil : 1)
             .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: fillsAvailableWidth)
+            .fixedSize(horizontal: false, vertical: fillsAvailableWidth && !uniformCell)
             .padding(.horizontal, 8)
             .frame(
                 minWidth: fillsAvailableWidth ? EditorCommandLayoutPolicy.minimumTapTarget : nil,
                 maxWidth: fillsAvailableWidth ? .infinity : nil,
-                minHeight: EditorCommandLayoutPolicy.minimumTapTarget
+                minHeight: EditorCommandLayoutPolicy.minimumTapTarget,
+                maxHeight: uniformCell ? .infinity : nil
             )
             .foregroundStyle(
                 isSelected

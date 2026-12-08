@@ -1573,7 +1573,9 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(editorModeText.contains("Draw a fermata or accent anywhere. Near a chord, rhythm note, staff ink, or bare staff, the converted mark attaches; in open page space it floats."))
         XCTAssertTrue(editorText.contains("ActiveToolDoneButtonStyle"))
         XCTAssertTrue(editorText.contains("title: \"Undo Delete\""))
-        XCTAssertTrue(editorText.contains("configuration.isPressed"))
+        let toolActionButtonText = try String(contentsOf: projectRoot.appendingPathComponent(
+            "iChart/Features/Editor/Components/EditorToolActionButton.swift"))
+        XCTAssertTrue(toolActionButtonText.contains("configuration.isPressed"))
         XCTAssertTrue(editorText.contains("selectedColor: EditorToolAccent.persistentInk"))
         XCTAssertTrue(editorText.contains("recognizesChordInk: Bool = true"),
             "The production editor must enable recognition by default")
@@ -1863,7 +1865,7 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(projectText.contains("product: Supabase"))
         XCTAssertTrue(projectText.contains("path: iChart/App/Info.plist"))
         XCTAssertTrue(projectText.contains("MARKETING_VERSION: \"2.1\""))
-        XCTAssertTrue(projectText.contains("CURRENT_PROJECT_VERSION: \"247\""))
+        XCTAssertTrue(projectText.contains("CURRENT_PROJECT_VERSION: \"248\""))
         // The requested build identity is pinned above. Also validate the
         // strictly positive numeric format required by the bundle contract.
         XCTAssertNotNil(projectText.range(

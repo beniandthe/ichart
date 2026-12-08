@@ -20,7 +20,7 @@ new tickets is not recorded as an explicit pass of that matrix.
 | 1 | FIX-070 | Reliable measure movement and resizing | Accepted on physical iPad in both styles, Build 241 |
 | 2 | FIX-071 | Chord-box-attached resize handles and consistent selection | Attached Build 243 controls accepted; closed December 7, 2026 |
 | 3 | FIX-072 | Fit imported chords within their actual measures | Build 245 reported row-width edge case accepted; closed December 7, 2026 |
-| 4 | FIX-073 | Select and delete chart pages | Build 247 source checks passed; physical iPad retest pending |
+| 4 | FIX-073 | Select and delete chart pages | Build 247 selective page deletion accepted; closed December 7, 2026 |
 | 5 | FIX-074 | Keyboard-only chord editing and search | Shared input policy inventory complete |
 | 6 | FIX-075 | Show measure Quick Actions only for a real selection | Selection and layout audit complete |
 | 7 | FIX-076 | Increase Basic creation capacity from three to five | Rule and copy locations identified |
@@ -351,3 +351,11 @@ its parent-owned Build 246 gates remain pending. Other docket entries retain
 their recorded status. See `docs/qa/fix-072-import-chord-fitting.md`,
 `docs/qa/fix-072-import-row-width-245.md` and
 `docs/qa/fix-073-delete-unused-pages.md`.
+
+## Follow-up — Uniform measure/repeat tool controls
+
+After accepting Build 247 selective page deletion, the user reported oversized
+Delete Range/Delete Measure controls in Measures at a repeat end. Build 248 is
+a scoped responsive-layout correction; no new docket feature is pulled forward.
+See [verification and guidance audit](measure-toolbar-uniform.md). Physical
+acceptance of this follow-up remains pending.

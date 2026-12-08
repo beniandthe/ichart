@@ -6,6 +6,210 @@ final class ToolMeasureSelectionUITests: XCTestCase {
     private let fixtureTitles = ["Simple Sheet UI Fixture", "Rhythm Section UI Fixture"]
     private let layoutActionIDs = ["startNewRow", "joinRowAbove", "moveToRowBelow", "evenRowWidths", "mergeWithNext"]
 
+    @MainActor
+    func testMeasureAndRepeatToolbarCellsAreUniformInBothChartStyles() throws {
+        try assertUniformMeasureAndRepeatToolbars(narrow: false)
+    }
+
+    @MainActor
+    func testMeasureAndRepeatToolbarCellsAreUniformInNarrowWindowsInBothChartStyles() throws {
+        try assertUniformMeasureAndRepeatToolbars(narrow: true)
+    }
+
+    @MainActor
+    private func assertUniformMeasureAndRepeatToolbars(narrow: Bool) throws {
+        let app = try fixtureApplication(narrow: narrow)
+        app.launch()
+        defer { app.terminate() }
+        for title in fixtureTitles {
+            openFixture(title, in: app)
+            openTool("Repeats", in: app)
+            tapFirstRow(at: 0.47, in: app)
+            var target = try selectedMeasure(in: app)
+            XCTAssertGreaterThan(target, 1, "Use an interior measure with the ordinary Delete Measure action")
+            let done = app.buttons["editor-active-tool-done"]
+            let start = topRepeatAction("Start Repeat", in: app)
+            let repeatOne = app.buttons["Repeat This Measure"]
+            let removeRepeat = app.buttons["Remove Repeat"]
+            let repeatButtons = [start, repeatOne, removeRepeat, app.buttons["Add Ending"],
+                app.buttons["Edit Ending…"], app.buttons["Remove Ending"], done]
+            let readyRepeat = try uniformToolbarFrames(repeatButtons,
+                identifier: "editor-repeat-toolbar", narrow: narrow, in: app)
+            XCTAssertFalse(removeRepeat.isEnabled)
+
+            // Alternate labels reserve the same cells without changing the
+            // actual action. A cancelled placement creates no saved repeat.
+            tapControlEdge(start, at: 0.94)
+            waitForContext("Start: \(target) · End: \(target)", in: app)
+            let end = topRepeatAction("End Repeat", in: app)
+            let cancelRepeat = app.buttons["Cancel"]
+            let pendingRepeat = try uniformToolbarFrames([end, cancelRepeat, done],
+                identifier: "editor-repeat-toolbar", narrow: narrow,
+                checksRowCentering: false, in: app)
+            assertSameToolbarSlots(pendingRepeat,
+                as: [readyRepeat[0], readyRepeat[1], readyRepeat[6]])
+            tapControlEdge(cancelRepeat, at: 0.94)
+            waitForContext("Measure \(target) selected", in: app)
+            XCTAssertFalse(removeRepeat.isEnabled, "Cancel leaves the measure without a new repeat")
+            let cancelledRepeat = try uniformToolbarFrames(repeatButtons,
+                identifier: "editor-repeat-toolbar", narrow: narrow, in: app)
+            assertSameToolbarSlots(cancelledRepeat, as: readyRepeat)
+
+            tapControlEdge(repeatOne, at: 0.94)
+            XCTAssertTrue(removeRepeat.isEnabled, "The existing repeat end comes from the normal one-measure action")
+            app.buttons["Measures"].tap()
+            waitForPurpose("Change measures and rows", in: app)
+            waitForContext("Measure \(target) selected", in: app)
+            let addInside = app.buttons["Add Inside Repeat"]
+            let addAfter = app.buttons["Add After Repeat"]
+            let deleteRange = app.buttons["Delete Range…"]
+            let deleteMeasure = app.buttons["Delete Measure…"]
+            let measureButtons = [addInside, addAfter, app.buttons["Add bar stack"],
+                app.buttons["Add opening bar"], app.buttons["Add double bar"], deleteRange, deleteMeasure, done]
+            let readyMeasures = try uniformToolbarFrames(measureButtons,
+                identifier: "editor-measure-toolbar", narrow: narrow, in: app)
+            XCTAssertTrue(deleteRange.isEnabled && deleteMeasure.isEnabled)
+            attach(app, name: "\(title) equal measure cells at repeat end \(narrow ? "narrow" : "regular")")
+
+            tapControlEdge(deleteRange, at: 0.94)
+            waitForContext("Delete range: measures \(target)–\(target)", in: app)
+            let deleteTo = app.buttons["Delete To"]
+            let cancelRange = app.buttons["Cancel"]
+            let pendingRange = try uniformToolbarFrames([deleteTo, cancelRange, done],
+                identifier: "editor-measure-toolbar", narrow: narrow,
+                checksRowCentering: false, in: app)
+            assertSameToolbarSlots(pendingRange,
+                as: [readyMeasures[5], readyMeasures[6], readyMeasures[7]])
+            attach(app, name: "\(title) delete-range cells stay reserved \(narrow ? "narrow" : "regular")")
+            tapControlEdge(cancelRange, at: 0.94)
+            waitForContext("Measure \(target) selected", in: app)
+            let cancelledRange = try uniformToolbarFrames(measureButtons,
+                identifier: "editor-measure-toolbar", narrow: narrow, in: app)
+            assertSameToolbarSlots(cancelledRange, as: readyMeasures)
+
+            // Tap the restored insertion control before any tool round-trip
+            // can rebuild it. The selected new measure must own the repeat end.
+            tapControlEdge(addInside, at: 0.94)
+            waitForContext("Measure \(target + 1) selected", in: app)
+            XCTAssertTrue(addInside.waitForExistence(timeout: 5))
+            XCTAssertTrue(addInside.isEnabled && addAfter.isEnabled)
+            XCTAssertFalse(app.buttons["Add bar after"].exists,
+                "Add Inside Repeat carries the closing boundary to the new measure")
+            let afterInsideInsertion = try uniformToolbarFrames(measureButtons,
+                identifier: "editor-measure-toolbar", narrow: narrow, in: app)
+            assertSameToolbarSlots(afterInsideInsertion, as: readyMeasures)
+            target += 1
+
+            tapControlEdge(deleteMeasure, at: 0.94)
+            let confirmation = app.alerts["Delete Measure?"]
+            XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+            confirmation.buttons["Cancel"].tap()
+            waitForRemoval(confirmation, message: "Cancel keeps the selected repeat measure")
+            waitForContext("Measure \(target) selected", in: app)
+            let afterConfirmation = try uniformToolbarFrames(measureButtons,
+                identifier: "editor-measure-toolbar", narrow: narrow, in: app)
+            assertSameToolbarSlots(afterConfirmation, as: readyMeasures)
+            openTool("Repeats", in: app)
+            XCTAssertTrue(removeRepeat.isEnabled, "Cancelling both deletion paths preserves the actual repeat")
+            _ = try uniformToolbarFrames(repeatButtons,
+                identifier: "editor-repeat-toolbar", narrow: narrow, in: app)
+
+            // The resized controls still route through the original insertion
+            // and Done actions; an outside insertion has no closing repeat.
+            app.buttons["Measures"].tap()
+            XCTAssertTrue(addAfter.waitForExistence(timeout: 5))
+            tapControlEdge(addAfter, at: 0.94)
+            waitForContext("Measure \(target + 1) selected", in: app)
+            XCTAssertFalse(addInside.exists)
+            let outsideButtons = [app.buttons["Add bar after"], app.buttons["Add bar stack"],
+                app.buttons["Add opening bar"], app.buttons["Add double bar"], deleteRange, deleteMeasure, done]
+            _ = try uniformToolbarFrames(outsideButtons,
+                identifier: "editor-measure-toolbar", narrow: narrow, in: app)
+            tapControlEdge(done, at: 0.94)
+            waitForPurpose("Edit items on the chart", in: app)
+            waitForContext("Measure \(target + 1) selected", in: app)
+            openTool("Repeats", in: app)
+            waitForContext("Measure \(target + 1) selected", in: app)
+            XCTAssertFalse(removeRepeat.isEnabled, "Add After Repeat leaves the inserted measure outside the repeat")
+            _ = try uniformToolbarFrames(repeatButtons,
+                identifier: "editor-repeat-toolbar", narrow: narrow, in: app)
+            attach(app, name: "\(title) equal repeat cells \(narrow ? "narrow" : "regular")")
+            exitChart(in: app)
+        }
+    }
+
+    /// Returns positions relative to the real toolbar, keeping contextual
+    /// guidance wrapping separate from whether a button changes its slot.
+    @MainActor
+    private func uniformToolbarFrames(_ buttons: [XCUIElement], identifier: String,
+        narrow: Bool, checksRowCentering: Bool = true, in app: XCUIApplication) throws -> [CGRect] {
+        let toolbar = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+        XCTAssertTrue(toolbar.waitForExistence(timeout: 5), identifier)
+        let bounds = toolbar.frame
+        XCTAssertFalse(bounds.isEmpty, identifier)
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(bounds))
+        if narrow { XCTAssertLessThanOrEqual(bounds.width, 360 + 1, "The toolbar itself uses the narrow editor") }
+        else { XCTAssertGreaterThan(bounds.width, 360, "Exercise the regular toolbar width") }
+        let canvas = try XCTUnwrap(documentViewport(in: app)).frame
+        XCTAssertLessThanOrEqual(bounds.maxY, canvas.minY + 1, "Every toolbar cell stays above the chart")
+        let frames = buttons.map { button -> CGRect in
+            XCTAssertTrue(button.waitForExistence(timeout: 5), button.label)
+            if button.isEnabled {
+                if !button.isHittable {
+                    let hittable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                        button.exists && button.isHittable
+                    }, object: nil)
+                    XCTAssertEqual(XCTWaiter.wait(for: [hittable], timeout: 5), .completed,
+                        "The restored control must become hittable: \(button.label)")
+                }
+                XCTAssertTrue(button.isHittable, button.label)
+            }
+            let frame = button.frame
+            XCTAssertFalse(frame.isEmpty, button.label)
+            XCTAssertTrue(bounds.insetBy(dx: -1, dy: -1).contains(frame), button.label)
+            XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(frame), button.label)
+            return frame
+        }
+        let reference = try XCTUnwrap(frames.first)
+        XCTAssertEqual(reference.width, 110, accuracy: 1, "The finite toolbar cells retain their intended width")
+        XCTAssertGreaterThanOrEqual(reference.height + 0.5, 62)
+        for frame in frames {
+            XCTAssertEqual(frame.width, reference.width, accuracy: 1)
+            XCTAssertEqual(frame.height, reference.height, accuracy: 1,
+                "Done and deletion actions share the insertion controls' cell height")
+        }
+        for first in frames.indices {
+            for second in frames.indices where second > first {
+                let intersection = frames[first].intersection(frames[second])
+                XCTAssertTrue(intersection.isNull || intersection.width <= 1 || intersection.height <= 1,
+                    "Toolbar cells must not overlap")
+            }
+        }
+        if checksRowCentering {
+            var rows: [CGRect] = []
+            for frame in frames.sorted(by: { $0.minY < $1.minY }) {
+                if let last = rows.last, abs(last.minY - frame.minY) < 2 {
+                    rows[rows.count - 1] = last.union(frame)
+                } else { rows.append(frame) }
+            }
+            for row in rows { XCTAssertEqual(row.midX, bounds.midX, accuracy: 2, "Each wrapped row stays centered") }
+        }
+        return frames.map { $0.offsetBy(dx: -bounds.minX, dy: -bounds.minY) }
+    }
+
+    private func assertSameToolbarSlots(_ actual: [CGRect], as expected: [CGRect],
+        file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(actual.count, expected.count, file: file, line: line)
+        for (actual, expected) in zip(actual, expected) {
+            XCTAssertEqual(actual.minX, expected.minX, accuracy: 1, file: file, line: line)
+            XCTAssertEqual(actual.minY, expected.minY, accuracy: 1, file: file, line: line)
+            XCTAssertEqual(actual.width, expected.width, accuracy: 1, file: file, line: line)
+            XCTAssertEqual(actual.height, expected.height, accuracy: 1, file: file, line: line)
+        }
+    }
+
+
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
