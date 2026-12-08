@@ -40,8 +40,16 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
         let input = try await measureField(in: mounted.window)
         XCTAssertEqual(input.text, "Bbmaj7 Bm")
         XCTAssertFalse(input.isFirstResponder,
-            "Selecting a measure leaves the explicit input-mode choice available")
-        XCTAssertTrue(input.keyboardModeButton.isEnabled)
+            "Selecting a measure keeps its field available for the next direct keyboard tap")
+        XCTAssertEqual(input.inputPolicy, .keyboardOnly)
+        XCTAssertNil(input.rightView, "Chord correction must use the full field without input-mode chrome")
+        XCTAssertNil(input.inputModeControls.superview)
+        let scribble = try XCTUnwrap(input.interactions.compactMap { $0 as? UIScribbleInteraction }.first)
+        input.prepareScribble(at: CGPoint(x: 10, y: 10))
+        XCTAssertFalse(input.isScribbleEnabled)
+        XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble,
+            shouldBeginAt: CGPoint(x: 10, y: 10)), false)
+        XCTAssertFalse(input.isFirstResponder, "A disallowed Scribble request cannot take focus")
         // Correct this bound native input programmatically. Real keyboard
         // events and first-action focus are asserted in the actual-app gate.
         let selection = try XCTUnwrap(input.textRange(from: input.beginningOfDocument,
@@ -90,9 +98,9 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
             "Reviewing, correcting and saving a new chart must leave the original PDF unchanged")
     }
 
-    func testKeyboardFixtureRestoresTheActualFieldsKeyWindowBeforeOneKeyboardAction() async throws {
+    func testKeyboardOnlyFixtureRestoresTheActualFieldsKeyWindowBeforeDirectFocus() async throws {
         let mounted = try await mount(IChartTypedTextField(placeholder: "Chord", text: .constant("C"),
-            accessibilityIdentifier: "pdf.correction.fixture-field"))
+            accessibilityIdentifier: "pdf.correction.fixture-field", inputPolicy: .keyboardOnly))
         let fieldNode = try await node("pdf.correction.fixture-field", in: mounted.window)
         let input = try XCTUnwrap(fieldNode.element as? IChartTypedUITextField)
         let scene = try XCTUnwrap(input.window?.windowScene)
@@ -113,7 +121,9 @@ final class PDFChordCorrectionInteractionTests: XCTestCase {
             "Establishing fixture window ownership must not start the typing session")
         XCTAssertTrue(input.window === mounted.window)
         XCTAssertTrue(mounted.window.isKeyWindow)
-        input.keyboardModeButton.sendActions(for: .touchUpInside)
+        XCTAssertEqual(input.inputPolicy, .keyboardOnly)
+        XCTAssertNil(input.rightView)
+        input.requestKeyboard()
         try await waitUntil { input.isFirstResponder }
         XCTAssertNil(input.inputView)
     }

@@ -36,6 +36,15 @@ final class LibraryOperationalHelpTests: XCTestCase {
         }
     }
 
+    func testInputGuideSeparatesKeyboardOnlyFieldsFromHandwrittenText() throws {
+        let section = try XCTUnwrap(IChartHelpArticleSection.settingsAndRecoverySections
+            .first { $0.id == "settings-display" })
+        let text = section.bullets.joined(separator: " ")
+        XCTAssertTrue(text.contains("Chord corrections, searches and passwords use the keyboard."))
+        XCTAssertTrue(text.contains("Header, text cues and other text fields offer Keyboard and Scribble."))
+        XCTAssertFalse(text.contains("In text fields, Keyboard and Scribble sit together"))
+    }
+
     private func presentation(_ policy: IChartProductAccessPolicy, checking: Bool = false) -> IChartPlanAccessPresentation {
         IChartPlanAccessPresentation(accessPolicy: policy, isAccessChecking: checking,
             canOfferPaidPurchases: policy == .paidSubscription && !checking,

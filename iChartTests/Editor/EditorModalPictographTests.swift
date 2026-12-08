@@ -175,6 +175,68 @@ final class EditorModalPictographTests: XCTestCase {
         XCTAssertEqual(field.keyboardModeButton.currentTitle, "Keyboard")
     }
 
+    func testKeyboardOnlyChordFieldDoesNotChangeNeighboringGenericScribbleInput() async throws {
+        let model = ModalPictographModel()
+        let window = try mount(ScopedKeyboardInputHarness(model: model))
+        defer { window.isHidden = true }
+        await nextMainTurn()
+        window.layoutIfNeeded()
+        let fields = descendants(window).compactMap { $0 as? IChartTypedUITextField }
+        let chord = try XCTUnwrap(fields.first { $0.placeholder == "Chord correction" })
+        let heading = try XCTUnwrap(fields.first { $0.placeholder == "Heading" })
+        let chordScribble = try XCTUnwrap(chord.interactions.compactMap { $0 as? UIScribbleInteraction }.first)
+        let headingScribble = try XCTUnwrap(heading.interactions.compactMap { $0 as? UIScribbleInteraction }.first)
+        XCTAssertEqual(chord.inputPolicy, .keyboardOnly)
+        XCTAssertEqual(heading.inputPolicy, .keyboardAndScribble)
+        XCTAssertNil(chord.rightView)
+        XCTAssertEqual(chord.rightViewMode, .never)
+        XCTAssertFalse(chord.keyboardModeButton.isDescendant(of: chord))
+        XCTAssertFalse(chord.scribbleModeButton.isDescendant(of: chord))
+        XCTAssertEqual(chord.bounds.size, heading.bounds.size)
+        XCTAssertGreaterThan(chord.editingRect(forBounds: chord.bounds).width,
+            heading.editingRect(forBounds: heading.bounds).width + 80,
+            "Keyboard-only input must recover the width previously used by its mode controls")
+        let point = CGPoint(x: 16, y: chord.bounds.midY)
+        chord.prepareScribble(at: point)
+        XCTAssertFalse(chord.isFirstResponder)
+        XCTAssertEqual(chordScribble.delegate?.scribbleInteraction?(chordScribble, shouldBeginAt: point), false)
+        XCTAssertEqual(model.chordText, "C")
+        chord.requestKeyboard()
+        let focused = await eventually { chord.isFirstResponder }
+        XCTAssertTrue(focused)
+        XCTAssertNil(chord.inputView)
+        chord.selectedTextRange = chord.textRange(from: chord.beginningOfDocument, to: chord.endOfDocument)
+        chord.insertText("Bm(maj7)")
+        chord.sendActions(for: .editingChanged)
+        await nextMainTurn()
+        XCTAssertEqual(chord.text, "Bm(maj7)")
+        XCTAssertEqual(model.chordText, "Bm(maj7)", "Native input must update the representable binding")
+        XCTAssertEqual(model.text, "")
+        let toolbar = try XCTUnwrap(chord.inputAccessoryView as? UIToolbar)
+        let done = try XCTUnwrap(toolbar.items?.first { $0.accessibilityLabel == "Done typing" })
+        let action = try XCTUnwrap(done.action)
+        XCTAssertTrue(UIApplication.shared.sendAction(action, to: done.target, from: done, for: nil))
+        await nextMainTurn()
+        XCTAssertFalse(chord.isFirstResponder)
+        XCTAssertEqual(model.chordText, "Bm(maj7)")
+
+        // The policy is scoped to the chord field. A generic Heading retains
+        // the complete existing Keyboard/Scribble preparation path.
+        let frames = modeFrames(keyboard: heading.keyboardModeButton, scribble: heading.scribbleModeButton, in: heading)
+        assertIconModes(keyboard: heading.keyboardModeButton, scribble: heading.scribbleModeButton,
+            frames: frames, scribbleSelected: false)
+        heading.scribbleModeButton.sendActions(for: .touchUpInside)
+        heading.prepareScribble(at: point)
+        let handwritingFocused = await eventually { heading.isFirstResponder }
+        XCTAssertTrue(handwritingFocused)
+        XCTAssertNotNil(heading.inputView)
+        XCTAssertEqual(headingScribble.delegate?.scribbleInteraction?(headingScribble, shouldBeginAt: point), true)
+        XCTAssertEqual(chordScribble.delegate?.scribbleInteraction?(chordScribble, shouldBeginAt: point), false)
+        XCTAssertFalse(chord.isScribblePrepared)
+        XCTAssertEqual(model.chordText, "Bm(maj7)")
+        XCTAssertEqual(model.text, "")
+    }
+
     private func mount<Content: View>(_ content: Content) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
@@ -228,6 +290,7 @@ final class EditorModalPictographTests: XCTestCase {
 @MainActor
 private final class ModalPictographModel: ObservableObject {
     @Published var text = ""
+    @Published var chordText = "C"
     var saves = 0
 }
 private struct NativeActionHarness: View {
@@ -266,11 +329,25 @@ private struct WrittenEditorInputHarness: View {
         .padding(.top, 80)
     }
 }
+private struct ScopedKeyboardInputHarness: View {
+    @ObservedObject var model: ModalPictographModel
+    var body: some View {
+        VStack {
+            IChartTypedTextField(placeholder: "Chord correction", text: $model.chordText,
+                inputPolicy: .keyboardOnly, usesEditorPictographs: true)
+                .frame(width: 520, height: 56)
+            IChartTypedTextField(placeholder: "Heading", text: $model.text, usesEditorPictographs: true)
+                .frame(width: 520, height: 56)
+            Spacer()
+        }
+        .padding(.top, 80)
+    }
+}
 private struct MixedInputHarness: View {
     @ObservedObject var model: ModalPictographModel
     var body: some View {
         VStack {
-            IChartTypedTextField(placeholder: "Library search", text: $model.text).frame(height: 52)
+            IChartTypedTextField(placeholder: "Generic field", text: $model.text).frame(height: 52)
             IChartTypedTextView(text: $model.text, usesEditorPictographs: true).frame(height: 140)
         }
         .frame(width: 520)

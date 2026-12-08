@@ -230,7 +230,7 @@ struct PDFEditableChartReviewView: View {
                         set: { draft?.title = $0; refreshPreview() }
                     ), autocapitalizationType: .words, autocorrectionType: .yes,
                         accessibilityIdentifier: "pdf.editable-chart.title",
-                        accessibilityLabel: "Chart title", accessibilityHint: inputHint,
+                        accessibilityLabel: "Chart title", accessibilityHint: titleInputHint,
                         compact: true, onSubmit: finishTitleEditing)
                         .disabled(isSaving || didSave)
                     Button("Done", action: finishTitleEditing)
@@ -363,7 +363,7 @@ struct PDFEditableChartReviewView: View {
                 text: measureText(location),
                 accessibilityIdentifier: "pdf.editable-chart.measure.\(location.number)",
                 accessibilityLabel: "Chords in measure \(location.number)",
-                accessibilityHint: inputHint, compact: true)
+                accessibilityHint: inputHint, inputPolicy: .keyboardOnly, compact: true)
                 .disabled(isSaving || didSave)
             Label(issue ?? "Ready to save", systemImage: "exclamationmark.circle")
                 .font(.footnote)
@@ -406,6 +406,10 @@ struct PDFEditableChartReviewView: View {
     }
 
     private var inputHint: String {
+        "Tap the chord field to type with the keyboard. Separate chords with spaces."
+    }
+
+    private var titleInputHint: String {
         "Choose Keyboard to type. Choose Scribble, then tap the field with Apple Pencil before writing."
     }
 

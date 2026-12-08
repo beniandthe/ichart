@@ -41,7 +41,9 @@ final class CueTextFormattingWorkflowTests: XCTestCase {
             XCTAssertNil(field.keyboardModeButton.image(for: .normal))
             XCTAssertNil(field.scribbleModeButton.image(for: .normal))
             assertRemovedPanelControls(in: mounted.window)
-            try activate(try await node("editor-cue-text-commit", in: mounted.window))
+            let apply = try await button(label: "Apply", in: mounted.window)
+            assertVisible(apply, in: mounted.window)
+            try activate(apply)
             try await wait(mounted.window) {
                 mounted.binding.wrappedValue.cueText(id: originalCue.id)?.text == "Horns\nenter softly"
                     && !self.hasInput(in: mounted)

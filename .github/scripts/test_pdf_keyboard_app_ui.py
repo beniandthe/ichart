@@ -39,13 +39,20 @@ def compiler_log():
 
 class ConfigurationTests(unittest.TestCase):
     def test_only_app_debug_is_overridden_and_backend_is_empty(self):
-        original = original_spec(); before = copy.deepcopy(original)
+        original = original_spec()
+        original["settings"]["configs"]["Debug"]["SWIFT_OPTIMIZATION_LEVEL"] = "-O"
+        original["targets"]["iChart"]["settings"]["configs"] = {"Release": {"SWIFT_OPTIMIZATION_LEVEL": "-O"}}
+        original["packages"] = {"ExamplePackage": {"path": "Packages/ExamplePackage"}}
+        before = copy.deepcopy(original)
         result = helper.make_spec(original, Path("/private/output"))
         self.assertEqual(original, before)
         self.assertEqual(result["settings"], original["settings"])
+        self.assertEqual(result["packages"], original["packages"])
         self.assertEqual(set(result["targets"]), {"iChart", "iChartClarityUI"})
         self.assertEqual(result["targets"]["iChartClarityUI"], original["targets"]["iChartClarityUI"])
         self.assertEqual(result["targets"]["iChart"]["settings"]["configs"]["Debug"]["SWIFT_ACTIVE_COMPILATION_CONDITIONS"], "$(inherited) ICHART_PAID_SUBSCRIPTION ICHART_LOCAL_PLAN_QA")
+        self.assertEqual(result["targets"]["iChart"]["settings"]["configs"]["Debug"]["SWIFT_OPTIMIZATION_LEVEL"], "-Onone")
+        self.assertEqual(result["targets"]["iChart"]["settings"]["configs"]["Release"], original["targets"]["iChart"]["settings"]["configs"]["Release"])
         self.assertEqual(result["targets"]["iChart"]["info"]["path"], "/private/output/iChart-Info.plist")
         self.assertIn("App/Info.plist", result["targets"]["iChart"]["sources"][0]["excludes"])
         for key in ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY"):

@@ -1,7 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// A native text field with a stable pair of Keyboard and Scribble controls.
+enum IChartTextInputPolicy: Equatable {
+    case keyboardOnly
+    case keyboardAndScribble
+
+    var allowsScribble: Bool { self == .keyboardAndScribble }
+}
+
+/// A native text field whose optional mode controls follow its input policy.
 struct IChartTypedTextField: UIViewRepresentable {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -21,6 +28,7 @@ struct IChartTypedTextField: UIViewRepresentable {
     var accessibilityIdentifier: String? = nil
     var accessibilityLabel: String? = nil
     var accessibilityHint: String? = nil
+    var inputPolicy: IChartTextInputPolicy = .keyboardAndScribble
     var compact = false
     var usesEditorPictographs = false
     var onKeyboardRequested: (() -> Void)?
@@ -40,6 +48,7 @@ struct IChartTypedTextField: UIViewRepresentable {
         field.inputAccessoryView = IChartTypingAccessory.make(target: context.coordinator,
             next: onNext == nil ? nil : #selector(Coordinator.nextField), done: #selector(Coordinator.doneTyping),
             usesEditorPictographs: usesEditorPictographs)
+        field.inputPolicy = inputPolicy
         return field
     }
 
@@ -70,6 +79,7 @@ struct IChartTypedTextField: UIViewRepresentable {
         field.onKeyboardRequested = onKeyboardRequested
         field.setInputName(accessibilityLabel ?? placeholder)
         field.setEditorPictographs(usesEditorPictographs)
+        field.inputPolicy = inputPolicy
         guard let isFocused else { return }
         field.requestsFocus = isEnabled && isFocused.wrappedValue
         guard field.requestsFocus != field.isFirstResponder else { return }
@@ -94,7 +104,7 @@ struct IChartTypedTextField: UIViewRepresentable {
         guard compact else { return nil }
         // Keep the height independent of the parent’s spare space and the
         // ideal width independent of the current query or placeholder.
-        let idealWidth = uiView.inputModeControls.intrinsicContentSize.width + 84
+        let idealWidth = (inputPolicy.allowsScribble ? uiView.inputModeControls.intrinsicContentSize.width : 0) + 84
         let proposedWidth = proposal.width ?? idealWidth
         return CGSize(width: proposedWidth.isFinite ? max(0, proposedWidth) : idealWidth,
                       height: max(44, ceil(inputFont.lineHeight + 16)))
@@ -171,6 +181,7 @@ struct IChartTypedTextView: UIViewRepresentable {
     var accessibilityIdentifier: String? = nil
     var accessibilityLabel: String? = nil
     var accessibilityHint: String? = nil
+    var inputPolicy: IChartTextInputPolicy = .keyboardAndScribble
     var usesEditorPictographs = false
     var onContentHeightChange: ((CGFloat) -> Void)? = nil
     var onAvailableHeightChange: ((CGFloat) -> Void)? = nil
@@ -185,6 +196,7 @@ struct IChartTypedTextView: UIViewRepresentable {
         view.keyboardDismissMode = .interactive
         view.inputAccessoryView = IChartTypingAccessory.make(target: context.coordinator,
             next: nil, done: #selector(Coordinator.doneTyping), usesEditorPictographs: usesEditorPictographs)
+        view.inputPolicy = inputPolicy
         context.coordinator.textView = view
         return view
     }
@@ -204,6 +216,7 @@ struct IChartTypedTextView: UIViewRepresentable {
         view.setInputName(accessibilityLabel ?? placeholder ?? "text")
         view.setEditorPictographs(usesEditorPictographs)
         if view.markedTextRange == nil, view.text != text { view.text = text }
+        view.inputPolicy = inputPolicy
         view.setPlaceholder(placeholder, color: placeholderColor)
         view.configureContentSizing(onContentHeightChange: onContentHeightChange,
             onAvailableHeightChange: onAvailableHeightChange)
@@ -245,6 +258,17 @@ final class IChartTypedUITextField: UITextField, IChartNativeTextInput, UIScribb
     var requestsFocus = false
     var onKeyboardRequested: (() -> Void)?
     private let inputMode = IChartTextInputMode()
+    var inputPolicy: IChartTextInputPolicy {
+        get { inputMode.policy }
+        set {
+            guard inputMode.policy != newValue else { return }
+            inputMode.setPolicy(newValue, in: self)
+            rightView = newValue.allowsScribble ? inputMode.controls : nil
+            rightViewMode = newValue.allowsScribble ? .always : .never
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
+        }
+    }
     var inputModeControls: UIView { inputMode.controls }
     var keyboardModeButton: UIButton { inputMode.keyboardButton }
     var scribbleModeButton: UIButton { inputMode.scribbleButton }
@@ -262,6 +286,7 @@ final class IChartTypedUITextField: UITextField, IChartNativeTextInput, UIScribb
         installInputControls()
     }
     override func rightViewRect(forBounds bounds: CGRect) -> CGRect {
+        guard inputPolicy.allowsScribble else { return .zero }
         let size = inputMode.controls.intrinsicContentSize
         return CGRect(x: max(0, bounds.maxX - size.width - 4), y: bounds.midY - size.height / 2,
             width: size.width, height: size.height)
@@ -292,11 +317,11 @@ final class IChartTypedUITextField: UITextField, IChartNativeTextInput, UIScribb
         return resigned
     }
     func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool {
-        isScribblePrepared && isEnabled && isUserInteractionEnabled && bounds.contains(location)
+        inputPolicy.allowsScribble && isScribblePrepared && isEnabled && isUserInteractionEnabled && bounds.contains(location)
             && !rightViewRect(forBounds: bounds).contains(location)
     }
     func scribbleInteractionWillBeginWriting(_ interaction: UIScribbleInteraction) {
-        if isScribblePrepared { IChartKeyboardInputContext.handwritingBegan(in: self) }
+        if inputPolicy.allowsScribble && isScribblePrepared { IChartKeyboardInputContext.handwritingBegan(in: self) }
     }
     func setInputName(_ name: String) { inputMode.setName(name) }
     func setEditorPictographs(_ enabled: Bool) {
@@ -315,12 +340,12 @@ final class IChartTypedUITextField: UITextField, IChartNativeTextInput, UIScribb
         if isFirstResponder { onKeyboardRequested?() }
     }
     func prepareScribble(at point: CGPoint? = nil) {
-        guard isEnabled, isUserInteractionEnabled else { return }
+        guard inputPolicy.allowsScribble, isEnabled, isUserInteractionEnabled else { return }
         inputMode.prepareScribble(in: self, at: point)
     }
     @objc private func selectKeyboard() { requestKeyboard() }
     @objc private func selectScribble() {
-        guard isEnabled, isUserInteractionEnabled else { return }
+        guard inputPolicy.allowsScribble, isEnabled, isUserInteractionEnabled else { return }
         inputMode.armScribble(in: self)
     }
     @objc private func directTap(_ recognizer: UITapGestureRecognizer) {
@@ -344,6 +369,17 @@ final class IChartTypedUITextField: UITextField, IChartNativeTextInput, UIScribb
 
 final class IChartTypedUITextView: UITextView, IChartNativeTextInput, UIScribbleInteractionDelegate, UIGestureRecognizerDelegate {
     private let inputMode = IChartTextInputMode()
+    var inputPolicy: IChartTextInputPolicy {
+        get { inputMode.policy }
+        set {
+            guard inputMode.policy != newValue else { return }
+            inputMode.setPolicy(newValue, in: self)
+            if newValue.allowsScribble { addSubview(inputMode.controls) }
+            else { inputMode.controls.removeFromSuperview() }
+            updateInputControlsInset()
+            setNeedsLayout()
+        }
+    }
     var inputModeControls: UIView { inputMode.controls }
     var keyboardModeButton: UIButton { inputMode.keyboardButton }
     var scribbleModeButton: UIButton { inputMode.scribbleButton }
@@ -412,8 +448,8 @@ final class IChartTypedUITextView: UITextView, IChartNativeTextInput, UIScribble
         addSubview(placeholderLabel)
         let pencil = NSNumber(value: UITouch.TouchType.pencil.rawValue)
         panGestureRecognizer.allowedTouchTypes.removeAll { $0 == pencil }
-        textContainerInset = UIEdgeInsets(top: 8, left: 5, bottom: 8,
-            right: inputMode.controls.intrinsicContentSize.width + 5)
+        textContainerInset = UIEdgeInsets(top: 8, left: 5, bottom: 8, right: 5)
+        updateInputControlsInset()
         inputMode.keyboardButton.addTarget(self, action: #selector(selectKeyboard), for: .touchUpInside)
         inputMode.scribbleButton.addTarget(self, action: #selector(selectScribble), for: .touchUpInside)
         addSubview(inputMode.controls)
@@ -428,8 +464,8 @@ final class IChartTypedUITextView: UITextView, IChartNativeTextInput, UIScribble
             placeholderLabel.frame = CGRect(x: inset.left, y: inset.top, width: width, height: size.height)
         }
         inputMode.controls.frame = inputModeControlsFrame
-        inputMode.keyboardButton.isEnabled = isEditable
-        inputMode.scribbleButton.isEnabled = isEditable
+        inputMode.keyboardButton.isEnabled = isEditable && inputPolicy.allowsScribble
+        inputMode.scribbleButton.isEnabled = isEditable && inputPolicy.allowsScribble
         reportContentSizingIfNeeded()
     }
 
@@ -441,7 +477,8 @@ final class IChartTypedUITextView: UITextView, IChartNativeTextInput, UIScribble
         // The caret uses the same live text layout without switching TextKit engines.
         let trailingLineBottom = text.last?.isNewline == true
             ? caretRect(for: endOfDocument).maxY + textContainerInset.bottom : 0
-        let content = ceil(max(inputMode.controls.intrinsicContentSize.height, max(fitted, trailingLineBottom)))
+        let controlsHeight = inputPolicy.allowsScribble ? inputMode.controls.intrinsicContentSize.height : 0
+        let content = ceil(max(controlsHeight, max(fitted, trailingLineBottom)))
         let inputFrame = convert(bounds, to: window)
         var availableBottom = window.bounds.maxY - window.safeAreaInsets.bottom
         if let sizingKeyboardFrame {
@@ -507,13 +544,14 @@ final class IChartTypedUITextView: UITextView, IChartNativeTextInput, UIScribble
         return resigned
     }
     func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool {
-        isScribblePrepared && isEditable && isUserInteractionEnabled && bounds.contains(location)
+        inputPolicy.allowsScribble && isScribblePrepared && isEditable && isUserInteractionEnabled && bounds.contains(location)
             && !inputModeControlsFrame.contains(location)
     }
     func scribbleInteractionWillBeginWriting(_ interaction: UIScribbleInteraction) {
-        if isScribblePrepared { IChartKeyboardInputContext.handwritingBegan(in: self) }
+        if inputPolicy.allowsScribble && isScribblePrepared { IChartKeyboardInputContext.handwritingBegan(in: self) }
     }
     private var inputModeControlsFrame: CGRect {
+        guard inputPolicy.allowsScribble else { return .zero }
         let size = inputMode.controls.intrinsicContentSize
         return CGRect(x: bounds.maxX - size.width, y: bounds.minY, width: size.width, height: size.height)
     }
@@ -521,10 +559,13 @@ final class IChartTypedUITextView: UITextView, IChartNativeTextInput, UIScribble
     func setEditorPictographs(_ enabled: Bool) {
         guard inputMode.controls.usesEditorPictographs != enabled else { return }
         inputMode.controls.usesEditorPictographs = enabled
-        var inset = textContainerInset
-        inset.right = inputMode.controls.intrinsicContentSize.width + 5
-        textContainerInset = inset
+        updateInputControlsInset()
         setNeedsLayout()
+    }
+    private func updateInputControlsInset() {
+        var inset = textContainerInset
+        inset.right = (inputPolicy.allowsScribble ? inputMode.controls.intrinsicContentSize.width : 0) + 5
+        textContainerInset = inset
     }
     func didBeginInput() { inputMode.didBegin(in: self) }
     func exitScribble() { inputMode.exitScribble() }
@@ -533,12 +574,12 @@ final class IChartTypedUITextView: UITextView, IChartNativeTextInput, UIScribble
         inputMode.requestKeyboard(in: self, at: point)
     }
     func prepareScribble(at point: CGPoint? = nil) {
-        guard isEditable, isUserInteractionEnabled else { return }
+        guard inputPolicy.allowsScribble, isEditable, isUserInteractionEnabled else { return }
         inputMode.prepareScribble(in: self, at: point)
     }
     @objc private func selectKeyboard() { requestKeyboard() }
     @objc private func selectScribble() {
-        guard isEditable, isUserInteractionEnabled else { return }
+        guard inputPolicy.allowsScribble, isEditable, isUserInteractionEnabled else { return }
         inputMode.armScribble(in: self)
     }
     @objc private func directTap(_ recognizer: UITapGestureRecognizer) {
@@ -579,8 +620,27 @@ private final class IChartTextInputMode {
     var scribbleButton: UIButton { controls.scribble }
     var isScribbleEnabled: Bool { Self.scribbleOwner === self }
     private(set) var isScribblePrepared = false
+    private(set) var policy: IChartTextInputPolicy = .keyboardAndScribble
 
     init() { updateButtons() }
+
+    func setPolicy(_ policy: IChartTextInputPolicy, in input: any IChartNativeTextInput) {
+        guard self.policy != policy else { return }
+        self.policy = policy
+        controls.isHidden = !policy.allowsScribble
+        controls.accessibilityElementsHidden = !policy.allowsScribble
+        keyboardButton.isEnabled = policy.allowsScribble
+        scribbleButton.isEnabled = policy.allowsScribble
+        guard !policy.allowsScribble, isScribbleEnabled else { return }
+        let wasFocused = input.isFirstResponder
+        let selection = IChartTextSelection(input)
+        exitScribble()
+        if wasFocused {
+            // Change the input view without resigning the native responder,
+            // replacing the draft, or moving its current selection.
+            IChartNativeKeyboardFocus.request(input, at: nil, selection: selection, reloadsInputViews: true)
+        }
+    }
 
     func setName(_ name: String) {
         keyboardButton.accessibilityHint = "Type in \(name)."
@@ -592,7 +652,7 @@ private final class IChartTextInputMode {
     }
 
     func armScribble(in input: any IChartNativeTextInput) {
-        guard !isScribbleEnabled else { return }
+        guard policy.allowsScribble, !isScribbleEnabled else { return }
         Self.scribbleOwner?.exitScribble()
         if !input.isFirstResponder { input.window?.endEditing(false) }
         rememberSelection(in: input)
@@ -610,7 +670,7 @@ private final class IChartTextInputMode {
     }
 
     func prepareScribble(in input: any IChartNativeTextInput, at point: CGPoint?) {
-        guard isScribbleEnabled, !isScribblePrepared, input.window != nil else { return }
+        guard policy.allowsScribble, isScribbleEnabled, !isScribblePrepared, input.window != nil else { return }
         IChartKeyboardInputContext.handwritingBegan(in: input)
         guard input.isFirstResponder || input.becomeFirstResponder() else {
             IChartKeyboardInputContext.finish(for: input)

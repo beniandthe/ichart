@@ -450,7 +450,7 @@ struct IChartHelpArticleSection: Identifiable {
                 "Tap Render to render ready ink. Use Review & Render to check chord guesses or enter missing chords. You can keep writing while unplaced ink stays on the page.",
                 "Tap an ending preview to review its label and measures. When only an unreviewed ending remains, use Review & Render.",
                 "When adding △7 or −7 after a preview appears, write it close to its root and check the updated preview before rendering. Leave space between separate chords.",
-                "If a preview says Add chord, tap Review & Render. Choose Keyboard to type, or choose Scribble and tap the chord field with Apple Pencil before writing.",
+                "If a preview says Add chord, tap Review & Render. Tap the chord field and type with the keyboard.",
                 "After Back to Writing, your corrections stay with the same handwriting. Check the updated rows if you return to review.",
                 "If new strokes make a chord unreadable, Add chord marks the combined writing. If you see Separate chords, go back to writing and rewrite those chords with more space between them.",
                 "In Review Chords, Recognition guess marks a prefilled read and Your edit marks text you typed or chose. Fill in any missing chords and check the guesses. Render All uses the text shown in every row. Ink that cannot be placed stays on the page.",
@@ -1979,7 +1979,9 @@ private struct IChartLibraryContent: View {
                 textColor: UIColor(homeTheme.panelTitle), placeholderColor: UIColor(homeTheme.panelSecondary),
                 tintColor: UIColor(homeTheme.actionText),
                 accessibilityIdentifier: "library.search.\(noun.lowercased())",
-                accessibilityLabel: "Search \(noun)", compact: true)
+                accessibilityLabel: "Search \(noun)",
+                accessibilityHint: "Type to filter \(noun.lowercased()).",
+                inputPolicy: .keyboardOnly, compact: true)
             if !query.wrappedValue.isEmpty {
                 Button { query.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .accessibilityLabel("Clear \(noun.lowercased()) search")
@@ -3432,7 +3434,8 @@ struct IChartForumHomeView: View {
                     tintColor: UIColor(IChartHomeBrand.logoBlue),
                     accessibilityIdentifier: "forum.search",
                     accessibilityLabel: "Forum search",
-                    accessibilityHint: "Search song titles, artists, arrangers, or tags, then tap Search.",
+                    accessibilityHint: "Type a song title, artist, arranger, or tag, then tap Search.",
+                    inputPolicy: .keyboardOnly,
                     compact: true,
                     onSubmit: submitSearch
                 )
@@ -5540,7 +5543,9 @@ struct IChartHelpArticlePage: View {
                     IChartTypedTextField(placeholder: "Find a tool or task", text: $searchText,
                         isFocused: $isSearchFocused, autocapitalizationType: .none, autocorrectionType: .no,
                         returnKeyType: .search, accessibilityIdentifier: "help-search",
-                        accessibilityLabel: "Search help", onSubmit: { isSearchFocused = false })
+                        accessibilityLabel: "Search help",
+                        accessibilityHint: "Type a tool or task to filter help topics.",
+                        inputPolicy: .keyboardOnly, onSubmit: { isSearchFocused = false })
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("help-search")
                     Button {

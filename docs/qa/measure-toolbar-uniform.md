@@ -88,3 +88,20 @@ fresh stopped-app backups are required for that next action.
 
 Private local receipts, failed evidence and comparison attachments:
 `/private/tmp/ichart-measure-toolbar248-20261207`.
+
+
+## Installation and acceptance — December 8, 2026
+
+Normal iChart 2.1 (248) at committed source
+`62efb0276640a2892746017f6cdd32a1b23cfb7f` was installed after fresh
+independent stopped backups. Prelaunch and controlled normal postlaunch
+comparisons preserved all saved charts, chords, layout, original/source ink,
+PDFs, setlists and project data, with zero unclassified changes. Whole
+containers legitimately differ by classified metadata; byte equality is
+claimed only for the independent copies within each phase. Normal handoff
+left the app running with no diagnostic arguments.
+
+The user reported the controls were better and requested the next ticket.
+This closes the bounded UI correction. The wider native accessibility failures
+above remain separately tracked; acceptance does not relabel those tests as
+passing or qualify an App Store release.

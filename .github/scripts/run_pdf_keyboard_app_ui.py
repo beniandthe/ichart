@@ -74,6 +74,7 @@ def make_spec(original, output):
     app = spec["targets"]["iChart"]
     require(not QA_FLAGS.intersection(re.findall(r"ICHART_[A-Z0-9_]+", json.dumps(spec["targets"]["iChartClarityUI"]))), "UI driver must not carry app QA flags.")
     app.setdefault("settings", {}).setdefault("configs", {}).setdefault("Debug", {})["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "$(inherited) ICHART_PAID_SUBSCRIPTION ICHART_LOCAL_PLAN_QA"
+    app["settings"]["configs"]["Debug"]["SWIFT_OPTIMIZATION_LEVEL"] = "-Onone"
     for key in ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY"):
         app["settings"].setdefault("base", {})[key] = ""
     app["settings"]["base"]["ICHART_INCLUDE_PERSONAL_ML_COMPARISON"] = "NO"

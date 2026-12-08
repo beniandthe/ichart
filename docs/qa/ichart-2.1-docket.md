@@ -21,7 +21,7 @@ new tickets is not recorded as an explicit pass of that matrix.
 | 2 | FIX-071 | Chord-box-attached resize handles and consistent selection | Attached Build 243 controls accepted; closed December 7, 2026 |
 | 3 | FIX-072 | Fit imported chords within their actual measures | Build 245 reported row-width edge case accepted; closed December 7, 2026 |
 | 4 | FIX-073 | Select and delete chart pages | Build 247 selective page deletion accepted; closed December 7, 2026 |
-| 5 | FIX-074 | Keyboard-only chord editing and search | Shared input policy inventory complete |
+| 5 | FIX-074 | Keyboard-only chord editing and search | Implemented; private iPad retest pending |
 | 6 | FIX-075 | Show measure Quick Actions only for a real selection | Selection and layout audit complete |
 | 7 | FIX-076 | Increase Basic creation capacity from three to five | Rule and copy locations identified |
 | 8 | FIX-077 | Give chart settings a named, discoverable space | UI design and entry-path audit |
@@ -162,9 +162,11 @@ prior evidence remain retained. See `docs/qa/fix-072-import-row-width-245.md`.
 
 ## FIX-073 — Select and delete chart pages
 
-**Revised after user feedback — December 7, 2026.** Build 246 was installed
+**Closed after user feedback — December 8, 2026.** Build 246 was installed
 with verified backups and saved-content preservation, but the user rejected
-its trailing-unused-only interaction. FIX-073 remains open.
+its trailing-unused-only interaction. Build 247 selective deletion was accepted
+by the user; its fresh backup, install, prelaunch and postlaunch preservation
+checks passed. The follow-up toolbar correction in Build 248 was also accepted.
 
 Build 247 implements **Delete Pages → tap page previews to select → Delete →
 confirm**. Multiple first/interior/last pages, including populated pages, are
@@ -180,10 +182,12 @@ Updated help and focused checks passed: 467 portable, 131 native and four actual
 app UI methods, with receipt/source qualifications in the revised record.
 The actual review was also checked at 340/420-point hosted widths, including
 Accessibility 3. Exact signed247 verification and fresh backup/install/readback
-remain separate from the open physical retest. No 246 result certifies the new implementation. See [the revised scope](fix-073-select-pages.md)
+passed before the physical retest. No 246 result certifies the revised implementation. See [the revised scope](fix-073-select-pages.md)
 and [the preserved 246 evidence](fix-073-delete-unused-pages.md).
 
 ## FIX-074 — Keyboard-only chord editing and search
+
+**Implemented — private Build 249 retest pending.** See [scope and verification](fix-074-keyboard-input.md).
 
 Add a per-field input policy to the shared typed input component. Chord edit,
 Write & Render correction/review and PDF chord correction use keyboard input
@@ -346,9 +350,10 @@ does not improve readability safely, return that evidence before expanding it.
 Current docket: FIX-070 and the Build 243 attached controls for FIX-071 are
 accepted. Build 244 imported-chord fitting and its evidence remain retained.
 FIX-072 is closed after Build 245 verification and acceptance of the reported
-row-width edge case. FIX-073 has an implementation candidate under verification;
-its parent-owned Build 246 gates remain pending. Other docket entries retain
-their recorded status. See `docs/qa/fix-072-import-chord-fitting.md`,
+row-width edge case. FIX-073 is closed after Build 247 verification and user acceptance of selective
+page deletion; the Build 248 toolbar follow-up is accepted. FIX-074 keyboard-only
+chord editing and search is implemented for private Build 249 retesting. Other docket entries retain their
+recorded status. See `docs/qa/fix-072-import-chord-fitting.md`,
 `docs/qa/fix-072-import-row-width-245.md` and
 `docs/qa/fix-073-delete-unused-pages.md`.
 
@@ -357,5 +362,7 @@ their recorded status. See `docs/qa/fix-072-import-chord-fitting.md`,
 After accepting Build 247 selective page deletion, the user reported oversized
 Delete Range/Delete Measure controls in Measures at a repeat end. Build 248 is
 a scoped responsive-layout correction; no new docket feature is pulled forward.
-See [verification and guidance audit](measure-toolbar-uniform.md). Physical
-acceptance of this follow-up remains pending.
+See [verification and guidance audit](measure-toolbar-uniform.md). The user accepted Build 248 on December 8, 2026. Fresh stopped backups and
+pre/postlaunch saved-content comparisons passed. Four broader hosted native
+accessibility lookups also fail on preserved Build 247 binaries; those failures
+remain tracked as a separate validation limitation, without a release pass claim.

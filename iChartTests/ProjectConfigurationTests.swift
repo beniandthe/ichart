@@ -1296,7 +1296,7 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(libraryText.contains("Use Review & Render to check chord guesses or enter missing chords."))
         XCTAssertTrue(libraryText.contains("Tap an ending preview to review its label and measures."))
         XCTAssertTrue(libraryText.contains("When only an unreviewed ending remains, use Review & Render."))
-        XCTAssertTrue(libraryText.contains("If a preview says Add chord, tap Review & Render. Choose Keyboard to type, or choose Scribble and tap the chord field with Apple Pencil before writing."))
+        XCTAssertTrue(libraryText.contains("If a preview says Add chord, tap Review & Render. Tap the chord field and type with the keyboard."))
         XCTAssertTrue(libraryText.contains("If you see Separate chords, go back to writing and rewrite those chords with more space between them."))
         XCTAssertTrue(libraryText.contains("Render All uses the text shown in every row."))
         XCTAssertTrue(libraryText.contains("Ink that cannot be placed stays on the page."))
@@ -1865,7 +1865,7 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(projectText.contains("product: Supabase"))
         XCTAssertTrue(projectText.contains("path: iChart/App/Info.plist"))
         XCTAssertTrue(projectText.contains("MARKETING_VERSION: \"2.1\""))
-        XCTAssertTrue(projectText.contains("CURRENT_PROJECT_VERSION: \"248\""))
+        XCTAssertTrue(projectText.contains("CURRENT_PROJECT_VERSION: \"249\""))
         // The requested build identity is pinned above. Also validate the
         // strictly positive numeric format required by the bundle contract.
         XCTAssertNotNil(projectText.range(

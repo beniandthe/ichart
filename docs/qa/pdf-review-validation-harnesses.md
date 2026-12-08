@@ -17,7 +17,7 @@ The independent **PDF keyboard actual-app controls** CI job must execute exactly
 - `PDFConversionStyleChoiceUITests/testFirstKeyboardTapReceivesTypingBeforeAndAfterMeasureHandoffInBothChartStyles`
 - `PDFConversionStyleChoiceUITests/testExactMajorAndMinorMajorKeyboardCorrectionSavesInBothChartStyles`
 
-The first control covers both chart styles and fresh/reselected measures. It starts without a keyboard, taps Keyboard once, requires keyboard appearance within four seconds, and sends app-wide keystrokes without a field-body tap, direct focus call or retry. Invalid input must reach the exact field, disable Save and display its issue. A second keystroke, without reactivation, restores the exact prior text and enables Save. Review Done itself must dismiss the active keyboard and inspector within four seconds and preserve the preview. Measure reselection is not a process/repository reopen claim.
+The first control covers both chart styles and fresh/reselected measures. It starts without a keyboard, taps the chord field once, requires keyboard appearance within four seconds, and sends app-wide keystrokes without a direct focus call or retry. Chord fields are keyboard-only and have no Keyboard/Scribble mode buttons. Invalid input must reach the exact field, disable Save and display its issue. A second keystroke, without reactivation, restores the exact prior text and enables Save. Review Done itself must dismiss the active keyboard and inspector within four seconds and preserve the preview. Measure reselection is not a process/repository reopen claim.
 
 The second control verifies adjacent major/minor-major correction, style changes, Save, process reopen and the linked original PDF in both styles. Its caret-positioning tap is not first-action admission evidence; that guarantee belongs to the first control. Its typing uses app-wide events and observes the partial and final drafts, without reactivation between chunks.
 
@@ -32,3 +32,5 @@ With the native-test preference forced, the repaired candidate's actual-app test
 Require the full native scheme, SwiftPM, CodeQL, dependency review and actual-app UI gates on the reviewed source before merge/release. The isolated UI gate adds coverage; it does not replace the full native job. Historical suite-order-sensitive native keyboard diagnostics remain separate from a claim that the product's focus behavior was repaired.
 
 Automated checks do not establish physical Pencil/Scribble behavior or universal PDF musical fidelity. Preserve the existing acceptance and compatibility qualifications. Production paid policy, administrative QA access, automatic deployment and physical-device preservation remain separate operational checks.
+
+The disposable app Debug target explicitly uses `SWIFT_OPTIMIZATION_LEVEL=-Onone`. This leaves project/package/UI-driver/Release settings intact and makes the generated build match the existing strict compiler guard.

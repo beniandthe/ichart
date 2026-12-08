@@ -272,7 +272,7 @@ struct PendingChordInkBatchConfirmation: Identifiable {
         if requiresSeparatedChordInk {
             return "Separate the grouped chords before rendering."
         }
-        return "Check the guesses and enter any missing chords. Choose Keyboard to type, or choose Scribble and tap the field with Apple Pencil before writing. \(actionTitle) uses the chord shown in each row."
+        return "Check the guesses and type any missing chords with the keyboard. \(actionTitle) uses the chord shown in each row."
     }
 
     var actionTitle: String {
@@ -846,6 +846,7 @@ struct ChordInkBatchConfirmationSheetView: View {
                     }
                 ),
                 font: .systemFont(ofSize: 20, weight: .semibold),
+                inputPolicy: .keyboardOnly,
                 usesEditorPictographs: true,
                 onKeyboardRequested: { requestKeyboard(for: confirmation.id) },
                 onNext: nextConfirmationID(after: confirmation.id).map { nextID in
@@ -855,7 +856,7 @@ struct ChordInkBatchConfirmationSheetView: View {
             .frame(height: 52)
             .accessibilityLabel("Chord entry for measure \(confirmation.displayMeasureNumber)")
             .accessibilityIdentifier("Chord review entry \(confirmation.id.uuidString)")
-            .accessibilityHint("Choose Keyboard to type, or choose Scribble and tap the field with Apple Pencil before writing.")
+            .accessibilityHint("Tap the chord field to type with the keyboard.")
 
             if let feedback = ChordInkReviewEntryValidation(text: entryText(for: confirmation))
                 .feedbackText(hasMissingChordGuidance: confirmation.requiresDirectEntry && confirmation.reviewMessage != nil) {
@@ -1027,7 +1028,7 @@ struct ChordInkConfirmationSheetView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                Text("Choose Keyboard to type, or choose Scribble and tap the chord field with Apple Pencil before writing.")
+                Text("Tap the chord field to type with the keyboard.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
 
@@ -1038,6 +1039,7 @@ struct ChordInkConfirmationSheetView: View {
                     font: .preferredFont(forTextStyle: .title2),
                     textAlignment: .center,
                     borderStyle: .none,
+                    inputPolicy: .keyboardOnly,
                     usesEditorPictographs: true
                 )
                     .animation(nil, value: manualCandidateText)
@@ -1058,7 +1060,7 @@ struct ChordInkConfirmationSheetView: View {
                             .stroke(isManualEntryFocused ? IChartInterfaceStyle.selectionBorder : IChartInterfaceStyle.cardBorder, lineWidth: 1)
                     }
                     .accessibilityLabel("Manual chord entry")
-                    .accessibilityHint("Choose Keyboard to type, or choose Scribble and tap the field with Apple Pencil before writing.")
+                    .accessibilityHint("Tap the chord field to type with the keyboard.")
 
                 if let feedback = ChordInkReviewEntryValidation(text: manualCandidateText)
                     .feedbackText(hasMissingChordGuidance: confirmation.requiresDirectEntry && confirmation.reviewMessage != nil) {
@@ -1256,7 +1258,7 @@ struct ChordCorrectionSheetView: View {
                             .accessibilityHidden(true)
                     }
 
-                Text("Choose an alternative or change the quality. Choose Keyboard to type, or choose Scribble and tap the chord field with Apple Pencil before writing. Save applies the chord shown in Change to.")
+                Text("Choose an alternative or change the quality. Tap the chord field to type with the keyboard. Save applies the chord shown in Change to.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1291,6 +1293,7 @@ struct ChordCorrectionSheetView: View {
                     font: .preferredFont(forTextStyle: .title2),
                     textAlignment: .center,
                     borderStyle: .none,
+                    inputPolicy: .keyboardOnly,
                     usesEditorPictographs: true
                 )
                     .animation(nil, value: candidateText)
@@ -1304,7 +1307,7 @@ struct ChordCorrectionSheetView: View {
                             .stroke(isManualEntryFocused ? IChartInterfaceStyle.selectionBorder : IChartInterfaceStyle.cardBorder, lineWidth: 1)
                     }
                     .accessibilityLabel("Manual chord entry")
-                    .accessibilityHint("Choose Keyboard to type, or choose Scribble and tap the field with Apple Pencil before writing.")
+                    .accessibilityHint("Tap the chord field to type with the keyboard.")
                 }
 
                 if trimmedCandidateText.isEmpty {
