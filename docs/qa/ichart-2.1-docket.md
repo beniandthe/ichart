@@ -20,7 +20,7 @@ new tickets is not recorded as an explicit pass of that matrix.
 | 1 | FIX-070 | Reliable measure movement and resizing | Accepted on physical iPad in both styles, Build 241 |
 | 2 | FIX-071 | Chord-box-attached resize handles and consistent selection | Attached Build 243 controls accepted; closed December 7, 2026 |
 | 3 | FIX-072 | Fit imported chords within their actual measures | Build 245 reported row-width edge case accepted; closed December 7, 2026 |
-| 4 | FIX-073 | Delete unused pages safely | Implementation candidate under verification; parent-owned Build 246 gates pending |
+| 4 | FIX-073 | Select and delete chart pages | Build 247 source checks passed; physical iPad retest pending |
 | 5 | FIX-074 | Keyboard-only chord editing and search | Shared input policy inventory complete |
 | 6 | FIX-075 | Show measure Quick Actions only for a real selection | Selection and layout audit complete |
 | 7 | FIX-076 | Increase Basic creation capacity from three to five | Rule and copy locations identified |
@@ -160,40 +160,28 @@ prior evidence remain retained. See `docs/qa/fix-072-import-row-width-245.md`.
 `LeadSheetNotationRenderer.swift`, `LeadSheetPageLayoutTests.swift`,
 `LeadSheetNotationRendererTests.swift` and the PDF import suites.
 
-## FIX-073 — Delete unused pages
+## FIX-073 — Select and delete chart pages
 
-**Selected checks passed — December 7, 2026.** Build 246 adds chart-title menu →
-**Delete Unused Pages…**. The actual-page preview explains protected pages,
-removes one proven-unused final page at a time and offers **Undo Delete Page**.
-The first usable page and at least one measure remain. Interior-page deletion
-is deferred.
+**Revised after user feedback — December 7, 2026.** Build 246 was installed
+with verified backups and saved-content preservation, but the user rejected
+its trailing-unused-only interaction. FIX-073 remains open.
 
-The policy proves a complete trailing source-measure suffix, exactly one fewer
-layout page and unchanged earlier geometry. Music, annotations, source marks,
-raw/pending/restorable ink and uncertain ownership block removal. Current
-resident ink is prepared before review and reattested before Delete/Undo;
-stale snapshots cannot replace later work. A pending manual preview must be
-finished, without clearing its ink. Guidance and How To match these actions.
+Build 247 implements **Delete Pages → tap page previews to select → Delete →
+confirm**. Multiple first/interior/last pages, including populated pages, are
+within scope; at least one page remains. Selection/Cancel/Close must not mutate
+the chart. Confirmation identifies selected pages and their contents. The
+latest batch can be undone while the chart stays unchanged.
 
-On clean `944477f09434d446f4cb571da93713506f2c1f01`, 457 portable and 96 scoped
-native methods passed. The real app's narrow page workflow and writing-lock
-checks passed two methods, and the existing narrow System Spacing menu case
-passed one method, each covering both styles. The earlier regular page workflow
-also passed on its recorded candidate. These lanes are separate from physical
-Pencil input and the user's saved-library preservation.
-
-The broad native run retained three failures. Two test-host issues were traced
-and corrected or moved to actual app-process UI coverage, with original test
-bodies and receipts retained. The remaining compact Rhythm half-height replay
-fails identically on the exact pre-FIX-073 Build 245 source: a 20-point fixture
-falls below the unchanged 22-point divider floor. This is a separately recorded
-short-barline follow-up, not a page-deletion regression or a passing test.
-Recognition implementation remains unchanged.
-
-**Remaining gates.** Verify the normal signed 2.1 (246) artifact, obtain fresh
-saved-work assurance, take stopped-app paired backups and complete install/
-relaunch preservation before physical retest. User acceptance remains open.
-See [the consolidated evidence and limits](fix-073-delete-unused-pages.md).
+Surviving music, original ink and recovered sources require correct ownership,
+reference cleanup and remapping, with earlier key/meter context preserved.
+The chart-level header stays and remaining content may repaginate normally.
+Unknown or ambiguous source ink blocks the action with a concrete explanation.
+Updated help and focused checks passed: 467 portable, 131 native and four actual
+app UI methods, with receipt/source qualifications in the revised record.
+The actual review was also checked at 340/420-point hosted widths, including
+Accessibility 3. Exact signed247 verification and fresh backup/install/readback
+remain separate from the open physical retest. No 246 result certifies the new implementation. See [the revised scope](fix-073-select-pages.md)
+and [the preserved 246 evidence](fix-073-delete-unused-pages.md).
 
 ## FIX-074 — Keyboard-only chord editing and search
 

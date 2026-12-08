@@ -2,33 +2,34 @@
 import SwiftUI
 import UIKit
 
-/// Deletion and Undo are exact-snapshot transactions, never assignments of a
-/// chart captured when the sheet opened. A stale review only refreshes.
+/// Selection is local to this review. A prepared plan is destructive only after
+/// confirmation and a second live-canvas/snapshot check.
 @MainActor
 final class UnusedPagesReviewModel: ObservableObject {
-    @Published private(set) var review: UnusedChartPageRemovalReview
-    @Published private(set) var undo: UnusedChartPageRemovalUndo?
+    @Published private(set) var review: ChartPageDeletionReview
+    @Published private(set) var selectedPageIndices = Set<Int>()
+    @Published private(set) var pendingConfirmation: ChartPageDeletionPlan?
+    @Published private(set) var confirmationID: UUID?
+    @Published private(set) var undo: ChartPageDeletionUndo?
     @Published private(set) var deletionBlockReason: String?
     @Published private(set) var canvasBlockReason: String?
-    private let canvasCoordinator: UnusedPageCanvasCoordinator
     @Published private(set) var statusMessage: String?
+    @Published private var assessment: ChartPageDeletionAssessment?
+    private let canvasCoordinator: UnusedPageCanvasCoordinator
     private(set) var previewID = UUID()
     private(set) var renderer: ChartPDFRenderer
 
     init(chart: Chart, canvasCoordinator: UnusedPageCanvasCoordinator,
         deletionBlockReason: String? = nil) {
         self.canvasCoordinator = canvasCoordinator
-        // The native provider can publish pending ink back into the parent
-        // binding. Never invoke it during StateObject/view initialization.
+        // A provider can publish pending ink. Never call it during SwiftUI
+        // StateObject initialization; the lifecycle explicitly checks it.
         canvasBlockReason = "Checking the latest canvas handwriting…"
-        review = UnusedChartPageRemovalPolicy.review(for: chart,
-            pageSize: Self.pageSize(for: chart))
+        review = ChartPageDeletionPolicy.review(for: chart, pageSize: Self.pageSize(for: chart))
         renderer = ChartPDFRenderer(chart: chart, exportContext: .standard)
         self.deletionBlockReason = deletionBlockReason
     }
 
-    /// The editor calls this before capturing the review, so the newest native
-    /// ink merges into the current parent value before page classification.
     static func prepareForReview(chart: inout Chart,
         coordinator: UnusedPageCanvasCoordinator) -> String? {
         switch coordinator.prepare(latestChart: chart) {
@@ -44,34 +45,51 @@ final class UnusedPagesReviewModel: ObservableObject {
     }
 
     var canDelete: Bool {
-        deletionBlockReason == nil && canvasBlockReason == nil && review.removablePageIndex != nil
+        deletionBlockReason == nil && canvasBlockReason == nil && assessment?.plan != nil
     }
 
     var canUndo: Bool {
-        deletionBlockReason == nil && canvasBlockReason == nil
+        deletionBlockReason == nil && canvasBlockReason == nil && pendingConfirmation == nil
             && (undo.map { $0.expectedAfter == review.chartSnapshot } ?? false)
     }
 
     var summary: String {
-        if let index = review.removablePageIndex {
-            return "Page \(index + 1) is unused."
+        switch selectedPageIndices.count {
+        case 0: "No pages selected."
+        case 1: "1 page selected."
+        default: "\(selectedPageIndices.count) pages selected."
         }
-        return "No unused final page."
+    }
+
+    var pageCountText: String {
+        review.pages.count == 1 ? "1 page" : "\(review.pages.count) pages"
+    }
+
+    var selectionReason: String? { assessment?.reasonText }
+
+    func togglePageSelection(_ index: Int) {
+        guard let page = review.pages.first(where: { $0.index == index }), page.canSelect else { return }
+        cancelDeletionConfirmation()
+        if selectedPageIndices.contains(index) { selectedPageIndices.remove(index) }
+        else { selectedPageIndices.insert(index) }
+        statusMessage = nil
+        assessSelection()
     }
 
     func updateDeletionBlockReason(_ reason: String?) {
         guard deletionBlockReason != reason else { return }
         deletionBlockReason = reason
+        if reason != nil { cancelDeletionConfirmation() }
     }
 
     func refresh(for chart: Chart) {
         guard chart != review.chartSnapshot else { return }
         if undo?.expectedAfter != chart { undo = nil }
+        clearSelection()
         replaceReview(for: chart)
-        statusMessage = "The chart changed. Check the current pages before deleting."
+        statusMessage = "The chart changed. Select the pages again before deleting."
     }
 
-    /// Explicit recovery inside this sheet only; it never clears handwriting.
     @discardableResult
     func checkCanvas(in chart: inout Chart) -> Bool {
         if let reason = Self.prepareForReview(chart: &chart, coordinator: canvasCoordinator) {
@@ -84,56 +102,91 @@ final class UnusedPagesReviewModel: ObservableObject {
     }
 
     private func reattestReview(in chart: inout Chart) -> Bool {
-        let reviewedChart = review.chartSnapshot
+        let snapshot = review.chartSnapshot
         guard checkCanvas(in: &chart) else { return false }
-        guard chart == reviewedChart else {
-            statusMessage = "The chart changed. Check the refreshed pages before trying again."
+        guard chart == snapshot else {
+            statusMessage = "The chart changed. Check the refreshed pages and select them again."
             return false
         }
         return true
     }
 
+    /// This prepares an explicit confirmation; it never deletes a page.
     @discardableResult
-    func deletePage(from chart: inout Chart) -> Bool {
-        guard deletionBlockReason == nil, reattestReview(in: &chart) else { return false }
-        let reviewedChart = review.chartSnapshot
-        let pageIndex = review.removablePageIndex
-        guard let removal = UnusedChartPageRemovalPolicy.removeTrailingPage(from: &chart, review: review) else {
+    func requestDeletionConfirmation(from chart: inout Chart) -> Bool {
+        cancelDeletionConfirmation()
+        guard deletionBlockReason == nil, !selectedPageIndices.isEmpty,
+              reattestReview(in: &chart) else { return false }
+        assessSelection()
+        guard let plan = assessment?.plan else { return false }
+        pendingConfirmation = plan
+        confirmationID = UUID()
+        return true
+    }
+
+    func cancelDeletionConfirmation() {
+        pendingConfirmation = nil
+        confirmationID = nil
+    }
+
+    @discardableResult
+    func confirmDeletion(in chart: inout Chart) -> Bool {
+        guard let plan = pendingConfirmation else { return false }
+        // Consume this confirmation even if a busy canvas prevents applying it;
+        // checking again must never perform a deferred destructive operation.
+        cancelDeletionConfirmation()
+        guard deletionBlockReason == nil,
+              plan.selectedPageIndices == selectedPageIndices,
+              plan.chartSnapshot == review.chartSnapshot,
+              reattestReview(in: &chart),
+              plan.chartSnapshot == chart,
+              plan.selectedPageIndices == selectedPageIndices else { return false }
+        guard let removal = ChartPageDeletionPolicy.execute(in: &chart, plan: plan) else {
             refresh(for: chart)
-            if chart == reviewedChart {
-                statusMessage = "The last page is protected. Check its reason below."
-            }
+            assessSelection()
+            statusMessage = "The selected pages could not be deleted safely. Review the current selection."
             return false
         }
         undo = removal
+        let count = plan.selectedPageIndices.count
+        clearSelection()
         replaceReview(for: chart)
-        statusMessage = pageIndex.map { "Page \($0 + 1) deleted." }
+        statusMessage = count == 1 ? "1 page deleted." : "\(count) pages deleted."
         return true
     }
 
     @discardableResult
     func undoDelete(in chart: inout Chart) -> Bool {
-        guard deletionBlockReason == nil, undo != nil,
+        guard deletionBlockReason == nil, pendingConfirmation == nil, undo != nil,
               reattestReview(in: &chart), let removal = undo else { return false }
-        guard UnusedChartPageRemovalPolicy.undoRemoval(in: &chart, undo: removal) else {
+        guard ChartPageDeletionPolicy.undo(in: &chart, undo: removal) else {
             undo = nil
             refresh(for: chart)
             statusMessage = "The chart changed. This deletion can no longer be undone."
             return false
         }
         undo = nil
+        clearSelection()
         replaceReview(for: chart)
-        statusMessage = "Page restored."
+        statusMessage = "Pages restored."
         return true
     }
 
+    private func assessSelection() {
+        assessment = selectedPageIndices.isEmpty ? nil : ChartPageDeletionPolicy.plan(
+            for: review.chartSnapshot, review: review, selectedPageIndices: selectedPageIndices)
+    }
+
+    private func clearSelection() {
+        selectedPageIndices.removeAll()
+        assessment = nil
+        cancelDeletionConfirmation()
+    }
+
     private func replaceReview(for chart: Chart) {
-        // Raw chart rows remain in this review, including the unused writing
-        // rows that a reading-only PDF may omit. Only the paper size is shared.
         renderer = ChartPDFRenderer(chart: chart, exportContext: .standard)
         previewID = UUID()
-        review = UnusedChartPageRemovalPolicy.review(for: chart,
-            pageSize: Self.pageSize(for: chart))
+        review = ChartPageDeletionPolicy.review(for: chart, pageSize: Self.pageSize(for: chart))
     }
 
     private static func pageSize(for chart: Chart) -> CGSize {
@@ -147,6 +200,7 @@ struct UnusedPagesReviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding private var chart: Chart
     @StateObject private var model: UnusedPagesReviewModel
+    @State private var showsDeletionConfirmation = false
     private let deletionBlockReason: String?
     private let onChartChanged: () -> Void
 
@@ -166,40 +220,27 @@ struct UnusedPagesReviewSheet: View {
                 Divider()
                 GeometryReader { proxy in
                     let pageWidth = max(1, min(700, proxy.size.width - 40))
-                    ScrollViewReader { reader in
-                        ScrollView {
-                            LazyVStack(spacing: 20) {
-                                ForEach(model.review.pages, id: \.index) { state in
-                                    pageCard(state, width: pageWidth)
-                                        .id(state.index)
-                                }
-                            }
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 16)
-                            .frame(maxWidth: .infinity)
-                        }
-                        .accessibilityIdentifier("unused-pages-list")
-                        .onAppear {
-                            if let index = model.review.pages.last?.index {
-                                reader.scrollTo(index, anchor: .top)
+                    ScrollView {
+                        LazyVStack(spacing: 20) {
+                            ForEach(model.review.pages, id: \.index) { page in
+                                pageCard(page, width: pageWidth)
                             }
                         }
-                        .onChange(of: model.previewID) { _, _ in
-                            if let index = model.review.pages.last?.index {
-                                reader.scrollTo(index, anchor: .top)
-                            }
-                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 16)
+                        .frame(maxWidth: .infinity)
                     }
+                    .accessibilityIdentifier("unused-pages-list")
                 }
                 .background(Color(uiColor: .secondarySystemBackground))
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { reviewActions }
-            .navigationTitle("Delete Unused Pages")
+            .navigationTitle("Delete Pages")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
-                        .accessibilityHint("Return to the chart without another change.")
+                        .accessibilityHint("Return to the chart. Pages are removed only after confirming Delete.")
                         .accessibilityIdentifier("unused-pages-cancel")
                 }
             }
@@ -208,11 +249,25 @@ struct UnusedPagesReviewSheet: View {
         .onAppear { _ = model.checkCanvas(in: &chart) }
         .onChange(of: chart) { _, current in model.refresh(for: current) }
         .onChange(of: deletionBlockReason) { _, reason in model.updateDeletionBlockReason(reason) }
+        .onChange(of: model.confirmationID) { _, identifier in
+            if identifier == nil { showsDeletionConfirmation = false }
+        }
+        .alert("Delete Pages?", isPresented: $showsDeletionConfirmation,
+            presenting: model.pendingConfirmation) { _ in
+            Button("Cancel", role: .cancel) { model.cancelDeletionConfirmation() }
+                .accessibilityIdentifier("unused-pages-confirm-cancel")
+            Button("Delete", role: .destructive) {
+                if model.confirmDeletion(in: &chart) { onChartChanged() }
+            }
+            .accessibilityIdentifier("unused-pages-confirm-delete")
+        } message: { plan in
+            Text([plan.confirmationText, plan.layoutNoteText].compactMap { $0 }.joined(separator: "\n\n"))
+        }
     }
 
     private var reviewInstructions: some View {
         VStack(spacing: 6) {
-            Text("Review the last page, then Delete Page if it is unused. Repeat to remove another. Music and handwriting stay protected.")
+            Text("Tap page previews to select them, then tap Delete and confirm. Keep at least one page.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -220,23 +275,25 @@ struct UnusedPagesReviewSheet: View {
             Text(model.summary)
                 .font(.subheadline.weight(.semibold))
                 .accessibilityIdentifier("unused-pages-summary")
+            Text(model.pageCountText)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("unused-pages-page-count")
+            if let reason = model.review.reasonText {
+                reviewReason(reason, identifier: "unused-pages-review-reason")
+            }
+            if let reason = model.selectionReason {
+                reviewReason(reason, identifier: "unused-pages-selection-reason")
+            }
             if let reason = model.deletionBlockReason {
-                Text(reason)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("unused-pages-deletion-block-reason")
+                reviewReason(reason, identifier: "unused-pages-deletion-block-reason")
             }
             if let reason = model.canvasBlockReason {
-                Text(reason)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("unused-pages-canvas-block-reason")
+                reviewReason(reason, identifier: "unused-pages-canvas-block-reason")
                 Button("Check Again") { _ = model.checkCanvas(in: &chart) }
                     .frame(minHeight: 44)
                     .buttonStyle(.bordered)
-                    .accessibilityHint("Check the latest canvas handwriting without deleting a page.")
+                    .accessibilityHint("Check the latest canvas handwriting without deleting pages.")
                     .accessibilityIdentifier("unused-pages-check-again")
             }
             if let message = model.statusMessage {
@@ -252,28 +309,36 @@ struct UnusedPagesReviewSheet: View {
         .padding(.vertical, 12)
     }
 
+    private func reviewReason(_ text: String, identifier: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier(identifier)
+    }
+
     private var reviewActions: some View {
         VStack(spacing: 8) {
             if model.canUndo {
-                Button("Undo Delete Page") {
+                Button("Undo Delete Pages") {
                     if model.undoDelete(in: &chart) { onChartChanged() }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .buttonStyle(.bordered)
-                .accessibilityHint("Restore the most recently deleted page while the chart is unchanged.")
+                .accessibilityHint("Restore the whole most recent page deletion while the chart is unchanged.")
                 .accessibilityIdentifier("unused-pages-undo")
             }
             Button(role: .destructive) {
-                if model.deletePage(from: &chart) { onChartChanged() }
+                if model.requestDeletionConfirmation(from: &chart) { showsDeletionConfirmation = true }
             } label: {
-                Text("Delete Page")
+                Text("Delete")
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderedProminent)
             .disabled(!model.canDelete)
             .accessibilityHint(model.deletionBlockReason ?? model.canvasBlockReason
-                ?? "Delete only the unused final page shown in this review.")
+                ?? model.selectionReason ?? "Review the selected page numbers and confirm their deletion.")
             .accessibilityIdentifier("unused-pages-delete")
         }
         .padding(.horizontal, 16)
@@ -281,25 +346,25 @@ struct UnusedPagesReviewSheet: View {
         .background(.regularMaterial)
     }
 
-    private func pageCard(_ state: UnusedChartPageState, width: CGFloat) -> some View {
+    private func pageCard(_ page: ChartPageDeletionPage, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Page \(state.index + 1)")
+            Text("Page \(page.index + 1)")
                 .font(.headline)
-            Text(state.reasonText ?? (state.canDelete ? "Unused final page" : "Kept"))
-                .font(.subheadline)
-                .foregroundStyle(state.canDelete ? .primary : .secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("unused-pages-reason-\(state.index + 1)")
-            if let page = model.review.pageLayout.pages.first(where: { $0.index == state.index }) {
+                .foregroundStyle(model.selectedPageIndices.contains(page.index) ? Color.accentColor : Color.primary)
+                .accessibilityHidden(true)
+            if let reason = page.reasonText {
+                reviewReason(reason, identifier: "unused-pages-reason-\(page.index + 1)")
+            }
+            if let paper = model.review.pageLayout.pages.first(where: { $0.index == page.index }) {
                 UnusedPagesReviewPageView(renderer: model.renderer, layout: model.review.pageLayout,
-                    page: page, revision: model.previewID)
-                    .frame(width: width, height: width * page.frame.height / max(1, page.frame.width))
+                    page: paper, revision: model.previewID,
+                    isSelected: model.selectedPageIndices.contains(page.index), canSelect: page.canSelect,
+                    reasonText: page.reasonText) { model.togglePageSelection(page.index) }
+                    .frame(width: width, height: width * paper.frame.height / max(1, paper.frame.width))
                     .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
             }
         }
         .frame(width: width, alignment: .leading)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("unused-pages-page-\(state.index + 1)")
     }
 }
 
@@ -308,21 +373,44 @@ private struct UnusedPagesReviewPageView: UIViewRepresentable {
     let layout: LeadSheetPageLayout
     let page: LeadSheetPaperPageLayout
     let revision: UUID
+    let isSelected: Bool
+    let canSelect: Bool
+    let reasonText: String?
+    let onTap: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onTap: onTap) }
 
     func makeUIView(context: Context) -> UnusedPagesReviewPageDrawingView {
-        UnusedPagesReviewPageDrawingView()
+        let view = UnusedPagesReviewPageDrawingView()
+        view.addTarget(context.coordinator, action: #selector(Coordinator.tapped), for: .touchUpInside)
+        return view
     }
 
     func updateUIView(_ view: UnusedPagesReviewPageDrawingView, context: Context) {
+        context.coordinator.onTap = onTap
         view.isAccessibilityElement = true
-        view.accessibilityLabel = "Preview of page \(page.index + 1)"
-        view.accessibilityIdentifier = "unused-pages-preview-\(page.index + 1)"
-        view.accessibilityTraits = [.image]
-        view.apply(renderer: renderer, layout: layout, page: page, revision: revision)
+        view.accessibilityLabel = "Page \(page.index + 1)"
+        view.accessibilityIdentifier = "unused-pages-page-\(page.index + 1)"
+        view.accessibilityValue = isSelected ? "Selected" : "Not selected"
+        view.accessibilityHint = reasonText ?? (isSelected ? "Deselect this page." : "Select this page for deletion.")
+        var traits: UIAccessibilityTraits = [.button]
+        if isSelected { traits.insert(.selected) }
+        if !canSelect { traits.insert(.notEnabled) }
+        view.accessibilityTraits = traits
+        view.apply(renderer: renderer, layout: layout, page: page, revision: revision,
+            selected: isSelected, enabled: canSelect)
+    }
+
+    final class Coordinator: NSObject {
+        var onTap: () -> Void
+        init(onTap: @escaping () -> Void) { self.onTap = onTap }
+        @objc func tapped() { onTap() }
     }
 }
 
-private final class UnusedPagesReviewPageDrawingView: UIView {
+/// The painted paper itself is the real button for touch and accessibility.
+/// Selection adornments never change the saved chart or exported rendering.
+private final class UnusedPagesReviewPageDrawingView: UIButton {
     private var renderer: ChartPDFRenderer?
     private var layout: LeadSheetPageLayout?
     private var page: LeadSheetPaperPageLayout?
@@ -333,31 +421,57 @@ private final class UnusedPagesReviewPageDrawingView: UIView {
         isOpaque = true
         backgroundColor = .white
         contentMode = .redraw
-        isUserInteractionEnabled = false
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
+    override var isHighlighted: Bool { didSet { setNeedsDisplay() } }
+
     func apply(renderer: ChartPDFRenderer, layout: LeadSheetPageLayout,
-        page: LeadSheetPaperPageLayout, revision: UUID) {
-        guard self.revision != revision || self.page != page else { return }
+        page: LeadSheetPaperPageLayout, revision: UUID, selected: Bool, enabled: Bool) {
+        let changed = self.revision != revision || self.page != page
+            || isSelected != selected || isEnabled != enabled
         self.renderer = renderer
         self.layout = layout
         self.page = page
         self.revision = revision
-        setNeedsDisplay()
+        isSelected = selected
+        isEnabled = enabled
+        if changed { setNeedsDisplay() }
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard isEnabled else { return false }
+        sendActions(for: .touchUpInside)
+        return true
     }
 
     override func draw(_ rect: CGRect) {
         guard let renderer, let layout, let page, page.frame.width > 0, page.frame.height > 0,
               let context = UIGraphicsGetCurrentContext() else { return }
         context.saveGState()
-        defer { context.restoreGState() }
         let scale = min(bounds.width / page.frame.width, bounds.height / page.frame.height)
         context.scaleBy(x: scale, y: scale)
         context.translateBy(x: -page.frame.minX, y: -page.frame.minY)
         context.clip(to: page.frame)
         renderer.drawLeadSheetPage(layout, paperPage: page, drawsPaper: true, in: context)
+        context.restoreGState()
+
+        if isHighlighted {
+            UIColor.systemBlue.withAlphaComponent(0.12).setFill()
+            UIBezierPath(rect: bounds).fill()
+        }
+        if isSelected {
+            UIColor.systemBlue.setStroke()
+            let border = UIBezierPath(rect: bounds.insetBy(dx: 2, dy: 2))
+            border.lineWidth = 4
+            border.stroke()
+            let badge = CGRect(x: bounds.maxX - 34, y: 10, width: 24, height: 24)
+            UIColor.systemBlue.setFill()
+            UIBezierPath(ovalIn: badge).fill()
+            UIImage(systemName: "checkmark")?.withTintColor(.white, renderingMode: .alwaysOriginal)
+                .draw(in: badge.insetBy(dx: 5, dy: 5))
+        }
     }
 }
 #endif

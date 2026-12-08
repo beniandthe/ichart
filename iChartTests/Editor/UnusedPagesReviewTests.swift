@@ -5,306 +5,411 @@ import UIKit
 import XCTest
 @testable import iChart
 
-/// Synthetic component coverage. Root owns compilation and execution after
-/// reviewing this staged file with the production policy and sheet together.
+/// Page selection is a proposal. Only the separately confirmed, reattested
+/// transaction may remove content; all ink in these fixtures is synthetic.
 @MainActor
 final class UnusedPagesReviewTests: XCTestCase {
     private let styles: [ChartLayoutStyle] = [.simpleChordSheet, .rhythmSectionSheet]
     private let blockedReason = "Finish the chord preview before deleting a page."
 
-    func testOpeningAndNoOpDeletionPreserveTheExactChartInBothStyles() throws {
+    func testOpeningHasNoSelectionOrProviderSideEffectsAndKeepsEveryStoredValue() throws {
         for style in styles {
-            var chart = try fixture(style: style, addedPages: 0)
+            var chart = try fixture(style: style)
             let original = chart
-            let model = UnusedPagesReviewModel(chart: chart, canvasCoordinator: readyCoordinator())
-            XCTAssertTrue(model.checkCanvas(in: &chart))
+            var calls = 0
+            let coordinator = readyCoordinator()
+            coordinator.preparer = { latest in calls += 1; return .ready(latest) }
+            let model = UnusedPagesReviewModel(chart: chart, canvasCoordinator: coordinator)
+            XCTAssertEqual(calls, 0)
+            XCTAssertEqual(model.canvasBlockReason, "Checking the latest canvas handwriting…")
             XCTAssertEqual(model.review.chartSnapshot, original)
-            XCTAssertNil(model.review.removablePageIndex)
+            XCTAssertEqual(model.review.pages.count, 3)
+            XCTAssertEqual(model.pageCountText, "3 pages")
+            XCTAssertEqual(model.summary, "No pages selected.")
+            XCTAssertTrue(model.selectedPageIndices.isEmpty)
+            XCTAssertNil(model.pendingConfirmation)
             XCTAssertFalse(model.canDelete)
             XCTAssertFalse(model.canUndo)
-            XCTAssertFalse(model.deletePage(from: &chart))
+            XCTAssertTrue(model.checkCanvas(in: &chart))
+            XCTAssertEqual(calls, 1)
+            XCTAssertNil(model.canvasBlockReason)
+            XCTAssertFalse(model.canDelete, "Canvas readiness does not select or delete any page")
+            XCTAssertFalse(model.requestDeletionConfirmation(from: &chart))
+            XCTAssertFalse(model.confirmDeletion(in: &chart))
             XCTAssertFalse(model.undoDelete(in: &chart))
             XCTAssertEqual(chart, original)
-            XCTAssertEqual(model.review.chartSnapshot, original)
         }
     }
 
-    func testModelDeletesPageThreeThenPageTwoAndUndoesOnlyTheLatestDeletion() throws {
+    func testPopulatedSelectionAndConfirmationCancelKeepChartInkAndSelectionIntact() throws {
         for style in styles {
             var chart = try fixture(style: style)
             let original = chart
-            let protectedMeasureID = try XCTUnwrap(chart.measures.first?.id)
-            let model = UnusedPagesReviewModel(chart: chart, canvasCoordinator: readyCoordinator())
-            XCTAssertTrue(model.checkCanvas(in: &chart))
-            XCTAssertEqual(model.review.pages.count, 3)
-            XCTAssertEqual(model.review.removablePageIndex, 2)
+            let model = readyModel(for: &chart)
+            model.togglePageSelection(0)
+            model.togglePageSelection(1)
+            XCTAssertEqual(model.selectedPageIndices, Set([0, 1]))
+            XCTAssertEqual(model.summary, "2 pages selected.")
             XCTAssertTrue(model.canDelete)
-
-            XCTAssertTrue(model.deletePage(from: &chart))
-            let afterFirstDeletion = chart
-            XCTAssertEqual(model.review.pages.count, 2)
-            XCTAssertEqual(model.review.removablePageIndex, 1)
-            XCTAssertEqual(model.review.chartSnapshot, chart)
-            XCTAssertTrue(model.canUndo)
-            XCTAssertEqual(chart.measure(id: protectedMeasureID), original.measure(id: protectedMeasureID))
-            XCTAssertEqual(chart.sourcePDFLibraryItemID, original.sourcePDFLibraryItemID)
-
-            XCTAssertTrue(model.deletePage(from: &chart))
-            XCTAssertEqual(model.review.pages.count, 1)
-            XCTAssertNil(model.review.removablePageIndex)
-            XCTAssertFalse(model.canDelete)
-            XCTAssertEqual(chart.measure(id: protectedMeasureID), original.measure(id: protectedMeasureID))
-            XCTAssertEqual(chart.sourcePDFLibraryItemID, original.sourcePDFLibraryItemID)
-
-            XCTAssertTrue(model.undoDelete(in: &chart))
-            var restoredBefore = afterFirstDeletion
-            XCTAssertGreaterThanOrEqual(chart.updatedAt, restoredBefore.updatedAt)
-            restoredBefore.updatedAt = chart.updatedAt
-            XCTAssertEqual(chart, restoredBefore, "Undo restores all prior content with a fresh edit timestamp")
-            XCTAssertEqual(model.review.pages.count, 2)
-            XCTAssertEqual(model.review.removablePageIndex, 1)
-            XCTAssertFalse(model.canUndo, "One Undo cannot silently undo two different deletions")
+            XCTAssertEqual(chart, original)
+            XCTAssertNil(model.pendingConfirmation)
+            XCTAssertTrue(model.requestDeletionConfirmation(from: &chart))
+            let plan = try XCTUnwrap(model.pendingConfirmation)
+            XCTAssertEqual(plan.chartSnapshot, original)
+            XCTAssertEqual(Set(plan.selectedPageIndices), Set([0, 1]))
+            XCTAssertGreaterThanOrEqual(plan.resultingPageCount, 1)
+            let expectedRemoved = sourceIDs(on: [0, 1], in: model.review.pageLayout)
+            XCTAssertEqual(Set(plan.removedMeasureIDs), expectedRemoved)
+            XCTAssertTrue(plan.confirmationText.contains("1"))
+            XCTAssertTrue(plan.confirmationText.contains("2"))
+            for word in ["music", "text", "ink", "removed"] {
+                XCTAssertTrue(plan.confirmationText.localizedCaseInsensitiveContains(word))
+            }
+            XCTAssertEqual(chart, original, "Requesting confirmation must not remove even a populated first page")
+            model.cancelDeletionConfirmation()
+            XCTAssertNil(model.pendingConfirmation)
+            XCTAssertNil(model.confirmationID)
+            XCTAssertEqual(model.selectedPageIndices, Set([0, 1]))
+            XCTAssertTrue(model.canDelete)
+            XCTAssertEqual(chart, original)
+            model.cancelDeletionConfirmation()
+            XCTAssertEqual(chart, original)
         }
     }
 
-    func testStaleDeleteRefreshesWithoutReplacingNewerEditsAndUndoRejectsInterveningEdit() throws {
+    func testConfirmedFirstInteriorAndNoncontiguousDeletionPreserveSurvivorsAndBatchUndo() throws {
         for style in styles {
-            var chart = try fixture(style: style)
-            let model = UnusedPagesReviewModel(chart: chart, canvasCoordinator: readyCoordinator())
-            XCTAssertTrue(model.checkCanvas(in: &chart))
-            chart.title = "Newer title while the review is open"
-            chart.styleNote = "Keep this newer instruction"
-            let newer = chart
-
-            XCTAssertFalse(model.deletePage(from: &chart))
-            XCTAssertEqual(chart, newer, "The stale review cannot replace or partially modify the live chart")
-            XCTAssertEqual(model.review.chartSnapshot, newer, "A stale action must refresh its evidence")
-            XCTAssertEqual(model.review.removablePageIndex, 2)
-
-            XCTAssertTrue(model.deletePage(from: &chart), "The refreshed review can admit the next explicit action")
-            XCTAssertTrue(model.canUndo)
-            chart.styleNote = "An edit after deletion must survive stale Undo"
-            let editedAfterDeletion = chart
-            XCTAssertFalse(model.undoDelete(in: &chart))
-            XCTAssertEqual(chart, editedAfterDeletion)
+            for selection in [[0], [1], [0, 2]] {
+                var chart = try fixture(style: style)
+                let original = chart
+                let model = readyModel(for: &chart)
+                let expectedRemoved = sourceIDs(on: Set(selection), in: model.review.pageLayout)
+                for index in selection { model.togglePageSelection(index) }
+                XCTAssertTrue(model.requestDeletionConfirmation(from: &chart))
+                XCTAssertEqual(chart, original)
+                let plan = try XCTUnwrap(model.pendingConfirmation)
+                XCTAssertEqual(Set(plan.removedMeasureIDs), expectedRemoved)
+                XCTAssertTrue(model.confirmDeletion(in: &chart))
+                XCTAssertEqual(model.review.pages.count, plan.resultingPageCount)
+                XCTAssertEqual(model.pageCountText, plan.resultingPageCount == 1
+                    ? "1 page" : "\(plan.resultingPageCount) pages")
+                XCTAssertTrue(model.selectedPageIndices.isEmpty)
+                XCTAssertNil(model.pendingConfirmation)
+                XCTAssertTrue(model.canUndo)
+                XCTAssertEqual(chart.id, original.id)
+                XCTAssertEqual(chart.sourcePDFLibraryItemID, original.sourcePDFLibraryItemID)
+                XCTAssertEqual(chart.title, original.title)
+                XCTAssertEqual(chart.styleNote, original.styleNote)
+                XCTAssertTrue(expectedRemoved.isDisjoint(with: Set(chart.measures.map(\.id))))
+                for before in original.measures where !expectedRemoved.contains(before.id) {
+                    let retained = try XCTUnwrap(chart.measure(id: before.id))
+                    XCTAssertEqual(retained.chordEvents, before.chordEvents)
+                    XCTAssertEqual(retained.rhythmMap, before.rhythmMap)
+                    XCTAssertEqual(retained.pitchedNoteEvents, before.pitchedNoteEvents)
+                    XCTAssertEqual(retained.handwrittenRhythmicNotationData, before.handwrittenRhythmicNotationData)
+                    XCTAssertEqual(retained.handwrittenRhythmicNotationCoordinateSpace,
+                        before.handwrittenRhythmicNotationCoordinateSpace)
+                }
+                XCTAssertFalse(chart.cueTexts.contains { expectedRemoved.contains($0.anchorMeasureID) })
+                XCTAssertEqual(try reopen(chart), chart)
+                let afterDeletion = chart
+                XCTAssertTrue(model.undoDelete(in: &chart))
+                assertRestored(chart, equals: original, after: afterDeletion.updatedAt)
+                XCTAssertEqual(try reopen(chart), chart)
+                XCTAssertEqual(model.review.pages.count, 3)
+                XCTAssertTrue(model.selectedPageIndices.isEmpty)
+                XCTAssertFalse(model.canUndo)
+            }
         }
     }
 
-    func testPendingChordPreviewBlocksDeletionUntilClearedWithoutChangingTheChart() throws {
+    func testAllPagesAndTheOnlyRemainingPageCannotReachConfirmation() throws {
         for style in styles {
             var chart = try fixture(style: style)
             let original = chart
-            let model = UnusedPagesReviewModel(chart: chart, canvasCoordinator: readyCoordinator(), deletionBlockReason: blockedReason)
-            XCTAssertTrue(model.checkCanvas(in: &chart))
-            XCTAssertEqual(model.deletionBlockReason, blockedReason)
+            let model = readyModel(for: &chart)
+            for index in 0..<3 { model.togglePageSelection(index) }
+            XCTAssertEqual(model.selectedPageIndices, Set([0, 1, 2]))
+            XCTAssertEqual(model.summary, "3 pages selected.")
             XCTAssertFalse(model.canDelete)
-            XCTAssertFalse(model.deletePage(from: &chart))
+            XCTAssertFalse(model.requestDeletionConfirmation(from: &chart))
+            XCTAssertNil(model.pendingConfirmation)
             XCTAssertEqual(chart, original)
 
-            model.updateDeletionBlockReason(nil)
-            XCTAssertNil(model.deletionBlockReason)
-            XCTAssertTrue(model.canDelete)
-            XCTAssertEqual(chart, original, "Clearing the blocker itself is not a deletion")
-            XCTAssertTrue(model.deletePage(from: &chart))
-            XCTAssertEqual(model.review.pages.count, 2)
+            var onePage = try fixture(style: style, addedPages: 0)
+            let before = onePage
+            let only = readyModel(for: &onePage)
+            XCTAssertEqual(only.pageCountText, "1 page")
+            XCTAssertEqual(only.review.pages.count, 1)
+            XCTAssertFalse(try XCTUnwrap(only.review.pages.first).canSelect)
+            only.togglePageSelection(0)
+            XCTAssertTrue(only.selectedPageIndices.isEmpty)
+            XCTAssertFalse(only.canDelete)
+            XCTAssertFalse(only.requestDeletionConfirmation(from: &onePage))
+            XCTAssertEqual(onePage, before)
         }
     }
 
-    func testPrepareForReviewFailsClosedWithoutProviderOrWithAnotherChartAndMergesFreshInkBeforeReview() throws {
+    func testSelectionChangesInvalidateThePendingPlanWithoutMutatingTheChart() throws {
+        for style in styles {
+            var chart = try fixture(style: style)
+            let original = chart
+            let model = readyModel(for: &chart)
+            model.togglePageSelection(0)
+            XCTAssertTrue(model.requestDeletionConfirmation(from: &chart))
+            XCTAssertNotNil(model.pendingConfirmation)
+            model.togglePageSelection(2)
+            XCTAssertEqual(model.selectedPageIndices, Set([0, 2]))
+            XCTAssertNil(model.pendingConfirmation)
+            XCTAssertNil(model.confirmationID)
+            XCTAssertFalse(model.confirmDeletion(in: &chart))
+            XCTAssertEqual(chart, original)
+            XCTAssertTrue(model.requestDeletionConfirmation(from: &chart))
+            XCTAssertEqual(Set(try XCTUnwrap(model.pendingConfirmation).selectedPageIndices), Set([0, 2]))
+            model.cancelDeletionConfirmation()
+            XCTAssertEqual(model.selectedPageIndices, Set([0, 2]))
+            XCTAssertEqual(chart, original)
+        }
+    }
+
+    func testChangedParentRejectsBothRequestAndFinalConfirmationAndClearsStaleSelection() throws {
+        for style in styles {
+            for hadConfirmation in [false, true] {
+                var chart = try fixture(style: style)
+                let model = readyModel(for: &chart)
+                model.togglePageSelection(1)
+                if hadConfirmation { XCTAssertTrue(model.requestDeletionConfirmation(from: &chart)) }
+                chart.title = "Newer parent title"
+                chart.styleNote = "Keep this edit rather than the captured snapshot"
+                let newer = chart
+                if hadConfirmation { XCTAssertFalse(model.confirmDeletion(in: &chart)) }
+                else { XCTAssertFalse(model.requestDeletionConfirmation(from: &chart)) }
+                XCTAssertEqual(chart, newer)
+                XCTAssertEqual(model.review.chartSnapshot, newer)
+                XCTAssertTrue(model.selectedPageIndices.isEmpty)
+                XCTAssertNil(model.pendingConfirmation)
+                XCTAssertFalse(model.canDelete)
+            }
+        }
+    }
+
+    func testMissingWrongDocumentAndBusyCanvasProvidersFailClosedAndRetryWithoutMutation() throws {
         for style in styles {
             var chart = try fixture(style: style)
             let original = chart
             let missing = UnusedPageCanvasCoordinator()
             XCTAssertNotNil(UnusedPagesReviewModel.prepareForReview(chart: &chart, coordinator: missing))
-            XCTAssertEqual(chart, original)
             let unavailable = UnusedPagesReviewModel(chart: chart, canvasCoordinator: missing)
             XCTAssertFalse(unavailable.checkCanvas(in: &chart))
-            XCTAssertNotNil(unavailable.canvasBlockReason)
+            XCTAssertEqual(unavailable.canvasBlockReason, UnusedPageCanvasCoordinator.BlockReason.unavailable.userMessage)
             XCTAssertFalse(unavailable.canDelete)
-            XCTAssertFalse(unavailable.deletePage(from: &chart))
+            XCTAssertEqual(chart, original)
+            let wrong = readyCoordinator()
+            wrong.preparer = { latest in var other = latest; other.id = UUID(); return .ready(other) }
+            XCTAssertNotNil(UnusedPagesReviewModel.prepareForReview(chart: &chart, coordinator: wrong))
             XCTAssertEqual(chart, original)
 
-            let wrongDocument = readyCoordinator()
-            wrongDocument.preparer = { latest in
-                var other = latest
-                other.id = UUID()
-                return .ready(other)
+            for reason in [UnusedPageCanvasCoordinator.BlockReason.activeInput, .pendingInk] {
+                let coordinator = readyCoordinator()
+                let model = readyModel(for: &chart, coordinator: coordinator)
+                model.togglePageSelection(1)
+                coordinator.preparer = { _ in .blocked(reason) }
+                XCTAssertFalse(model.requestDeletionConfirmation(from: &chart))
+                XCTAssertEqual(model.canvasBlockReason, reason.userMessage)
+                XCTAssertEqual(model.selectedPageIndices, Set([1]))
+                XCTAssertNil(model.pendingConfirmation)
+                XCTAssertEqual(chart, original)
+                coordinator.preparer = { .ready($0) }
+                XCTAssertTrue(model.checkCanvas(in: &chart))
+                XCTAssertTrue(model.canDelete)
+                XCTAssertTrue(model.requestDeletionConfirmation(from: &chart))
+                model.cancelDeletionConfirmation()
+                XCTAssertEqual(chart, original)
             }
-            XCTAssertNotNil(UnusedPagesReviewModel.prepareForReview(chart: &chart, coordinator: wrongDocument))
-            XCTAssertEqual(chart, original, "A canvas attached to another document cannot replace the binding")
-
-            chart.title = "Latest parent title before opening"
-            chart.styleNote = "Retain the newest parent instruction"
-            let latestParent = chart
-            let ink = sourceInk()
-            var providerInputs: [Chart] = []
-            let flushing = readyCoordinator()
-            flushing.preparer = { latest in
-                providerInputs.append(latest)
-                return .ready(self.addingLastMeasureInk(ink, to: latest))
-            }
-            XCTAssertNil(UnusedPagesReviewModel.prepareForReview(chart: &chart, coordinator: flushing))
-            XCTAssertEqual(providerInputs.first, latestParent)
-            XCTAssertEqual(chart, addingLastMeasureInk(ink, to: latestParent))
-            let reviewed = UnusedPagesReviewModel(chart: chart, canvasCoordinator: flushing)
-            XCTAssertTrue(reviewed.checkCanvas(in: &chart))
-            XCTAssertNil(reviewed.canvasBlockReason)
-            XCTAssertEqual(reviewed.review.chartSnapshot, chart)
-            XCTAssertNil(reviewed.review.removablePageIndex, "Fresh last-page ink must be in the very first ready review")
-            XCTAssertFalse(reviewed.canDelete)
-            XCTAssertEqual(chart.measures.map(\.id), latestParent.measures.map(\.id))
         }
     }
 
-    func testInitializationNeverCallsProviderAndExplicitCheckMergesCurrentParentBeforeReadiness() throws {
+    func testExplicitCanvasCheckPreparesCurrentParentAndFreshInkBeforeReview() throws {
         for style in styles {
-            for reason in [UnusedPageCanvasCoordinator.BlockReason.activeInput, .pendingInk] {
-                var chart = try fixture(style: style)
-                let original = chart
-                var callCount = 0
-                let coordinator = readyCoordinator()
-                coordinator.preparer = { _ in
-                    callCount += 1
-                    return .blocked(reason)
-                }
-                let model = UnusedPagesReviewModel(chart: chart, canvasCoordinator: coordinator)
-                XCTAssertEqual(callCount, 0, "StateObject initialization must never invoke a publishing native provider")
-                XCTAssertEqual(model.canvasBlockReason, "Checking the latest canvas handwriting…")
-                XCTAssertFalse(model.canDelete)
-                XCTAssertEqual(chart, original)
-                XCTAssertFalse(model.checkCanvas(in: &chart))
-                XCTAssertEqual(callCount, 1)
-                XCTAssertEqual(model.canvasBlockReason, reason.userMessage)
-                XCTAssertFalse(model.canDelete)
-                XCTAssertFalse(model.deletePage(from: &chart))
-                XCTAssertEqual(callCount, 2)
-                XCTAssertEqual(chart, original)
-                coordinator.preparer = { latest in
-                    callCount += 1
-                    return .ready(latest)
-                }
-                XCTAssertTrue(model.checkCanvas(in: &chart))
-                XCTAssertEqual(callCount, 3)
-                XCTAssertNil(model.canvasBlockReason)
-                XCTAssertTrue(model.canDelete)
-                XCTAssertEqual(chart, original, "Attestation alone does not remove a page")
-            }
-
             var chart = try fixture(style: style)
             let original = chart
             let ink = sourceInk()
-            var callCount = 0
+            var calls = 0
             var received: Chart?
-            let changed = readyCoordinator()
-            changed.preparer = { latest in
-                callCount += 1
-                received = latest
+            let coordinator = readyCoordinator()
+            coordinator.preparer = { latest in
+                calls += 1; received = latest
                 return .ready(self.addingLastMeasureInk(ink, to: latest))
             }
-            let model = UnusedPagesReviewModel(chart: chart, canvasCoordinator: changed)
-            XCTAssertEqual(callCount, 0)
+            let model = UnusedPagesReviewModel(chart: chart, canvasCoordinator: coordinator)
+            XCTAssertEqual(calls, 0)
             XCTAssertEqual(model.canvasBlockReason, "Checking the latest canvas handwriting…")
-            XCTAssertFalse(model.canDelete)
             XCTAssertEqual(chart, original)
-            chart.title = "Parent title changed after model initialization"
-            chart.styleNote = "Latest instruction must survive the first canvas check"
-            let currentParent = chart
+            chart.title = "Current parent title before the native flush"
+            chart.styleNote = "Keep the latest current-parent instruction"
+            let parent = chart
             XCTAssertTrue(model.checkCanvas(in: &chart))
-            XCTAssertEqual(callCount, 1)
-            XCTAssertEqual(received, currentParent)
-            XCTAssertEqual(chart, addingLastMeasureInk(ink, to: currentParent))
+            XCTAssertEqual(calls, 1)
+            XCTAssertEqual(received, parent)
+            XCTAssertEqual(chart, addingLastMeasureInk(ink, to: parent))
             XCTAssertEqual(model.review.chartSnapshot, chart)
-            XCTAssertNil(model.canvasBlockReason)
-            XCTAssertFalse(model.canDelete, "The newly merged last-page ink protects that page")
+            XCTAssertTrue(model.selectedPageIndices.isEmpty)
+            XCTAssertFalse(model.canDelete, "Flushing content cannot select a page on the user's behalf")
+
+            var beforeOpening = parent
+            XCTAssertNil(UnusedPagesReviewModel.prepareForReview(chart: &beforeOpening, coordinator: coordinator))
+            XCTAssertEqual(beforeOpening, addingLastMeasureInk(ink, to: parent))
         }
     }
 
-    func testDeleteAndUndoReattestLatestParentAndRetainBusyUndoWithoutReplacingNewInk() throws {
+    func testBusyConfirmationConsumesTheAlertKeepsSelectionAndProtectsUndoUntilRechecked() throws {
         for style in styles {
             var chart = try fixture(style: style)
             let original = chart
             let coordinator = readyCoordinator()
-            let model = UnusedPagesReviewModel(chart: chart, canvasCoordinator: coordinator)
+            let model = readyModel(for: &chart, coordinator: coordinator)
+            model.togglePageSelection(1)
+            XCTAssertTrue(model.requestDeletionConfirmation(from: &chart))
+            coordinator.preparer = { _ in .blocked(.pendingInk) }
+            XCTAssertFalse(model.confirmDeletion(in: &chart))
+            XCTAssertNil(model.pendingConfirmation)
+            XCTAssertEqual(model.selectedPageIndices, Set([1]))
+            XCTAssertEqual(chart, original)
+            coordinator.preparer = { .ready($0) }
             XCTAssertTrue(model.checkCanvas(in: &chart))
-            chart.title = "Parent correction after opening"
-            chart.styleNote = "Keep current metadata while canvas ink is flushed"
-            let latestParent = chart
+            XCTAssertTrue(model.requestDeletionConfirmation(from: &chart))
+            XCTAssertTrue(model.confirmDeletion(in: &chart))
+            let afterDeletion = chart
+            coordinator.preparer = { _ in .blocked(.activeInput) }
+            XCTAssertFalse(model.undoDelete(in: &chart))
+            XCTAssertEqual(chart, afterDeletion)
+            XCTAssertNotNil(model.undo)
+            XCTAssertFalse(model.canUndo)
+            coordinator.preparer = { .ready($0) }
+            XCTAssertTrue(model.checkCanvas(in: &chart))
+            XCTAssertTrue(model.canUndo)
+            XCTAssertTrue(model.undoDelete(in: &chart))
+            assertRestored(chart, equals: original, after: afterDeletion.updatedAt)
+        }
+    }
+
+    func testNewInkRejectsCapturedConfirmationAndUndoRatherThanOverwritingCurrentContent() throws {
+        for style in styles {
+            var chart = try fixture(style: style)
+            let coordinator = readyCoordinator()
+            let model = readyModel(for: &chart, coordinator: coordinator)
+            model.togglePageSelection(2)
+            XCTAssertTrue(model.requestDeletionConfirmation(from: &chart))
+            chart.title = "Parent edit while confirmation was open"
+            let currentParent = chart
             let ink = sourceInk()
             var received: Chart?
             coordinator.preparer = { latest in
                 received = latest
                 return .ready(self.addingLastMeasureInk(ink, to: latest))
             }
-            XCTAssertFalse(model.deletePage(from: &chart), "Changed preparation refreshes this tap; it must not delete")
-            XCTAssertEqual(received, latestParent)
-            XCTAssertEqual(chart, addingLastMeasureInk(ink, to: latestParent))
-            XCTAssertEqual(chart.measures.map(\.id), original.measures.map(\.id))
-            XCTAssertEqual(model.review.chartSnapshot, chart)
-            XCTAssertFalse(model.canDelete)
+            XCTAssertFalse(model.confirmDeletion(in: &chart))
+            XCTAssertEqual(received, currentParent)
+            XCTAssertEqual(chart, addingLastMeasureInk(ink, to: currentParent))
+            XCTAssertEqual(model.review.pages.count, 3)
+            XCTAssertTrue(model.selectedPageIndices.isEmpty)
+            XCTAssertNil(model.pendingConfirmation)
 
-            chart = original
+            var undoChart = try fixture(style: style)
             let undoCoordinator = readyCoordinator()
-            let undoModel = UnusedPagesReviewModel(chart: chart, canvasCoordinator: undoCoordinator)
-            XCTAssertTrue(undoModel.checkCanvas(in: &chart))
-            XCTAssertTrue(undoModel.deletePage(from: &chart))
-            let afterDeletion = chart
-            undoCoordinator.preparer = { _ in .blocked(.activeInput) }
-            XCTAssertFalse(undoModel.undoDelete(in: &chart))
-            XCTAssertEqual(chart, afterDeletion)
-            XCTAssertNotNil(undoModel.undo, "A busy unchanged canvas postpones Undo without discarding its token")
-            XCTAssertFalse(undoModel.canUndo)
-            undoCoordinator.preparer = { .ready($0) }
-            XCTAssertTrue(undoModel.checkCanvas(in: &chart))
-            XCTAssertTrue(undoModel.canUndo)
-            XCTAssertTrue(undoModel.undoDelete(in: &chart))
-            var expectedRestored = original
-            expectedRestored.updatedAt = chart.updatedAt
-            XCTAssertGreaterThanOrEqual(chart.updatedAt, afterDeletion.updatedAt)
-            XCTAssertEqual(chart, expectedRestored)
-
-            XCTAssertTrue(undoModel.deletePage(from: &chart))
-            let beforeNewInk = chart
+            let undoModel = readyModel(for: &undoChart, coordinator: undoCoordinator)
+            undoModel.togglePageSelection(2)
+            XCTAssertTrue(undoModel.requestDeletionConfirmation(from: &undoChart))
+            XCTAssertTrue(undoModel.confirmDeletion(in: &undoChart))
+            let afterDeletion = undoChart
             undoCoordinator.preparer = { .ready(self.addingLastMeasureInk(ink, to: $0)) }
-            XCTAssertFalse(undoModel.undoDelete(in: &chart), "New native ink invalidates the old Undo snapshot")
-            XCTAssertEqual(chart, addingLastMeasureInk(ink, to: beforeNewInk))
+            XCTAssertFalse(undoModel.undoDelete(in: &undoChart))
+            XCTAssertEqual(undoChart, addingLastMeasureInk(ink, to: afterDeletion))
+            XCTAssertEqual(undoModel.review.chartSnapshot, undoChart)
             XCTAssertFalse(undoModel.canUndo)
-            XCTAssertEqual(undoModel.review.chartSnapshot, chart)
         }
     }
 
-    func testNativeOpeningAndCloseKeepSnapshotAndGuidanceReachableInBothStyles() async throws {
-        let configurations: [(CGFloat, DynamicTypeSize)] = [(420, .large), (340, .accessibility3)]
+    func testPendingManualPreviewBlocksRequestConfirmationAndUndoWithoutClearingChartData() throws {
         for style in styles {
-            for (width, textSize) in configurations {
+            var chart = try fixture(style: style)
+            let original = chart
+            let model = readyModel(for: &chart)
+            model.togglePageSelection(0)
+            model.updateDeletionBlockReason(blockedReason)
+            XCTAssertFalse(model.canDelete)
+            XCTAssertFalse(model.requestDeletionConfirmation(from: &chart))
+            XCTAssertEqual(chart, original)
+            model.updateDeletionBlockReason(nil)
+            XCTAssertTrue(model.requestDeletionConfirmation(from: &chart))
+            model.updateDeletionBlockReason(blockedReason)
+            XCTAssertFalse(model.confirmDeletion(in: &chart))
+            XCTAssertEqual(chart, original)
+            model.updateDeletionBlockReason(nil)
+            XCTAssertTrue(model.requestDeletionConfirmation(from: &chart))
+            XCTAssertTrue(model.confirmDeletion(in: &chart))
+            let afterDeletion = chart
+            model.updateDeletionBlockReason(blockedReason)
+            XCTAssertFalse(model.undoDelete(in: &chart))
+            XCTAssertEqual(chart, afterDeletion)
+            XCTAssertNotNil(model.undo)
+            model.updateDeletionBlockReason(nil)
+            XCTAssertTrue(model.undoDelete(in: &chart))
+            assertRestored(chart, equals: original, after: afterDeletion.updatedAt)
+        }
+    }
+
+    func testNativePageButtonsSelectPopulatedFirstPageAndCloseKeepsChartAtNarrowAndAccessibilitySizes() async throws {
+        for style in styles {
+            for (width, textSize) in [(CGFloat(420), DynamicTypeSize.large), (340, .accessibility3)] {
                 let original = try fixture(style: style)
                 let probe = UnusedPagesTestProbe(chart: original)
                 let mounted = try await mount(probe, width: width, textSize: textSize)
                 let helper = try await node("unused-pages-guidance", in: mounted.window)
                 let summary = try await node("unused-pages-summary", in: mounted.window)
+                let count = try await node("unused-pages-page-count", in: mounted.window)
                 let close = try await node("unused-pages-cancel", in: mounted.window)
                 let delete = try await node("unused-pages-delete", in: mounted.window)
-                for control in [helper, summary, close, delete] { assertVisible(control, in: mounted.window) }
-                XCTAssertEqual(helper.element.accessibilityLabel,
-                    "Review the last page, then Delete Page if it is unused. Repeat to remove another. Music and handwriting stay protected.")
-                XCTAssertEqual(summary.element.accessibilityLabel, "Page 3 is unused.")
-                XCTAssertEqual(close.element.accessibilityLabel, "Close")
-                XCTAssertTrue(delete.isEnabled)
-                let preview = try await node("unused-pages-preview-3", in: mounted.window)
-                XCTAssertTrue(preview.element.accessibilityTraits.contains(.image))
-                assertVisible(preview, in: mounted.window)
-                XCTAssertGreaterThanOrEqual(preview.frame(in: mounted.window).minY,
-                    summary.frame(in: mounted.window).maxY - 1)
-                XCTAssertLessThanOrEqual(preview.frame(in: mounted.window).maxY,
-                    delete.frame(in: mounted.window).minY + 1)
-                // Per-page status text is checked through XCUI in the app
-                // process; this host verifies real controls and painted bounds.
-                for control in [helper, summary, close, delete] {
-                    XCTAssertLessThanOrEqual(control.frame(in: mounted.window).maxX, width + 1,
-                        "The mounted sheet, including its real navigation controls, must use the narrow width")
+                let page = try await node("unused-pages-page-1", in: mounted.window)
+                for control in [helper, summary, count, close, delete, page] { assertVisible(control, in: mounted.window) }
+                XCTAssertEqual(summary.element.accessibilityLabel, "No pages selected.")
+                XCTAssertEqual(count.element.accessibilityLabel, "3 pages")
+                XCTAssertFalse(delete.isEnabled)
+                let button = try XCTUnwrap(page.element as? UIButton,
+                    "The painted page itself must be the actual native selection control")
+                XCTAssertTrue(button.isEnabled)
+                XCTAssertEqual(button.accessibilityLabel, "Page 1")
+                XCTAssertEqual(button.accessibilityValue, "Not selected")
+                XCTAssertFalse(button.isSelected)
+                XCTAssertFalse(button.accessibilityTraits.contains(.selected))
+                XCTAssertLessThanOrEqual(helper.frame(in: mounted.window).maxY, page.frame(in: mounted.window).minY + 1)
+                XCTAssertLessThanOrEqual(page.frame(in: mounted.window).maxY, delete.frame(in: mounted.window).minY + 1)
+                button.sendActions(for: .touchUpInside)
+                try await wait(mounted.window) {
+                    button.accessibilityValue == "Selected" && button.accessibilityTraits.contains(.selected)
+                }
+                let selectedSummary = try await node("unused-pages-summary", in: mounted.window)
+                let enabledDelete = try await node("unused-pages-delete", in: mounted.window)
+                XCTAssertEqual(selectedSummary.element.accessibilityLabel, "1 page selected.")
+                XCTAssertTrue(enabledDelete.isEnabled)
+                XCTAssertTrue(button.isSelected)
+                for control in [helper, selectedSummary, count, close, enabledDelete] {
+                    XCTAssertLessThanOrEqual(control.frame(in: mounted.window).maxX, width + 1)
                 }
                 XCTAssertEqual(probe.chart, original)
-                attach(mounted.window, name: "Unused pages review \(style.rawValue) \(Int(width)) \(textSize)")
-
+                XCTAssertEqual(probe.changeCount, 0)
+                button.sendActions(for: .touchUpInside)
+                try await wait(mounted.window) { button.accessibilityValue == "Not selected" }
+                XCTAssertFalse(button.isSelected)
+                let deselectedSummary = try await node("unused-pages-summary", in: mounted.window)
+                let disabledDelete = try await node("unused-pages-delete", in: mounted.window)
+                XCTAssertEqual(deselectedSummary.element.accessibilityLabel, "No pages selected.")
+                XCTAssertFalse(disabledDelete.isEnabled)
+                button.sendActions(for: .touchUpInside)
+                try await wait(mounted.window) { button.accessibilityValue == "Selected" }
+                XCTAssertTrue(button.isSelected)
+                XCTAssertEqual(probe.chart, original)
+                attach(mounted.window, name: "Select populated first page \(style.rawValue) \(Int(width)) \(textSize)")
                 try activate(close)
                 try await wait(mounted.window) { !probe.showingReview && mounted.host.presentedViewController == nil }
                 try assertReviewDismissed(in: mounted.window, host: mounted.host)
@@ -315,79 +420,27 @@ final class UnusedPagesReviewTests: XCTestCase {
         }
     }
 
-    func testActualDeleteRepeatsThenUndoAndCloseKeepsTheCompletedDeletion() async throws {
-        for style in styles {
-            let original = try fixture(style: style)
-            let probe = UnusedPagesTestProbe(chart: original)
-            let mounted = try await mount(probe, width: 420)
-            try activate(try await node("unused-pages-delete", in: mounted.window))
-            try await wait(mounted.window) { probe.changeCount == 1 }
-            let afterFirstDeletion = probe.chart
-            XCTAssertEqual(UnusedPagesReviewModel(chart: probe.chart, canvasCoordinator: readyCoordinator()).review.pages.count, 2)
-            _ = try await node("unused-pages-preview-2", in: mounted.window)
-
-            try activate(try await node("unused-pages-delete", in: mounted.window))
-            try await wait(mounted.window) { probe.changeCount == 2 }
-            XCTAssertEqual(UnusedPagesReviewModel(chart: probe.chart, canvasCoordinator: readyCoordinator()).review.pages.count, 1)
-            let delete = try await node("unused-pages-delete", in: mounted.window)
-            XCTAssertFalse(delete.isEnabled)
-            let summary = try await node("unused-pages-summary", in: mounted.window)
-            XCTAssertEqual(summary.element.accessibilityLabel, "No unused final page.")
-
-            let undo = try await node("unused-pages-undo", in: mounted.window)
-            XCTAssertTrue(undo.isEnabled)
-            XCTAssertEqual(undo.element.accessibilityLabel, "Undo Delete Page")
-            let beforeUndoUpdatedAt = probe.chart.updatedAt
-            try activate(undo)
-            try await wait(mounted.window) { probe.changeCount == 3 }
-            var expectedRestored = afterFirstDeletion
-            expectedRestored.updatedAt = probe.chart.updatedAt
-            XCTAssertGreaterThanOrEqual(probe.chart.updatedAt, beforeUndoUpdatedAt)
-            XCTAssertEqual(probe.chart, expectedRestored)
-            let afterUndo = probe.chart
-
-            try activate(try await node("unused-pages-cancel", in: mounted.window))
-            try await wait(mounted.window) { !probe.showingReview && mounted.host.presentedViewController == nil }
-            try assertReviewDismissed(in: mounted.window, host: mounted.host)
-            XCTAssertEqual(probe.chart, afterUndo, "Close dismisses review without changing any saved field")
-            XCTAssertEqual(probe.changeCount, 3)
-            await mounted.close()
-        }
-    }
-
-    func testNativePendingPreviewReasonIsVisibleAndClearingItEnablesTheSameReview() async throws {
+    func testNativePendingPreviewAndCanvasRetryKeepSelectionAndInkUntilConfirmation() async throws {
         for style in styles {
             let original = try fixture(style: style)
             let probe = UnusedPagesTestProbe(chart: original, deletionBlockReason: blockedReason)
             let mounted = try await mount(probe, width: 340, textSize: .accessibility3)
-            let delete = try await node("unused-pages-delete", in: mounted.window)
-            XCTAssertFalse(delete.isEnabled)
+            let page = try await node("unused-pages-page-1", in: mounted.window)
+            let button = try XCTUnwrap(page.element as? UIButton)
+            button.sendActions(for: .touchUpInside)
+            try await wait(mounted.window) { button.accessibilityValue == "Selected" }
+            let blockedDelete = try await node("unused-pages-delete", in: mounted.window)
+            XCTAssertFalse(blockedDelete.isEnabled)
             let reason = try await node(label: blockedReason, in: mounted.window)
             assertVisible(reason, in: mounted.window)
-            XCTAssertEqual(probe.chart, original)
-            XCTAssertEqual(probe.changeCount, 0)
             probe.deletionBlockReason = nil
             try await wait(mounted.window) {
                 (try? NativeAccessibilityLookup.nodes(in: mounted.window).contains {
                     $0.identifier == "unused-pages-delete" && $0.isEnabled
                 }) == true
             }
-            XCTAssertEqual(probe.chart, original)
-            try activate(try await node("unused-pages-delete", in: mounted.window))
-            try await wait(mounted.window) { probe.changeCount == 1 }
-            XCTAssertEqual(UnusedPagesReviewModel(chart: probe.chart, canvasCoordinator: readyCoordinator()).review.pages.count, 2)
-            await mounted.close()
-        }
-    }
-
-    func testNativeCheckAgainRetriesPendingCanvasAndBusyUndoWithoutDeletingOrClearingInk() async throws {
-        for style in styles {
-            let original = try fixture(style: style)
-            let probe = UnusedPagesTestProbe(chart: original)
             probe.canvasCoordinator.preparer = { _ in .blocked(.pendingInk) }
-            let mounted = try await mount(probe, width: 340, textSize: .accessibility3)
-            let delete = try await node("unused-pages-delete", in: mounted.window)
-            XCTAssertFalse(delete.isEnabled)
+            try activate(try await node("unused-pages-delete", in: mounted.window))
             let retry = try await node("unused-pages-check-again", in: mounted.window)
             assertVisible(retry, in: mounted.window)
             XCTAssertEqual(probe.chart, original)
@@ -399,38 +452,46 @@ final class UnusedPagesReviewTests: XCTestCase {
                     $0.identifier == "unused-pages-delete" && $0.isEnabled
                 }) == true
             }
+            XCTAssertEqual(button.accessibilityValue, "Selected")
             XCTAssertEqual(probe.chart, original)
             XCTAssertEqual(probe.changeCount, 0)
-            try activate(try await node("unused-pages-delete", in: mounted.window))
-            try await wait(mounted.window) { probe.changeCount == 1 }
-            let afterDeletion = probe.chart
-            probe.canvasCoordinator.preparer = { _ in .blocked(.activeInput) }
-            try activate(try await node("unused-pages-undo", in: mounted.window))
-            _ = try await node("unused-pages-check-again", in: mounted.window)
-            XCTAssertEqual(probe.chart, afterDeletion)
-            XCTAssertEqual(probe.changeCount, 1)
-            probe.canvasCoordinator.preparer = { .ready($0) }
-            try activate(try await node("unused-pages-check-again", in: mounted.window))
-            let undo = try await node("unused-pages-undo", in: mounted.window)
-            try activate(undo)
-            try await wait(mounted.window) { probe.changeCount == 2 }
-            var expectedRestored = original
-            expectedRestored.updatedAt = probe.chart.updatedAt
-            XCTAssertGreaterThanOrEqual(probe.chart.updatedAt, afterDeletion.updatedAt)
-            XCTAssertEqual(probe.chart, expectedRestored)
+            try activate(try await node("unused-pages-cancel", in: mounted.window))
+            try await wait(mounted.window) { !probe.showingReview && mounted.host.presentedViewController == nil }
+            XCTAssertEqual(probe.chart, original)
             await mounted.close()
         }
     }
 
-    func testHowToExplainsLastPageProtectionUndoAndClosingTheReview() throws {
+    func testHowToExplainsPageSelectionAllContentsConfirmationUndoAndClosing() throws {
         let paragraphs = IChartHelpArticleSection.sections(for: .howTo).flatMap { [$0.body] + $0.bullets }
-        let guidance = try XCTUnwrap(paragraphs.first { $0.contains("Delete Unused Pages") })
-        XCTAssertTrue(guidance.localizedCaseInsensitiveContains("last page"))
-        XCTAssertTrue(guidance.contains("Undo Delete Page"))
-        XCTAssertTrue(guidance.localizedCaseInsensitiveContains("Close"))
-        XCTAssertTrue(guidance.localizedCaseInsensitiveContains("handwriting"))
-        XCTAssertTrue(guidance.contains("Check Again"))
-        XCTAssertTrue(guidance.localizedCaseInsensitiveContains("canvas is still finishing handwriting"))
+        let guidance = try XCTUnwrap(paragraphs.first { $0.contains("Delete Pages") })
+        XCTAssertTrue(guidance.localizedCaseInsensitiveContains("select"))
+        XCTAssertTrue(guidance.localizedCaseInsensitiveContains("confirm"))
+        for word in ["music", "text", "handwriting"] {
+            XCTAssertTrue(guidance.localizedCaseInsensitiveContains(word))
+        }
+        XCTAssertTrue(guidance.contains("Undo Delete Pages"))
+        XCTAssertTrue(guidance.contains("Close"))
+        XCTAssertFalse(guidance.contains("Delete Unused Pages"))
+    }
+
+    private func sourceIDs(on indices: Set<Int>, in layout: LeadSheetPageLayout) -> Set<UUID> {
+        Set(layout.pages.filter { indices.contains($0.index) }.flatMap { page in
+            layout.systems.filter { page.systemIDs.contains($0.id) }.flatMap(\.measures).compactMap(\.sourceMeasureID)
+        })
+    }
+
+    private func reopen(_ chart: Chart) throws -> Chart {
+        try ChartPersistenceCoders.decoder.decode(Chart.self, from: ChartPersistenceCoders.encoder.encode(chart))
+    }
+
+    private func assertRestored(_ actual: Chart, equals before: Chart, after clock: Date,
+        file: StaticString = #filePath, line: UInt = #line) {
+        var expected = before
+        expected.updatedAt = actual.updatedAt
+        XCTAssertGreaterThanOrEqual(actual.updatedAt, clock, file: file, line: line)
+        XCTAssertNotEqual(actual.updatedAt, before.updatedAt, file: file, line: line)
+        XCTAssertEqual(actual, expected, file: file, line: line)
     }
 
     private func assertReviewDismissed(in window: UIWindow, host: UIViewController) throws {
@@ -438,7 +499,7 @@ final class UnusedPagesReviewTests: XCTestCase {
         let remaining = try NativeAccessibilityLookup.nodes(in: window).filter {
             $0.identifier == "unused-pages-delete" || $0.identifier == "unused-pages-cancel"
         }
-        XCTAssertTrue(remaining.isEmpty, "Closing must remove both real review actions from native accessibility")
+        XCTAssertTrue(remaining.isEmpty)
     }
 
     private func readyCoordinator() -> UnusedPageCanvasCoordinator {
@@ -447,28 +508,41 @@ final class UnusedPagesReviewTests: XCTestCase {
         return coordinator
     }
 
+    private func readyModel(for chart: inout Chart, coordinator: UnusedPageCanvasCoordinator? = nil) -> UnusedPagesReviewModel {
+        let model = UnusedPagesReviewModel(chart: chart, canvasCoordinator: coordinator ?? readyCoordinator())
+        XCTAssertTrue(model.checkCanvas(in: &chart))
+        return model
+    }
+
     private func addingLastMeasureInk(_ ink: Data, to source: Chart) -> Chart {
         var chart = source
-        let lastSystem = chart.systems.count - 1
-        let lastMeasure = chart.systems[lastSystem].measures.count - 1
-        chart.systems[lastSystem].measures[lastMeasure].handwrittenRhythmicNotationData = ink
-        chart.systems[lastSystem].measures[lastMeasure].handwrittenRhythmicNotationCoordinateSpace =
+        let system = chart.systems.count - 1
+        let measure = chart.systems[system].measures.count - 1
+        chart.systems[system].measures[measure].handwrittenRhythmicNotationData = ink
+        chart.systems[system].measures[measure].handwrittenRhythmicNotationCoordinateSpace =
             PersistentInkCoordinateSpace(width: 80, height: 80)
         return chart
     }
 
     private func fixture(style: ChartLayoutStyle, addedPages: Int = 2) throws -> Chart {
-        var chart = Chart.blank(title: "Unused page review fixture", measureCount: 1, layoutStyle: style)
+        var chart = Chart.blank(title: "Selected page deletion fixture", measureCount: 1, layoutStyle: style)
         chart.hasCompletedInitialSetup = true
         chart.documentKey = .cMajor
         chart.sourcePDFLibraryItemID = UUID()
-        chart.systems[0].measures[0].authoringState = .committed
-        chart.systems[0].measures[0].chordEvents = [ChordEvent(id: UUID(),
-            symbol: try ChordSymbolParser.parse("C7"), spellingIntent: .explicit,
-            startPosition: BeatPosition(beat: 1, subdivision: 0, subdivisionsPerBeat: 1),
-            duration: .whole, rhythmPlacement: .hidden, tieOut: false, hitStyle: .none,
-            rawInput: "C7", sourceInkData: sourceInk())]
-        for _ in 0..<addedPages { _ = try XCTUnwrap(chart.appendPage()) }
+        chart.styleNote = "Preserve document metadata and surviving sources"
+        var starts = [try XCTUnwrap(chart.measures.first?.id)]
+        for _ in 0..<addedPages { starts.append(try XCTUnwrap(chart.appendPage())) }
+        let symbols = ["C7", "Dm7", "G7"]
+        for (page, id) in starts.enumerated() {
+            let location = try XCTUnwrap(chart.measureLocation(id: id))
+            chart.systems[location.systemIndex].measures[location.measureIndex].authoringState = .committed
+            chart.systems[location.systemIndex].measures[location.measureIndex].chordEvents = [ChordEvent(id: UUID(),
+                symbol: try ChordSymbolParser.parse(symbols[page % symbols.count]), spellingIntent: .explicit,
+                startPosition: BeatPosition(beat: 1, subdivision: 0, subdivisionsPerBeat: 1),
+                duration: .whole, rhythmPlacement: .hidden, tieOut: false, hitStyle: .none,
+                rawInput: symbols[page % symbols.count], sourceInkData: sourceInk())]
+            _ = try XCTUnwrap(chart.addCueText("Page \(page + 1) synthetic cue", anchorMeasureID: id, position: .below))
+        }
         return chart
     }
 
@@ -499,7 +573,20 @@ final class UnusedPagesReviewTests: XCTestCase {
         window.makeKeyAndVisible()
         let mounted = UnusedPagesMounted(window: window, host: host, previousKey: previousKey)
         addTeardownBlock { @MainActor in await mounted.close() }
-        try await wait(window) { host.hasAppeared && window.isKeyWindow }
+        try await wait(window) {
+            guard host.hasAppeared, window.isKeyWindow,
+                  let presented = host.presentedViewController,
+                  presented.viewIfLoaded?.window === window else { return false }
+            // AX/model frames can exist while the cover is still sliding in.
+            // Await the actual cover and nested navigation transitions first.
+            func isSettled(_ controller: UIViewController) -> Bool {
+                guard !controller.isBeingPresented, !controller.isBeingDismissed,
+                      controller.transitionCoordinator == nil else { return false }
+                guard controller.children.allSatisfy({ isSettled($0) }) else { return false }
+                return controller.presentedViewController.map { isSettled($0) } ?? true
+            }
+            return isSettled(host)
+        }
         // NavigationStack's identifier need not be a native AX node. Await
         // the actual actions whose identities and behavior this sheet exposes.
         _ = try await node("unused-pages-delete", in: window)

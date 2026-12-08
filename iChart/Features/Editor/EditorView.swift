@@ -1788,7 +1788,7 @@ struct EditorView: View {
             EditorToolMenuRow("Add Page", systemImage: "doc.badge.plus", identifier: "document-settings-add-page",
                 action: handleAddPageTapped)
                 .disabled(!chart.hasCompletedInitialSetup || canvasMode.locksDocumentActions)
-            EditorToolMenuRow("Delete Unused Pages…", systemImage: "trash",
+            EditorToolMenuRow("Delete Pages…", systemImage: "trash",
                 identifier: "document-settings-delete-unused-pages", action: handleReviewUnusedPagesTapped)
                 .disabled(!chart.hasCompletedInitialSetup || canvasMode.locksDocumentActions)
                 .accessibilityHint("Review the last page and why it can or cannot be deleted. Music and handwriting stay protected.")
@@ -3725,7 +3725,7 @@ struct EditorView: View {
 
     private var unusedPageDeletionBlockReason: String? {
         guard manualRenderWithPreview, hasPendingChordDraftInk || pendingManualChordRender != nil else { return nil }
-        return "Finish the chord preview before deleting a page."
+        return "Finish the chord preview before deleting pages."
     }
 
     private func handleReviewUnusedPagesTapped() {

@@ -2,11 +2,15 @@
 
 Recorded December 7, 2026. Target: normal iChart 2.1 (246).
 
-**Status:** the implementation has passing selected native, portable and
-app-process UI checks. The narrow System Spacing UI check, signed artifact,
-iPad preservation and user acceptance remain pending. The broad native run has
-retained failures; this is not a claim that every native or UI test is green.
-FIX-072 / Build 245 acceptance and its evidence remain separate.
+**Historical Build 246 status:** normal 2.1 (246) was signed, installed and
+verified through fresh stopped backups and pre/post normal-launch preservation.
+All 22 charts, 564 saved ink archives, 42 PDFs, four setlists and the project
+remained protected. The user then rejected the trailing-unused-only interaction
+and requested selectable pages with a Delete confirmation. This implementation
+is superseded by [the Build 247 scope](fix-073-select-pages.md); FIX-073 is open.
+The selected test evidence and retained failures below belong to Build 246,
+not the new selectable implementation. Its immutable source/artifact and
+private preservation receipts are retained separately.
 
 ## Source and evidence boundaries
 
