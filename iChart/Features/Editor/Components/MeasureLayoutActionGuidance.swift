@@ -196,40 +196,49 @@ struct MeasureLayoutActionsView<SidebarActions: View>: View {
 
     private var buttons: some View {
         ForEach(options) { option in
-            let title = option.action.title(isOnlyMeasureInRow: option.isOnlyMeasureInRow)
-            IChartTapFeedbackButton(isRaised: true) {
-                onSelect(option.action)
-            } label: {
-                HStack(spacing: 5) {
-                    EditorPictographLabel(title: title)
-                        .scaleEffect(0.6)
-                        .frame(width: 32, height: 24)
-                    // Keep the paper frame stable when a shorter contextual
-                    // label (Fill Row) replaces the usual action name.
-                    Text(option.action.title())
-                        .hidden()
-                        .overlay { Text(title) }
-                        .frame(maxWidth: .infinity)
+            if showsMeasureActions {
+                let title = option.action.title(isOnlyMeasureInRow: option.isOnlyMeasureInRow)
+                IChartTapFeedbackButton(isRaised: true) {
+                    onSelect(option.action)
+                } label: {
+                    actionLabel(option)
                 }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(isEnabled && option.availability.isEnabled ? Color.primary : Color.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .frame(maxWidth: .infinity, minHeight: EditorCommandLayoutPolicy.minimumTapTarget)
+                .disabled(!option.availability.isEnabled)
+                .accessibilityLabel(title)
+                .accessibilityHint(option.availability.reason
+                    ?? option.action.explanation(isOnlyMeasureInRow: option.isOnlyMeasureInRow))
+                .accessibilityIdentifier("measure-layout-action-\(option.action.rawValue)")
+            } else {
+                // Reserve the same label size without creating an invisible
+                // Button or an accessibility action behind the empty space.
+                actionLabel(option)
+                    .hidden()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
-            .disabled(!showsMeasureActions || !option.availability.isEnabled)
-            // Retain only the layout footprint; hidden controls cannot receive
-            // touches or VoiceOver focus. Sidebar tools remain visible.
-            .opacity(showsMeasureActions ? 1 : 0)
-            .allowsHitTesting(showsMeasureActions)
-            .accessibilityHidden(!showsMeasureActions)
-            .accessibilityLabel(title)
-            .accessibilityHint(option.availability.reason
-                ?? option.action.explanation(isOnlyMeasureInRow: option.isOnlyMeasureInRow))
-            .accessibilityIdentifier("measure-layout-action-\(option.action.rawValue)")
         }
+    }
+
+    private func actionLabel(_ option: MeasureLayoutActionOption) -> some View {
+        let title = option.action.title(isOnlyMeasureInRow: option.isOnlyMeasureInRow)
+        return HStack(spacing: 5) {
+            EditorPictographLabel(title: title)
+                .scaleEffect(0.6)
+                .frame(width: 32, height: 24)
+            // Keep the paper frame stable when a shorter contextual
+            // label (Fill Row) replaces the usual action name.
+            Text(option.action.title())
+                .hidden()
+                .overlay { Text(title) }
+                .frame(maxWidth: .infinity)
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(isEnabled && option.availability.isEnabled ? Color.primary : Color.secondary)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, minHeight: EditorCommandLayoutPolicy.minimumTapTarget)
     }
 }
 #endif
