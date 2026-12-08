@@ -916,8 +916,12 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             XCTAssertTrue(segno.waitForExistence(timeout: 5))
             tapControlEdge(segno, at: 0.94)
             waitForPurpose(selectPurpose, in: app)
-            XCTAssertTrue(app.staticTexts["Marker"].exists,
-                "The ordinary form-marker action selects its rendered object")
+            let selectedMarker = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@", "Marker")).firstMatch
+            XCTAssertTrue(selectedMarker.exists,
+                "The ordinary form-marker action exposes its selected-object accessibility label")
+            XCTAssertTrue(app.buttons["Larger"].isHittable && app.buttons["Smaller"].isHittable,
+                "The selected marker exposes its actual editing controls")
             assertLayoutActionsHidden(in: app)
             XCTAssertTrue(app.buttons["editor-sidebar-time-signature"].isHittable)
             app.buttons["Measures"].tap()
