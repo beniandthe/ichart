@@ -32,6 +32,88 @@ final class KeyboardOnlyInputUITests: XCTestCase {
     }
 
     @MainActor
+    func testChartKeyPickerChangesActualChordsAndSavesInBothStyles() throws {
+        for style in styles {
+            // The ordinary editor fixtures are blank and start in E-flat.
+            // Reuse the existing isolated PDF fixture to author an actual C7
+            // chart in each style, without adding a production launch seam.
+            let app = try fixtureApplication(pdf: true)
+            app.launch()
+            defer { app.terminate() }
+            openPDFReview(in: app)
+            let styleChoice = app.buttons["pdf.editable-chart.style-\(style)"]
+            XCTAssertTrue(styleChoice.waitForExistence(timeout: 5))
+            styleChoice.tap()
+            XCTAssertEqual(styleChoice.value as? String, "Selected")
+            app.buttons["pdf.editable-chart.select-measure.1"].tap()
+            let chordInput = app.textFields["pdf.editable-chart.measure.1"]
+            XCTAssertTrue(chordInput.waitForExistence(timeout: 5))
+            try replaceText(chordInput, with: "C7", in: app)
+            app.buttons["pdf.editable-chart.done-editing"].tap()
+            waitForKeyboardDismissal(in: app)
+            let save = app.buttons["pdf.editable-chart.save"]
+            XCTAssertTrue(save.isEnabled)
+            save.tap()
+            XCTAssertTrue(app.buttons["Exit Chart"].waitForExistence(timeout: 20))
+            try selectFirstSavedChord(expected: "C7", in: app)
+
+            for reopening in [false, true] {
+                if reopening {
+                    app.buttons["Exit Chart"].tap()
+                    XCTAssertTrue(savedChart(in: app).waitForExistence(timeout: 10))
+                    app.terminate()
+                    app.launch() // Retain the PDF fixture's existing run UUID.
+                    let saved = savedChart(in: app)
+                    XCTAssertTrue(saved.waitForExistence(timeout: 15))
+                    saved.tap()
+                    XCTAssertTrue(app.buttons["editor-document-settings"].waitForExistence(timeout: 15))
+                }
+                let settings = app.buttons["editor-document-settings"]
+                XCTAssertTrue(settings.isHittable)
+                settings.tap()
+                let list = app.descendants(matching: .any)
+                    .matching(identifier: "chart-settings-list").firstMatch
+                XCTAssertTrue(list.waitForExistence(timeout: 5))
+                let pitch = app.buttons["document-settings-key"]
+                for _ in 0..<5 {
+                    if pitch.exists && pitch.isHittable { break }
+                    list.swipeUp()
+                }
+                XCTAssertTrue(pitch.exists && pitch.isHittable)
+                pitch.tap()
+                XCTAssertTrue(app.navigationBars["Key & Transposition"].waitForExistence(timeout: 5))
+                // Query only the real native menu button. A static Text with
+                // this identifier cannot satisfy this workflow oracle.
+                let key = app.buttons["chart-pitch-chart-key"]
+                XCTAssertTrue(key.waitForExistence(timeout: 5))
+                XCTAssertTrue(key.isHittable)
+                if !reopening {
+                    XCTAssertEqual(key.value as? String, "C Major")
+                    key.tap()
+                    let option = app.buttons["G Major"].firstMatch
+                    XCTAssertTrue(option.waitForExistence(timeout: 5))
+                    XCTAssertTrue(option.isHittable)
+                    option.tap()
+                }
+                let selected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    key.exists && key.value as? String == "G Major"
+                }, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed,
+                    "The native picker selection and reopened saved chart must report G Major")
+                let close = app.buttons["chart-pitch-close"]
+                XCTAssertTrue(close.isHittable)
+                close.tap()
+                let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    !app.navigationBars["Key & Transposition"].exists && settings.isHittable
+                }, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+                try selectFirstSavedChord(expected: "G7", in: app)
+                attach(app, name: "\(style) native Chart Key \(reopening ? "saved reopen" : "selection") changes C7 to G7")
+            }
+        }
+    }
+
+    @MainActor
     func testReachableLocalSearchFieldsAdmitKeyboardWithoutModeButtons() throws {
         // The editor/review width launch arguments do not constrain Library.
         // This method therefore records actual library geometry rather than

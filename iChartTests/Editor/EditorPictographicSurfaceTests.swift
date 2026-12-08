@@ -595,6 +595,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 mounted.window.layoutIfNeeded()
                 if let found = try NativeAccessibilityLookup.nodes(in: mounted.window).first(where: {
                     $0.identifier == identifier && !$0.frame(in: mounted.window).isEmpty
+                        && (identifier != "chart-pitch-chart-key" || $0.isButton)
                         && mounted.window.bounds.insetBy(dx: -1, dy: -1).contains($0.frame(in: mounted.window))
                 }) {
                     if isAction { assertBox(found, in: mounted) }
@@ -634,6 +635,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 }
                 try await activate(try await setting("document-settings-key", in: mounted))
                 let currentKey = try await setting("chart-pitch-chart-key", in: mounted, isAction: false)
+                XCTAssertTrue(currentKey.isButton, "The identifier must belong to the native menu picker, not a static label")
                 XCTAssertEqual(currentKey.element.accessibilityValue, original.displayedDocumentKey.titleDisplayText)
                 try assertWordPaint(currentKey, in: mounted, image: await screenshot(mounted.window), textStart: 12)
                 let instrument = try await setting("chart-pitch-instrument", in: mounted, isAction: false)

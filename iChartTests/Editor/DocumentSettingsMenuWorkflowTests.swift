@@ -48,7 +48,8 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
                 let original = mounted.binding.wrappedValue
                 try activate(try await node("editor-document-settings", in: mounted.window))
                 try activate(try await settingsControl("document-settings-key", in: mounted.window))
-                let key = try await settingsControl("chart-pitch-chart-key", in: mounted.window, buttonsOnly: false)
+                let key = try await settingsControl("chart-pitch-chart-key", in: mounted.window)
+                XCTAssertTrue(key.isButton, "The identifier must belong to the native menu picker, not a static label")
                 XCTAssertEqual(key.element.accessibilityValue, original.displayedDocumentKey.titleDisplayText)
                 let instrument = try await settingsControl("chart-pitch-instrument", in: mounted.window, buttonsOnly: false)
                 XCTAssertTrue((instrument.element.accessibilityValue ?? "").contains(original.defaultTranspositionView.displayText))

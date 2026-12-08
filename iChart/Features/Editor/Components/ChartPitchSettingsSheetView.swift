@@ -33,7 +33,7 @@ struct ChartPitchSettingsSheetView: View {
                 }
 
                 Section {
-                    keyPicker("Chart Key", selection: Binding(
+                    keyPicker("Chart Key", identifier: "chart-pitch-chart-key", selection: Binding(
                         get: { chart.displayedDocumentKey },
                         set: applyChartKey
                     ))
@@ -67,7 +67,7 @@ struct ChartPitchSettingsSheetView: View {
 
                 Section {
                     keyPicker(selectedMeasureNumber.map { "Key at Measure \($0)" } ?? "Key at Selected Measure",
-                        selection: Binding(
+                        identifier: "chart-pitch-measure-key", selection: Binding(
                             get: { editableMeasureID.map { chart.displayedEffectiveKey(forMeasureID: $0) } ?? chart.displayedDocumentKey },
                             set: applyMeasureKey
                         ))
@@ -179,8 +179,8 @@ struct ChartPitchSettingsSheetView: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private func keyPicker(_ title: String, selection: Binding<DocumentKey>) -> some View {
-        Picker(title, selection: selection) {
+    private func keyPicker(_ title: String, identifier: String, selection: Binding<DocumentKey>) -> some View {
+        Picker(selection: selection) {
             Section("Major") {
                 ForEach(DocumentKey.standardMajorKeys) { key in
                     Text(key.titleDisplayText).tag(key)
@@ -191,6 +191,9 @@ struct ChartPitchSettingsSheetView: View {
                     Text(key.titleDisplayText).tag(key)
                 }
             }
+        } label: {
+            Text(title)
+                .accessibilityIdentifier(identifier)
         }
         .pickerStyle(.menu)
     }
