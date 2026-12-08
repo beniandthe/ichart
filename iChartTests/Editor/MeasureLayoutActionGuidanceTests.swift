@@ -4,6 +4,38 @@ import XCTest
 @testable import iChart
 
 final class MeasureLayoutActionGuidanceTests: XCTestCase {
+    func testUIFixtureFirstRowTapFallsInsideAnInteriorMeasureInBothStyles() throws {
+        let pageSize = CGSize(width: 932, height: 1_100)
+        let tapPoint = CGPoint(x: pageSize.width * 0.47, y: 225)
+        XCTAssertEqual(LeadSheetFreeInkDocumentLayoutPolicy.portraitCanvasWidth, pageSize.width)
+        XCTAssertEqual(LeadSheetFreeInkDocumentLayoutPolicy.portraitPageHeight, pageSize.height)
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let chart = Chart.blank(title: style == .simpleChordSheet
+                ? "Simple Sheet UI Fixture" : "Rhythm Section UI Fixture",
+                key: .eFlatMajor, measureCount: 8, layoutStyle: style)
+            let layout = LeadSheetPageLayoutEngine.pageLayout(for: chart, pageSize: pageSize)
+            let page = try XCTUnwrap(layout.pages.first)
+            let system = try XCTUnwrap(layout.systems.first { page.systemIDs.contains($0.id) })
+            let target = try XCTUnwrap(system.measures.first {
+                $0.sourceMeasureID != nil && $0.frame.contains(tapPoint)
+            }, "The UI point must hit the actual first row in \(style)")
+            let id = try XCTUnwrap(target.sourceMeasureID)
+            let measure = try XCTUnwrap(chart.measure(id: id))
+            XCTAssertTrue(system.frame.contains(tapPoint))
+            XCTAssertTrue(target.writableFrame.contains(tapPoint),
+                "The tap stays inside writable measure content, away from row boundaries")
+            XCTAssertGreaterThan(measure.index, 1,
+                "The UI point must select an interior measure eligible for row actions")
+            let details = "style=\(style) page=\(page.frame) system=\(system.frame) "
+                + "measure=\(target.frame) writable=\(target.writableFrame) "
+                + "writableMidY=\(target.writableFrame.midY) tap=\(tapPoint) index=\(measure.index)"
+            let attachment = XCTAttachment(string: details)
+            attachment.name = "Public UI fixture first-row geometry"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
     func testLayoutActionsNeedAnExplicitLiveMeasureRatherThanAnAuthoringFallback() throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             let chart = Chart.blank(title: "Selection policy", measureCount: 2, layoutStyle: style)

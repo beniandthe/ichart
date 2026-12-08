@@ -1465,28 +1465,26 @@ final class ToolMeasureSelectionUITests: XCTestCase {
 
     @MainActor
     private func retargetFirstRowMeasure(_ measure: Int, at horizontalFraction: CGFloat, in app: XCUIApplication) {
-        // Opening a taller tool keeps the paper's prior scroll anchor.
-        // Try the same measure across the possible first-system positions.
-        for documentY: CGFloat in [250, 200, 150, 300, 350] {
-            tapFirstRow(at: horizontalFraction, documentY: documentY, in: app)
-            if (try? selectedMeasure(in: app)) == measure { break }
-        }
+        // Use the same source-layout-checked point instead of probing
+        // unrelated document rows until a stale context happens to match.
+        tapFirstRow(at: horizontalFraction, in: app)
         waitForContext("Measure \(measure) selected", in: app)
     }
 
     @MainActor
-    private func tapFirstRow(at horizontalFraction: CGFloat, documentY: CGFloat = 250, in app: XCUIApplication) {
-        // The blank, single-page fixtures use a 932 × 1200 logical document.
-        // At fit width, the scroll view centers the document vertically when
-        // it is shorter than the viewport. Measure body y=250 is inside the
-        // first system in both styles. The visible selection checks the tap.
+    private func tapFirstRow(at horizontalFraction: CGFloat, documentY: CGFloat = 225, in app: XCUIApplication) {
+        // These blank fixtures use the current 932 × 1100 logical document.
+        // MeasureLayoutActionGuidanceTests checks y=225 and x=0.47 against
+        // the actual first-row measure and writable frames in both styles.
+        // The viewport centers the document only when it is shorter than
+        // the visible area; the selected-measure context checks the real tap.
         guard let viewport = documentViewport(in: app) else {
             XCTFail("The visible document viewport must be available for a normal canvas tap")
             return
         }
         let frame = viewport.frame
         let fitScale = frame.width / 932
-        let verticalInset = max(0, (frame.height - 1_200 * fitScale) / 2)
+        let verticalInset = max(0, (frame.height - 1_100 * fitScale) / 2)
         let point = CGPoint(x: frame.minX + frame.width * horizontalFraction,
             y: frame.minY + verticalInset + documentY * fitScale)
         XCTAssertTrue(frame.contains(point), "The first-row target is visible inside the canvas")
@@ -1499,9 +1497,10 @@ final class ToolMeasureSelectionUITests: XCTestCase {
 
     @MainActor
     private func documentViewport(in app: XCUIApplication) -> XCUIElement? {
-        app.scrollViews.allElementsBoundByIndex.filter {
-            $0.isHittable && $0.frame.height > 200
-        }.max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+        let viewport = app.scrollViews.matching(identifier: "editor-document-viewport").firstMatch
+        guard viewport.waitForExistence(timeout: 5), viewport.isHittable,
+              !viewport.frame.isEmpty else { return nil }
+        return viewport
     }
 
     @MainActor
