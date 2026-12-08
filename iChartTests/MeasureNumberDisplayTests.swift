@@ -171,11 +171,24 @@ final class MeasureNumberDisplayTests: XCTestCase {
             XCTAssertLessThanOrEqual(abs(adjusted.frame.minX - initial.frame.minX), 18)
             XCTAssertLessThanOrEqual(abs(adjusted.frame.minY - initial.frame.minY), 36)
             let first = try XCTUnwrap(system.measures.first)
-            system.measureNumberPaperFrame = CGRect(x: first.staffFrame.minX - 6,
-                y: min(first.staffFrame.minY, first.chordBandFrame.minY) - 6, width: 150, height: 300)
+            // This second subcase tests a later paper's top boundary in an
+            // isolated blank row. The old fixture left only six points above
+            // the music for a taller number, so correct collision avoidance
+            // omitted it. Establish an actually clear contained alternative.
+            let paper = CGRect(x: initial.frame.minX - 10, y: initial.frame.minY - 1.5,
+                width: max(150, initial.frame.width + 20), height: 300)
+            let knownClearCandidate = initial.frame.offsetBy(dx: 0, dy: 0.5)
+            XCTAssertTrue(paper.insetBy(dx: 2, dy: 2).contains(knownClearCandidate))
+            XCTAssertFalse(knownClearCandidate.intersects(first.staffFrame.insetBy(dx: -2, dy: -2)),
+                "The fixture must leave a real label-sized gap before requiring a label")
+            system.measureNumberPaperFrame = paper
             let clamped = try XCTUnwrap(LeadSheetMeasureNumberLayoutPolicy.layouts(for: system, chart: chart).first)
-            XCTAssertTrue(try XCTUnwrap(system.measureNumberPaperFrame).contains(clamped.frame),
-                "An annotation near a later paper's top must not push its number into the inter-page gap")
+            XCTAssertTrue(paper.contains(clamped.frame),
+                "A number near a later paper's top must not enter the inter-page gap")
+            XCTAssertGreaterThan(clamped.frame.minY, initial.frame.minY,
+                "The paper edge must actually clamp this label rather than exercise an unchanged position")
+            XCTAssertFalse(clamped.frame.intersects(first.staffFrame.insetBy(dx: -2, dy: -2)))
+            XCTAssertEqual(clamped.measureID, initial.measureID)
         }
     }
 
@@ -249,9 +262,15 @@ final class MeasureNumberDisplayTests: XCTestCase {
         for style in ChartLayoutStyle.v1NewChartOptions {
             var chart = Chart.blank(title: "Saved ink", measureCount: 4, layoutStyle: style)
             let source = archive()
+            XCTAssertFalse(LeadSheetPersistentInkColorPolicy.needsNormalization(try PKDrawing(data: source)),
+                "The canonical fixture must not trigger the existing legacy ink-color migration")
+            XCTAssertEqual(LeadSheetPersistentInkColorPolicy.normalizedDrawingData(source), source,
+                "Already-persistent source bytes must be an exact no-op before this feature is exercised")
             let id = try XCTUnwrap(chart.measures.first?.id)
             XCTAssertTrue(chart.appendRecognizedChord(try ChordSymbolParser.parse("Db9/E"),
                 rawInput: "Db9/E", to: id, atFraction: 0.2, sourceInkData: source))
+            XCTAssertEqual(chart.measure(id: id)?.chordEvents.first?.sourceInkData, source,
+                "Establish an exact source baseline before toggling numbers or decoding the chart")
             chart.pageHandwrittenNotationData = source
             chart.pageHandwrittenNotationCoordinateSpace = PersistentInkCoordinateSpace(width: 884, height: 1_040)
             chart.pageHandwrittenHeaderData = source
@@ -260,10 +279,12 @@ final class MeasureNumberDisplayTests: XCTestCase {
             chart.pageHandwrittenChordCoordinateSpace = PersistentInkCoordinateSpace(width: 884, height: 1_040)
             let before = chart
             chart.setShowsMeasureNumbers(true)
-            let reopened = try JSONDecoder().decode(Chart.self, from: JSONEncoder().encode(chart))
             var expected = before
             expected.showsMeasureNumbers = true
             expected.updatedAt = chart.updatedAt
+            XCTAssertEqual(chart, expected,
+                "The display toggle itself must preserve the entire chart apart from its flag and timestamp")
+            let reopened = try JSONDecoder().decode(Chart.self, from: JSONEncoder().encode(chart))
             XCTAssertEqual(reopened, expected)
             XCTAssertEqual(reopened.pageHandwrittenNotationData, source)
             XCTAssertEqual(reopened.pageHandwrittenHeaderData, source)
@@ -278,7 +299,8 @@ final class MeasureNumberDisplayTests: XCTestCase {
             PKStrokePoint(location: point, timeOffset: TimeInterval(index) * 0.02,
                 size: CGSize(width: 2, height: 2), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
         }, creationDate: Date(timeIntervalSince1970: 1_000))
-        return PKDrawing(strokes: [PKStroke(ink: PKInk(.pen, color: .black), path: path)]).dataRepresentation()
+        return PKDrawing(strokes: [PKStroke(ink: PKInk(.pen,
+            color: LeadSheetPersistentInkColorPolicy.inkColor), path: path)]).dataRepresentation()
     }
     #endif
 

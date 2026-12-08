@@ -106,13 +106,15 @@ struct ChartSettingsSheetView: View {
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
+            // List exposes the label through its generated native button.
+            // Keep its identifier and spoken content on that label.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(entry.title)
+            .accessibilityValue(entry.value ?? "")
+            .accessibilityHint(!entry.isEnabled ? (entry.disabledReason ?? entry.detail) : entry.detail)
+            .accessibilityIdentifier(entry.id)
         }
         .buttonStyle(.iChartTapFeedback)
         .disabled(!entry.isEnabled)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(entry.title)
-        .accessibilityValue(entry.value ?? "")
-        .accessibilityHint(!entry.isEnabled ? (entry.disabledReason ?? entry.detail) : entry.detail)
-        .accessibilityIdentifier(entry.id)
     }
 }

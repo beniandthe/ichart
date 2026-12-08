@@ -115,9 +115,30 @@ final class HeaderTextConversionReviewTests: XCTestCase {
         XCTAssertEqual(decoded.strokes.count, 1)
         XCTAssertEqual(snapshot.sourceDrawingData, original.pageHandwrittenHeaderData)
         XCTAssertEqual(snapshot.chart, original)
-        XCTAssertThrowsError(try HeaderHandwritingRecognizer.decodedDrawing(Data("invalid synthetic PKDrawing".utf8))) {
+        XCTAssertThrowsError(try HeaderHandwritingRecognizer.decodedDrawing(Data())) {
             XCTAssertEqual($0 as? HeaderHandwritingRecognitionError, .invalidDrawing)
         }
+        let malformed = Data("invalid synthetic PKDrawing".utf8)
+        // PencilKit may reject non-archive bytes or decode them as zero strokes.
+        // Pin the error to its direct native classification, while requiring
+        // that these bytes never become usable handwriting in either case.
+        let expectedMalformedError: HeaderHandwritingRecognitionError
+        if let directlyDecoded = try? PKDrawing(data: malformed) {
+            XCTAssertTrue(directlyDecoded.strokes.isEmpty,
+                "The non-archive fixture must not produce any usable strokes")
+            expectedMalformedError = .emptyDrawing
+        } else {
+            expectedMalformedError = .invalidDrawing
+        }
+        var malformedChart = original
+        malformedChart.pageHandwrittenHeaderData = malformed
+        let malformedCapture = try XCTUnwrap(HeaderTextConversionSnapshot.capture(chart: malformedChart))
+        XCTAssertThrowsError(try HeaderHandwritingRecognizer.decodedDrawing(malformedCapture.sourceDrawingData)) {
+            XCTAssertEqual($0 as? HeaderHandwritingRecognitionError, expectedMalformedError)
+        }
+        XCTAssertEqual(malformedCapture.sourceDrawingData, malformed)
+        XCTAssertEqual(malformedChart.pageHandwrittenHeaderData, malformed,
+            "Rejecting a malformed archive must not clear its frozen source")
         let empty = PKDrawing().dataRepresentation()
         chart.pageHandwrittenHeaderData = empty
         let emptyCapture = try XCTUnwrap(HeaderTextConversionSnapshot.capture(chart: chart))

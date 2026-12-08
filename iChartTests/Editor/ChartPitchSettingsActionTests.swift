@@ -37,15 +37,19 @@ final class ChartPitchSettingsActionTests: XCTestCase {
             XCTAssertEqual(chart.documentKey, .gMajor)
             XCTAssertEqual(chart.displayedDocumentKey, .aMajor)
             XCTAssertEqual(chart.measures[0].chordEvents[0].symbol, try ChordSymbolParser.parse("G7"))
+            XCTAssertEqual(chart.measures[0].chordEvents[0].rawInput, "G7")
             sheet.applyMeasureKey(.eMajor)
             XCTAssertEqual(chart.keyChange(atStartOf: target)?.key, .dMajor)
             XCTAssertEqual(chart.displayedEffectiveKey(forMeasureID: target), .eMajor)
             XCTAssertEqual(chart.measures[0].chordEvents[0].symbol, try ChordSymbolParser.parse("G7"))
             XCTAssertEqual(chart.measures[1].chordEvents[0].symbol, try ChordSymbolParser.parse("D7"))
+            XCTAssertEqual(chart.measures[0].chordEvents[0].rawInput, "G7")
+            XCTAssertEqual(chart.measures[1].chordEvents[0].rawInput, "D7")
             XCTAssertEqual(changedTargets, [target])
             sheet.removeMeasureKey()
             XCTAssertNil(chart.keyChange(atStartOf: target))
             XCTAssertEqual(chart.measures[1].chordEvents[0].symbol, try ChordSymbolParser.parse("G7"))
+            XCTAssertEqual(chart.measures[1].chordEvents[0].rawInput, "G7")
             XCTAssertEqual(changedTargets, [target, target])
             assertSourceIdentity(chart, matches: before)
         }
@@ -63,8 +67,10 @@ final class ChartPitchSettingsActionTests: XCTestCase {
             XCTAssertEqual(chart.measures[0].chordEvents[0].symbol, before.measures[0].chordEvents[0].symbol)
             sheet.applyInterval(7)
             XCTAssertEqual(chart.measures[0].chordEvents[0].symbol, try ChordSymbolParser.parse("G7"))
+            XCTAssertEqual(chart.measures[0].chordEvents[0].rawInput, "G7")
             sheet.applyInterval(7)
             XCTAssertEqual(chart.measures[0].chordEvents[0].symbol, try ChordSymbolParser.parse("D7"))
+            XCTAssertEqual(chart.measures[0].chordEvents[0].rawInput, "D7")
             XCTAssertEqual(chart.documentKey, before.documentKey)
             XCTAssertEqual(chart.chordTranspositionSemitones, 0)
             chart.chordTranspositionSemitones = 3
@@ -115,7 +121,8 @@ final class ChartPitchSettingsActionTests: XCTestCase {
                 symbol: try ChordSymbolParser.parse("C7"), spellingIntent: .explicit,
                 startPosition: BeatPosition(beat: 1, subdivision: 0, subdivisionsPerBeat: 1),
                 duration: .whole, rhythmPlacement: .hidden, tieOut: false, hitStyle: .none,
-                rawInput: "C7", sourceInkData: ink)]
+                rawInput: "C7", sourceInkData: ink,
+                sourceCandidateSignature: ["C7"], sourceRecognitionPipelineVersion: "pitch-test-v1")]
         }
         return chart
     }
@@ -126,8 +133,15 @@ final class ChartPitchSettingsActionTests: XCTestCase {
         let beforeEvents = before.measures.flatMap(\.chordEvents)
         XCTAssertEqual(chart.measures.map(\.id), before.measures.map(\.id), file: file, line: line)
         XCTAssertEqual(afterEvents.map(\.id), beforeEvents.map(\.id), file: file, line: line)
-        XCTAssertEqual(afterEvents.map(\.rawInput), beforeEvents.map(\.rawInput), file: file, line: line)
+        // rawInput is the current canonical spelling after an intentional
+        // pitch change; original recognition ink and provenance stay intact.
+        XCTAssertEqual(afterEvents.map(\.rawInput),
+            afterEvents.map { Optional($0.symbol.displayText) }, file: file, line: line)
         XCTAssertEqual(afterEvents.map(\.sourceInkData), beforeEvents.map(\.sourceInkData), file: file, line: line)
+        XCTAssertEqual(afterEvents.map(\.sourceCandidateSignature),
+            beforeEvents.map(\.sourceCandidateSignature), file: file, line: line)
+        XCTAssertEqual(afterEvents.map(\.sourceRecognitionPipelineVersion),
+            beforeEvents.map(\.sourceRecognitionPipelineVersion), file: file, line: line)
     }
 }
 #endif

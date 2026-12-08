@@ -188,14 +188,16 @@ final class EditorToolGuidanceTests: XCTestCase {
             XCTAssertTrue(guidance.referenceText.contains("Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows."))
             XCTAssertTrue(guidance.referenceText.contains("Tap the left-pointing chevron beside Quick Actions to hide its controls, then the right-pointing chevron to show them again."))
             XCTAssertTrue(guidance.referenceText.contains("except at accessibility text sizes in a narrow window, where the tools scroll in their own area and the chart keeps its space."))
-            XCTAssertTrue(guidance.referenceText.contains("Tap a measure in Select or Measures to see which actions are available."))
+            XCTAssertTrue(guidance.referenceText.contains("Select a measure in Select or Measures to show its layout actions."))
+            XCTAssertTrue(guidance.referenceText.contains("They hide when you clear the measure selection or select another object; the other Quick Actions stay available."))
             XCTAssertTrue(guidance.referenceText.contains("Even System Measures"))
             XCTAssertTrue(guidance.referenceText.contains("Merge with Next Measure removes an eligible divider."))
             XCTAssertTrue(guidance.referenceText.contains("Join Row Above moves from the start of the row through your selection"))
             XCTAssertTrue(guidance.referenceText.contains("Move to Row Below moves from your selection through the end of the row"))
             let selectGuide = EditorCanvasMode.browse.toolGuidance(
                 layoutStyle: style, manualRenderWithPreview: false)
-            XCTAssertTrue(selectGuide.referenceText.contains("Tap a measure in Select or Measures to see which actions are available."))
+            XCTAssertTrue(selectGuide.referenceText.contains("Select a measure in Select or Measures to show its layout actions."))
+            XCTAssertTrue(selectGuide.referenceText.contains("They hide when you clear the measure selection or select another object; the other Quick Actions stay available."))
             XCTAssertTrue(selectGuide.referenceText.contains("Even System Measures"))
             if style == .rhythmSectionSheet {
                 XCTAssertTrue(guidance.referenceText.contains("Add bar after inserts one measure and gives the row even widths"))
