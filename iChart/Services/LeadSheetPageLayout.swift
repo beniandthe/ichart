@@ -78,6 +78,10 @@ struct LeadSheetSystemLayout: Identifiable, Hashable {
     // Frozen, unresolved annotation geometry for a bounded drag projection.
     // This is view layout data, never part of the saved chart document.
     var annotationBaseLayout: LeadSheetSystemAnnotationBaseLayout? = nil
+    // Display-only ownership for bounded measure-number labels; never a
+    // spacing reservation or an ink/document coordinate-space change.
+    var measureNumberPaperFrame: CGRect? = nil
+    var measureNumberLabels: [LeadSheetMeasureNumberLayout]? = nil
 }
 
 struct LeadSheetSystemAnnotationBaseLayout: Hashable {
@@ -1516,7 +1520,8 @@ enum LeadSheetPageLayoutEngine {
             systems: systemFrames,
             engravingPreset: chart.engravingPreset
         )
-        return applyingCueOffsets(to: clampingAnnotationsToPaper(in: layout), chart: chart)
+        let resolvedLayout = applyingCueOffsets(to: clampingAnnotationsToPaper(in: layout), chart: chart)
+        return LeadSheetMeasureNumberLayoutPolicy.preparing(resolvedLayout, chart: chart)
     }
 
     static func estimatedCanvasHeight(
@@ -2140,7 +2145,8 @@ enum LeadSheetPageLayoutEngine {
             measures: measures,
             paperWritingFrame: chart.usesPaperMeasureLayout ? writingFrame : nil,
             reservesAnnotationSpace: annotationPlacement.reservesSpace,
-            annotationBaseLayout: annotationBaseLayout
+            annotationBaseLayout: annotationBaseLayout,
+            measureNumberPaperFrame: paperFrame
         )
         layout.measures = resolvedImportedChordFits(in: layout, paperFrame: paperFrame, chart: chart)
         return layout

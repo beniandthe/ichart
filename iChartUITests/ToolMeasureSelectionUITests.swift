@@ -250,7 +250,7 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             XCTAssertEqual(toggle.label, "Collapse Quick Actions")
             XCTAssertEqual(toggle.value as? String, "Open")
             XCTAssertTrue(sidebarRepeat.isHittable)
-            XCTAssertTrue(layoutAction.exists)
+            assertLayoutActionsHidden(in: app)
             assertQuickActionsTitleCentered(quickActionsTitle, in: app)
             attach(app, name: "\(title) with Quick Actions open at \(narrow ? "360 points" : "standard width")")
 
@@ -276,7 +276,7 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             XCTAssertEqual(toggle.label, "Collapse Quick Actions")
             XCTAssertEqual(toggle.value as? String, "Open")
             XCTAssertTrue(sidebarRepeat.isHittable)
-            XCTAssertTrue(layoutAction.exists)
+            assertLayoutActionsHidden(in: app)
             let restoredCanvas = try XCTUnwrap(documentViewport(in: app)).frame
             XCTAssertEqual(restoredCanvas.minX, openCanvas.minX, accuracy: 2)
             XCTAssertEqual(restoredCanvas.minY, openCanvas.minY, accuracy: 2)
@@ -322,11 +322,16 @@ final class ToolMeasureSelectionUITests: XCTestCase {
     private func assertQuickActionsTitleCentered(_ title: XCUIElement, in app: XCUIApplication) {
         let toolIDs = ["repeat", "text", "form-markers", "time-signature"].map { "editor-sidebar-\($0)" }
         let layoutIDs = layoutActionIDs.map { "measure-layout-action-\($0)" }
-        let buttonFrames = (toolIDs + layoutIDs).map { id in
+        let toolFrames = toolIDs.map { id in
             let button = app.buttons[id]
             XCTAssertTrue(button.exists, id)
             return button.frame
         }
+        let layoutFrames = layoutIDs.compactMap { id -> CGRect? in
+            let button = app.buttons[id]
+            return button.exists ? button.frame : nil
+        }
+        let buttonFrames = toolFrames + layoutFrames
         let buttonBounds = buttonFrames.reduce(CGRect.null) { $0.union($1) }
         XCTAssertEqual(title.frame.midX, buttonBounds.midX, accuracy: 2,
                        "Quick Actions centers over the full button area")
@@ -437,7 +442,8 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             }
 
             tapControlEdge(app.buttons["Measures"], at: 0.95)
-            XCTAssertTrue(app.buttons["measure-layout-action-evenRowWidths"].waitForExistence(timeout: 5))
+            waitForPurpose("Change measures and rows", in: app)
+            assertLayoutActionsHidden(in: app)
             XCTAssertTrue(app.buttons["Add One After"].isHittable)
             exitChart(in: app)
         }
@@ -813,37 +819,52 @@ final class ToolMeasureSelectionUITests: XCTestCase {
     }
 
     @MainActor
-    func testLayoutActionsStayVisibleAcrossToolsInBothChartStyles() throws {
-        try assertPersistentLayoutActions(narrow: false)
+    func testLayoutActionsFollowExplicitMeasureSelectionInBothChartStyles() throws {
+        try assertContextualLayoutActions(narrow: false)
     }
 
     @MainActor
-    func testLayoutActionsStayVisibleAcrossToolsInNarrowWindowsInBothChartStyles() throws {
-        try assertPersistentLayoutActions(narrow: true)
+    func testLayoutActionsFollowExplicitMeasureSelectionInNarrowWindowsInBothChartStyles() throws {
+        try assertContextualLayoutActions(narrow: true)
     }
 
     @MainActor
-    private func assertPersistentLayoutActions(narrow: Bool) throws {
+    private func assertContextualLayoutActions(narrow: Bool) throws {
         let app = try fixtureApplication(narrow: narrow)
         app.launch()
         defer { app.terminate() }
         for title in fixtureTitles {
             openFixture(title, in: app)
-            let startNewRow = app.buttons["measure-layout-action-startNewRow"]
             let joinRowAbove = app.buttons["measure-layout-action-joinRowAbove"]
             let evenMeasures = app.buttons["measure-layout-action-evenRowWidths"]
-            XCTAssertTrue(startNewRow.waitForExistence(timeout: 5))
             let selectPurpose = app.staticTexts["editor-guidance-purpose"].label
             let unselectedCanvas = try XCTUnwrap(documentViewport(in: app)).frame
-            assertLayoutActionsVisible(narrow: narrow, canvas: unselectedCanvas, in: app)
-            assertLayoutActionsDisabled(in: app)
+            assertLayoutActionsHidden(in: app)
+            XCTAssertTrue(app.buttons["editor-sidebar-repeat"].isHittable,
+                "Tool shortcuts remain reachable before selecting a measure")
+
+            // Opening Measures must not promote Add One After's authoring
+            // fallback into an actual selection for row editing.
+            app.buttons["Measures"].tap()
+            waitForPurpose("Change measures and rows", in: app)
+            assertLayoutActionsHidden(in: app)
+            XCTAssertTrue(app.buttons["Add One After"].isHittable,
+                "Insertion retains its existing authoring fallback")
+            let unselectedMeasuresCanvas = try XCTUnwrap(documentViewport(in: app)).frame
 
             tapFirstRow(at: 0.47, in: app)
             let target = try selectedMeasure(in: app)
             XCTAssertGreaterThan(target, 1)
             let selectedCanvas = try XCTUnwrap(documentViewport(in: app)).frame
-            XCTAssertEqual(selectedCanvas.minX, unselectedCanvas.minX, accuracy: 2)
-            XCTAssertEqual(selectedCanvas.width, unselectedCanvas.width, accuracy: 2)
+            assertSameCanvasFrame(selectedCanvas, as: unselectedMeasuresCanvas)
+            assertLayoutActionsVisible(narrow: narrow, canvas: selectedCanvas, in: app)
+            app.buttons["Select"].tap()
+            waitForPurpose(selectPurpose, in: app)
+            waitForContext("Measure \(target) selected", in: app)
+            assertSameCanvasFrame(try XCTUnwrap(documentViewport(in: app)).frame, as: unselectedCanvas)
+            assertLayoutActionsVisible(narrow: narrow,
+                canvas: try XCTUnwrap(documentViewport(in: app)).frame, in: app)
+            assertQuickActionsTitleCentered(app.staticTexts["editor-quick-actions-title"], in: app)
             XCTAssertEqual(evenMeasures.label, "Even System Measures")
             XCTAssertTrue(evenMeasures.isEnabled && evenMeasures.isHittable)
             XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label == %@", "Even Row")).firstMatch.exists)
@@ -862,9 +883,9 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             openTool("Repeats", in: app)
             waitForPurpose("Repeat measures or add an ending", in: app)
             waitForContext("Measure \(target) selected", in: app)
-            assertLayoutActionsVisible(narrow: narrow,
-                canvas: try XCTUnwrap(documentViewport(in: app)).frame, in: app)
-            assertLayoutActionsDisabled(in: app)
+            assertLayoutActionsHidden(in: app)
+            XCTAssertTrue(app.buttons["editor-sidebar-repeat"].isHittable)
+            XCTAssertTrue(topRepeatAction("Start Repeat", in: app).isHittable)
 
             let inkTools = [
                 (button: "Write & Render", purpose: "Turn handwriting into chart notation"),
@@ -874,10 +895,11 @@ final class ToolMeasureSelectionUITests: XCTestCase {
                 app.buttons[tool.button].firstMatch.tap()
                 waitForPurpose(tool.purpose, in: app)
                 let canvas = try XCTUnwrap(documentViewport(in: app)).frame
-                assertLayoutActionsVisible(narrow: narrow, canvas: canvas, in: app)
+                assertLayoutActionsHidden(in: app)
                 XCTAssertEqual(canvas.minX, unselectedCanvas.minX, accuracy: 2)
                 XCTAssertEqual(canvas.width, unselectedCanvas.width, accuracy: 2)
-                assertLayoutActionsDisabled(in: app)
+                XCTAssertTrue(app.buttons["editor-sidebar-text"].isHittable,
+                    "Hiding row actions leaves the tool shortcuts reachable")
             }
 
             app.buttons["Measures"].tap()
@@ -885,7 +907,30 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             XCTAssertTrue(app.buttons["Add One After"].isHittable)
             tapFirstRow(at: 0.47, in: app)
             XCTAssertTrue(evenMeasures.isEnabled && evenMeasures.isHittable)
-            attach(app, name: "\(title) shared Layout actions at \(narrow ? "360 points" : "standard width")")
+
+            // A normally placed Segno is a rendered object, not a measure
+            // selection. Returning to Measures must clear its stale anchor.
+            openTool("Form Markers", in: app)
+            tapFirstRow(at: 0.47, in: app)
+            let segno = app.buttons["form-marker-option-segno"]
+            XCTAssertTrue(segno.waitForExistence(timeout: 5))
+            tapControlEdge(segno, at: 0.94)
+            waitForPurpose(selectPurpose, in: app)
+            XCTAssertTrue(app.staticTexts["Marker"].exists,
+                "The ordinary form-marker action selects its rendered object")
+            assertLayoutActionsHidden(in: app)
+            XCTAssertTrue(app.buttons["editor-sidebar-time-signature"].isHittable)
+            app.buttons["Measures"].tap()
+            waitForPurpose("Change measures and rows", in: app)
+            assertLayoutActionsHidden(in: app)
+            XCTAssertTrue(app.buttons["Add One After"].isHittable)
+            let afterObjectCanvas = try XCTUnwrap(documentViewport(in: app)).frame
+            tapFirstRow(at: 0.47, in: app)
+            _ = try selectedMeasure(in: app)
+            assertLayoutActionsVisible(narrow: narrow,
+                canvas: try XCTUnwrap(documentViewport(in: app)).frame, in: app)
+            assertSameCanvasFrame(try XCTUnwrap(documentViewport(in: app)).frame, as: afterObjectCanvas)
+            attach(app, name: "\(title) contextual Layout actions at \(narrow ? "360 points" : "standard width")")
             exitChart(in: app)
         }
     }
@@ -983,8 +1028,7 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             tapFirstRow(at: 0.47, in: app)
             waitForContext("Measure \(target) selected", in: app)
             openTool("Repeats", in: app)
-            XCTAssertTrue(startNewRow.exists)
-            XCTAssertFalse(startNewRow.isEnabled, "Layout actions stay visible while Repeats owns the chart")
+            assertLayoutActionsHidden(in: app)
             tapControlEdge(app.buttons["Repeat This Measure"], at: 0.94)
             XCTAssertTrue(app.buttons["Remove Repeat"].isEnabled)
             app.buttons["Measures"].tap()
@@ -1307,12 +1351,26 @@ final class ToolMeasureSelectionUITests: XCTestCase {
     }
 
     @MainActor
-    private func assertLayoutActionsDisabled(in app: XCUIApplication) {
+    private func assertLayoutActionsHidden(in app: XCUIApplication) {
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.layoutActionIDs.allSatisfy { !app.buttons["measure-layout-action-\($0)"].exists }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 5), .completed,
+            "Row actions have no accessible controls without an eligible explicit measure selection")
         for id in layoutActionIDs {
             let action = app.buttons["measure-layout-action-\(id)"]
-            XCTAssertTrue(action.exists)
-            XCTAssertFalse(action.isEnabled, "\(id) requires an eligible measure in Select or Measures")
+            XCTAssertFalse(action.exists, "\(id) is hidden from accessibility without an eligible explicit measure selection")
+            XCTAssertFalse(action.isHittable, "\(id) cannot intercept a touch while hidden")
         }
+    }
+
+    private func assertSameCanvasFrame(_ actual: CGRect, as expected: CGRect,
+        file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(actual.minX, expected.minX, accuracy: 2, file: file, line: line)
+        XCTAssertEqual(actual.minY, expected.minY, accuracy: 2,
+            "Showing row actions must not shift the paper vertically", file: file, line: line)
+        XCTAssertEqual(actual.width, expected.width, accuracy: 2, file: file, line: line)
+        XCTAssertEqual(actual.height, expected.height, accuracy: 2, file: file, line: line)
     }
 
     @MainActor
@@ -1397,6 +1455,11 @@ final class ToolMeasureSelectionUITests: XCTestCase {
 
     @MainActor
     private func dismissOpenMenu(in app: XCUIApplication) {
+        let settingsClose = app.buttons["chart-settings-close"]
+        if settingsClose.exists {
+            tapControlEdge(settingsClose, at: 0.94)
+            return
+        }
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.07, dy: 0.86)).tap()
     }
 

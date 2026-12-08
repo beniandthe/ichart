@@ -29,10 +29,11 @@ enum LeadSheetEndingEditOverlay {
         let firstMeasureNumber: Int
         let lastMeasureNumber: Int
         let systemIndex: Int
+        var displayRangeText: String? = nil
 
         var measureCount: Int { lastMeasureNumber - firstMeasureNumber + 1 }
         var rangeText: String {
-            firstMeasureNumber == lastMeasureNumber ? "\(firstMeasureNumber)" : "\(firstMeasureNumber)–\(lastMeasureNumber)"
+            displayRangeText ?? (firstMeasureNumber == lastMeasureNumber ? "\(firstMeasureNumber)" : "\(firstMeasureNumber)–\(lastMeasureNumber)")
         }
     }
 
@@ -135,6 +136,7 @@ enum LeadSheetEndingEditOverlay {
         let activeControl: SegmentControls?
         if dragFeedback?.action == .resizeTrailing { activeControl = controls.last }
         else { activeControl = controls.first { $0.systemIndex == activeMoveSystem } ?? controls.first }
+        let references = ChartMeasureReferenceLabels(chart: destination)
         var callout: FeedbackCallout?
         if let range = resolvedRange, let activeControl,
            let system = pageLayout.systems.first(where: { $0.index == activeControl.systemIndex }) {
@@ -144,8 +146,7 @@ enum LeadSheetEndingEditOverlay {
             let allObstacles = LeadSheetEndingOverlayPlacement.notationObstacles(in: pageLayout, scale: scale)
                 + ghosts.map { $0.occupiedFrame.insetBy(dx: -3 / scale, dy: -3 / scale) }
             let handles = controls.flatMap { [$0.moveHandle] + ($0.lengthenHandle.map { [$0] } ?? []) }
-            let numericRange = range.lowerBound == range.upperBound
-                ? "\(range.lowerBound + 1)" : "\(range.lowerBound + 1)–\(range.upperBound + 1)"
+            let numericRange = references.rangeText(sourceOffsets: range) ?? ""
             let textWidth = (numericRange as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold)]).width
             let size = CGSize(width: min(max(84, 52 + textWidth) / scale, paper.width - 12 / scale), height: 44 / scale)
             let preferred = CGPoint(x: anchor.midX - size.width / 2, y: anchor.minY - size.height - 8 / scale)
@@ -157,12 +158,11 @@ enum LeadSheetEndingEditOverlay {
                     pictograph: isLength ? .lengthen : .moveHorizontal,
                     firstMeasureNumber: range.lowerBound + 1,
                     lastMeasureNumber: range.upperBound + 1,
-                    systemIndex: activeControl.systemIndex)
+                    systemIndex: activeControl.systemIndex,
+                    displayRangeText: numericRange)
             }
         }
-        let rangeCaption = resolvedRange.map {
-            $0.lowerBound == $0.upperBound ? "\($0.lowerBound + 1)" : "\($0.lowerBound + 1)–\($0.upperBound + 1)"
-        }
+        let rangeCaption = resolvedRange.flatMap { references.rangeText(sourceOffsets: $0) }
         return Presentation(controls: controls, candidateSegments: ghosts, coverage: coverage, callout: callout,
             activeMoveSystemIndex: activeMoveSystem, action: dragFeedback?.action,
             rangeCaption: rangeCaption, isDragging: true)

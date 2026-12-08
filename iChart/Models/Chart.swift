@@ -403,6 +403,7 @@ struct Chart: Identifiable, Codable, Hashable {
     }
     var notationReadability: NotationReadabilityPreset
     var repeatWings: Bool
+    var showsMeasureNumbers: Bool
     var pageHandwrittenNotationData: Data?
     var pageHandwrittenNotationCoordinateSpace: PersistentInkCoordinateSpace?
     var freeInkArticulations: [FreeInkArticulation] {
@@ -431,6 +432,17 @@ struct Chart: Identifiable, Codable, Hashable {
     var cloudBackupStatus: ChartCloudBackupStatus
     var createdAt: Date
     var updatedAt: Date
+
+    mutating func setShowsMeasureNumbers(_ shows: Bool) {
+        guard showsMeasureNumbers != shows else { return }
+        showsMeasureNumbers = shows
+        updatedAt = .now
+    }
+
+    /// Display numbering is independent of historical saved measure indexes.
+    func displayedMeasureNumber(for id: UUID) -> Int? {
+        showsMeasureNumbers ? ChartMeasureNumberDisplay.numbers(in: self)[id] : measure(id: id)?.index
+    }
 
     var measures: [Measure] {
         systems.flatMap(\.measures)
@@ -477,6 +489,7 @@ struct Chart: Identifiable, Codable, Hashable {
         customSystemSpacingScale: Double? = nil,
         notationReadability: NotationReadabilityPreset = .standard,
         repeatWings: Bool = false,
+        showsMeasureNumbers: Bool = ChartMeasureNumberDisplay.defaultValue,
         pageHandwrittenNotationData: Data? = nil,
         pageHandwrittenNotationCoordinateSpace: PersistentInkCoordinateSpace? = nil,
         freeInkArticulations: [FreeInkArticulation] = [],
@@ -525,6 +538,7 @@ struct Chart: Identifiable, Codable, Hashable {
         self.customSystemSpacingScale = ChartCustomSystemSpacing.normalizedScale(customSystemSpacingScale)
         self.notationReadability = notationReadability
         self.repeatWings = repeatWings
+        self.showsMeasureNumbers = showsMeasureNumbers
         self.pageHandwrittenNotationData = normalizedPersistentInkDrawingData(pageHandwrittenNotationData)
         self.pageHandwrittenNotationCoordinateSpace = LeadSheetFreeInkDocumentLayoutPolicy.retainedPageCoordinateSpace(
             pageHandwrittenNotationCoordinateSpace,
@@ -580,6 +594,7 @@ struct Chart: Identifiable, Codable, Hashable {
         case customSystemSpacingScale
         case notationReadability
         case repeatWings
+        case showsMeasureNumbers
         case pageHandwrittenNotationData
         case pageHandwrittenNotationCoordinateSpace
         case freeInkArticulations
@@ -649,6 +664,8 @@ struct Chart: Identifiable, Codable, Hashable {
         )
         notationReadability = try container.decodeIfPresent(NotationReadabilityPreset.self, forKey: .notationReadability) ?? .standard
         repeatWings = try container.decodeIfPresent(Bool.self, forKey: .repeatWings) ?? false
+        showsMeasureNumbers = try container.decodeIfPresent(Bool.self, forKey: .showsMeasureNumbers)
+            ?? ChartMeasureNumberDisplay.defaultValue
         pageHandwrittenNotationData = normalizedPersistentInkDrawingData(
             try container.decodeIfPresent(Data.self, forKey: .pageHandwrittenNotationData)
         )

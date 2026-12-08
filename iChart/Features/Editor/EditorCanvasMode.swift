@@ -353,9 +353,9 @@ enum EditorCanvasMode: Hashable {
         case .headerEntry:
             return .init(
                 title: "Write the chart heading",
-                steps: ["Choose Typed or Handwritten. Use the pencil or eraser to write in the page header."],
+                steps: ["Choose Typed or Handwritten. Write with the pencil or eraser. In Handwritten, Convert to Text opens an on-device review before anything changes."],
                 detailsTitle: "Header guide",
-                details: [.init(title: "Typed or handwritten", text: "Typed and Handwritten share one control; the blue half shows the current mode. Typed lets you edit the title, credit, and style note. Choose Keyboard to type, or choose Scribble and tap the field before writing. Apply saves those fields; Cancel leaves them unchanged. Handwritten lets you write directly in the page header. Switching keeps both versions.")]
+                details: [.init(title: "Typed or handwritten", text: "Typed and Handwritten share one control; the blue half shows the current mode. Typed lets you edit the title, credit, and style note. Choose Keyboard to type, or choose Scribble and tap the field before writing. Apply saves those fields; Cancel leaves them unchanged. Handwritten lets you write directly in the page header. In Handwritten, Convert to Text reads a frozen copy on your device. Use as assigns a recognized line to a preview field; edit or combine it, then Apply. Only assigned or edited fields change. Cancel, no-read or an outdated preview keeps the chart unchanged. Original handwriting stays saved; choose Handwritten to show it again. Chart Settings offers Undo Header Conversion until the chart changes. Switching keeps both versions.")]
             )
         case .chordEntry:
             return chordEntryGuidance(layoutStyle: layoutStyle, manualRenderWithPreview: manualRenderWithPreview)
@@ -443,7 +443,7 @@ enum EditorCanvasMode: Hashable {
 
     private static let layoutPlacementGuide = EditorToolGuidanceSection(
         title: "Layout actions",
-        text: "A system is one row of measures. Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows. Tap the left-pointing chevron beside Quick Actions to hide its controls, then the right-pointing chevron to show them again. Hiding the controls gives the chart more room, except at accessibility text sizes in a narrow window, where the tools scroll in their own area and the chart keeps its space. Tap a measure in Select or Measures to see which actions are available."
+        text: "A system is one row of measures. Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows. Tap the left-pointing chevron beside Quick Actions to hide its controls, then the right-pointing chevron to show them again. Hiding the controls gives the chart more room, except at accessibility text sizes in a narrow window, where the tools scroll in their own area and the chart keeps its space. Select a measure in Select or Measures to show its layout actions. They hide when you clear the measure selection or select another object; the other Quick Actions stay available."
     )
 
     private static func measureRowActionsGuide(layoutStyle: ChartLayoutStyle) -> EditorToolGuidanceSection {

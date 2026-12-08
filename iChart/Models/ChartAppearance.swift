@@ -603,13 +603,13 @@ enum EngravingPreset: String, Codable, CaseIterable, Hashable, Identifiable {
     var detailText: String {
         switch self {
         case .compact:
-            return "Tighter spacing for dense lead sheets."
+            return "Smaller notation and lighter lines in a tighter layout."
         case .balanced:
-            return "Default real-book spacing and staff weight."
+            return "Regular notation size and line weight, with moderate spacing."
         case .wide:
-            return "More horizontal room for handwriting and rhythms."
+            return "A roomier layout for notation and handwriting."
         case .bold:
-            return "Heavier staff, barlines, stems, and glyphs."
+            return "Larger notation symbols and heavier lines."
         }
     }
 
@@ -760,5 +760,31 @@ enum LeadSheetBarlineMetrics {
             ? max(CGFloat(0.65), staffSpace * 0.035)
             : max(CGFloat(0.8), staffSpace * 0.05)
         return thinLineWidth / 2 + dotRadius + clearance
+    }
+}
+
+/// Display ordinals follow logical chart order without rewriting saved
+/// measure indexes. Unfinished empty paper targets are writing capacity.
+enum ChartMeasureNumberDisplay {
+    static let defaultValue = false
+
+    static func numbers(in chart: Chart) -> [UUID: Int] {
+        var result: [UUID: Int] = [:]
+        for measure in chart.measures {
+            guard result[measure.id] == nil,
+                  isNumberable(measure,
+                    isPaperWritingPlaceholder: chart.usesPaperMeasureLayout && measure.authoringState == .open)
+            else { continue }
+            result[measure.id] = result.count + 1
+        }
+        return result
+    }
+
+    private static func isNumberable(_ measure: Measure, isPaperWritingPlaceholder: Bool) -> Bool {
+        guard isPaperWritingPlaceholder else { return true }
+        return !measure.chordEvents.isEmpty || !measure.pitchedNoteEvents.isEmpty
+            || measure.rhythmMap?.values.isEmpty == false
+            || measure.handwrittenRhythmicNotationData?.isEmpty == false
+            || !measure.cueTextIDs.isEmpty || !measure.roadmapObjectIDs.isEmpty
     }
 }

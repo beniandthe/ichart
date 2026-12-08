@@ -251,7 +251,7 @@ struct IChartBetaProControls: View {
             }
             Button("Keep Free Pro", role: .cancel) {}
         } message: {
-            Text("Basic can create up to 3 local charts and does not include Projects, cloud backup or Forums. Your existing work stays on this iPad and remains editable. Rejoin free Pro at any time in Settings. This does not cancel Apple billing.")
+            Text("Basic can create up to \(AppEntitlements.recommendedBasicChartLimit) local charts and does not include Projects, cloud backup or Forums. Your existing work stays on this iPad and remains editable. Rejoin free Pro at any time in Settings. This does not cancel Apple billing.")
         }
     }
 }

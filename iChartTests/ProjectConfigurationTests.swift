@@ -1031,8 +1031,11 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(editorText.contains("let selectedBackgroundColor = isDestructive"))
         XCTAssertTrue(editorText.contains("? Color.red"))
         XCTAssertTrue(editorText.contains("IChartEditorOperationOverlay"))
-        XCTAssertTrue(editorText.contains("runEditorOperation(\"Updating page style...\""))
-        XCTAssertTrue(editorText.contains("runEditorOperation(\"Updating engraving...\""))
+        let appearanceText = try String(contentsOf: projectRoot
+            .appendingPathComponent("iChart/Features/Editor/Components/ChartAppearanceSheetView.swift"))
+        XCTAssertTrue(editorText.contains("ChartAppearanceSheetView(chart: $chart"))
+        XCTAssertTrue(appearanceText.contains("applyAppearanceChange(\"Updating page style...\""))
+        XCTAssertTrue(appearanceText.contains("applyAppearanceChange(\"Updating notation...\""))
     }
 
     func testHostedSupportSiteRoutesToRealContactPath() throws {
@@ -1780,8 +1783,8 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(libraryText.contains("Creating \\(layoutName)..."))
         XCTAssertTrue(libraryText.contains("Deleting \\(title)..."))
         XCTAssertTrue(editorText.contains("IChartEditorOperationOverlay"))
-        XCTAssertTrue(editorText.contains("Updating page style..."))
-        XCTAssertTrue(editorText.contains("Updating engraving..."))
+        XCTAssertTrue(appearanceSheetText.contains("Updating page style..."))
+        XCTAssertTrue(appearanceSheetText.contains("Updating notation..."))
         XCTAssertTrue(editorText.contains("onOperationStarted: showEditorOperation"))
         XCTAssertTrue(setupSheetText.contains("ChartSetupOperationOverlay"))
         XCTAssertTrue(setupSheetText.contains("Creating blank page..."))

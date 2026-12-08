@@ -326,9 +326,6 @@ final class KeyboardOnlyInputUITests: XCTestCase {
     @MainActor
     private func openHeader(in app: XCUIApplication) {
         app.buttons["editor-document-settings"].tap()
-        let header = app.buttons["document-settings-header"]
-        XCTAssertTrue(header.waitForExistence(timeout: 5))
-        header.tap()
         let typed = app.buttons["document-settings-header-typed"]
         XCTAssertTrue(typed.waitForExistence(timeout: 5))
         typed.tap()

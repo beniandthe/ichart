@@ -39,6 +39,18 @@ enum MeasureLayoutAction: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
+/// Layout shortcuts follow an explicit live measure selection. The authoring
+/// fallback used by Add Bar is intentionally not an input to this policy.
+enum MeasureLayoutSelectionPolicy {
+    static func targetID(in chart: Chart, mode: EditorCanvasMode,
+                         selectedMeasureID: UUID?, hasSelectedRenderedObject: Bool) -> UUID? {
+        guard mode == .browse || mode == .measureEdit,
+              !hasSelectedRenderedObject, let selectedMeasureID,
+              chart.measure(id: selectedMeasureID) != nil else { return nil }
+        return selectedMeasureID
+    }
+}
+
 struct MeasureLayoutActionAvailability: Equatable {
     let isEnabled: Bool
     let reason: String?
@@ -151,6 +163,7 @@ struct MeasureLayoutActionOption: Identifiable {
 struct MeasureLayoutActionsView<SidebarActions: View>: View {
     let options: [MeasureLayoutActionOption]
     let inLeftMargin: Bool
+    var showsMeasureActions = true
     let onSelect: (MeasureLayoutAction) -> Void
     @ViewBuilder let sidebarActions: () -> SidebarActions
 
@@ -191,7 +204,11 @@ struct MeasureLayoutActionsView<SidebarActions: View>: View {
                     EditorPictographLabel(title: title)
                         .scaleEffect(0.6)
                         .frame(width: 32, height: 24)
-                    Text(title)
+                    // Keep the paper frame stable when a shorter contextual
+                    // label (Fill Row) replaces the usual action name.
+                    Text(option.action.title())
+                        .hidden()
+                        .overlay { Text(title) }
                         .frame(maxWidth: .infinity)
                 }
                     .font(.caption.weight(.semibold))
@@ -202,7 +219,12 @@ struct MeasureLayoutActionsView<SidebarActions: View>: View {
                     .padding(.vertical, 5)
                     .frame(maxWidth: .infinity, minHeight: EditorCommandLayoutPolicy.minimumTapTarget)
             }
-            .disabled(!option.availability.isEnabled)
+            .disabled(!showsMeasureActions || !option.availability.isEnabled)
+            // Retain only the layout footprint; hidden controls cannot receive
+            // touches or VoiceOver focus. Sidebar tools remain visible.
+            .opacity(showsMeasureActions ? 1 : 0)
+            .allowsHitTesting(showsMeasureActions)
+            .accessibilityHidden(!showsMeasureActions)
             .accessibilityLabel(title)
             .accessibilityHint(option.availability.reason
                 ?? option.action.explanation(isOnlyMeasureInRow: option.isOnlyMeasureInRow))

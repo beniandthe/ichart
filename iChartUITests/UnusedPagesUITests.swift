@@ -53,7 +53,7 @@ final class UnusedPagesUITests: XCTestCase {
                 requireHittable(documentTitle, in: app)
                 documentTitle.tap()
                 let menu = app.descendants(matching: .any)
-                    .matching(identifier: "editor-document-settings-popover").firstMatch
+                    .matching(identifier: "chart-settings-list").firstMatch
                 XCTAssertTrue(menu.waitForExistence(timeout: 5))
                 XCTAssertTrue(app.staticTexts["Choose Done before changing other document settings."]
                     .waitForExistence(timeout: 5))
@@ -254,7 +254,7 @@ final class UnusedPagesUITests: XCTestCase {
         requireHittable(title, in: app)
         title.tap()
         let menu = app.descendants(matching: .any)
-            .matching(identifier: "editor-document-settings-popover").firstMatch
+            .matching(identifier: "chart-settings-list").firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         let action = app.buttons[identifier]
         for _ in 0..<5 {

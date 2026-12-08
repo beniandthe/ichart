@@ -1,6 +1,6 @@
 import XCTest
 
-/// Exercises the normal title-menu route in the app's separate process.
+/// Exercises the normal Chart Settings route in the app's separate process.
 /// Run only on a disposable Simulator: the existing editor preview launch
 /// argument seeds synthetic charts. Reopening below does not relaunch/reseed.
 final class CustomSystemSpacingUITests: XCTestCase {
@@ -74,7 +74,7 @@ final class CustomSystemSpacingUITests: XCTestCase {
         requireHittable(title, in: app)
         title.tap()
         let menu = app.descendants(matching: .any)
-            .matching(identifier: "editor-document-settings-popover").firstMatch
+            .matching(identifier: "chart-settings-list").firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         let spacing = app.buttons["document-settings-spacing"]
         // The ordinary menu scrolls on smaller editor windows. Scroll its

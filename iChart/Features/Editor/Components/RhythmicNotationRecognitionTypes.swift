@@ -13,8 +13,8 @@ enum RhythmicNotationQuantizationError: LocalizedError, Hashable {
 
     var userFacingMessage: String {
         switch self {
-        case .unsupportedSymbol(let index):
-            return "Measure \(index + 1) contains a rhythm symbol that couldn’t be matched yet. The measure is still selected so you can adjust or rewrite it."
+        case .unsupportedSymbol:
+            return "This measure contains a rhythm symbol that couldn’t be matched yet. The measure is still selected so you can adjust or rewrite it."
         case .underfilled(let expectedBeats, let actualBeats):
             return "This rhythm only adds up to \(formattedBeats(actualBeats)) beats, but the measure needs \(formattedBeats(expectedBeats)). The measure is still selected so you can adjust or rewrite it."
         case .overflow(let expectedBeats, let actualBeats):

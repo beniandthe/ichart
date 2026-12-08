@@ -132,7 +132,9 @@ struct ChordDraftEndingReviewSheet: View {
                     if !request.blockingBarlines.isEmpty {
                         Text("Tap a mark or Back to Writing to find it on the chart. Your ending ink stays on the chart.")
                     } else if request.availableMeasureCount > 0 {
-                        Text("Measure numbers include the barlines in the current draft.")
+                        Text(request.measureReferenceTitles == nil
+                            ? "Measure numbers include the barlines in the current draft."
+                            : "References include the current draft barlines. Writing targets are unfinished writing areas.")
                     }
                 }
 
@@ -225,6 +227,9 @@ struct ChordDraftEndingReviewSheet: View {
     }
 
     private func blockerTitle(_ barline: DraftBarline) -> String {
+        if let reference = request.sourceMeasureReferences[barline.measureID] {
+            return "\(barline.kind.displayName) near \(reference.lowercased())"
+        }
         if let index = request.measureIDs.firstIndex(of: barline.measureID) {
             return "\(barline.kind.displayName) near measure \(index + 1)"
         }
@@ -242,7 +247,12 @@ struct ChordDraftEndingReviewSheet: View {
     }
 
     private func measureRangeText(_ range: ClosedRange<Int>) -> String {
-        range.lowerBound == range.upperBound
+        if let titles = request.measureReferenceTitles,
+           titles.indices.contains(range.lowerBound - 1), titles.indices.contains(range.upperBound - 1) {
+            let first = titles[range.lowerBound - 1], last = titles[range.upperBound - 1]
+            return range.lowerBound == range.upperBound ? first : "\(first) – \(last)"
+        }
+        return range.lowerBound == range.upperBound
             ? "Measure \(range.lowerBound)"
             : "Measures \(range.lowerBound)–\(range.upperBound)"
     }
@@ -252,7 +262,9 @@ struct ChordDraftEndingReviewSheet: View {
             Text("Choose").tag(nil as Int?)
             if request.availableMeasureCount > 0 {
                 ForEach(1...request.availableMeasureCount, id: \.self) { index in
-                    Text("Measure \(index)").tag(Optional(index))
+                    Text(request.measureReferenceTitles.flatMap { titles in
+                        titles.indices.contains(index - 1) ? titles[index - 1] : nil
+                    } ?? "Measure \(index)").tag(Optional(index))
                 }
             }
         }

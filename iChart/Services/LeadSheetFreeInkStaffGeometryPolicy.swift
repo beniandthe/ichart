@@ -25,12 +25,18 @@ enum LeadSheetFreeInkStaffGeometryPolicy {
             return space
         }
 
+        // Historical source recovery needs musical/writing geometry only.
+        // Number decoration itself asks for recovered source ink obstacles;
+        // allowing it on these probe layouts would re-enter this recovery.
+        // This copy is never written back to the chart or its source ledger.
+        var geometryChart = chart
+        geometryChart.showsMeasureNumbers = false
         var matches = [(preset: EngravingPreset, anchors: [PersistentInkMeasureAnchor])]()
         for preset in EngravingPreset.allCases {
             if let authoredPreset = space.engravingPreset, authoredPreset != preset {
                 continue
             }
-            var candidateChart = chart
+            var candidateChart = geometryChart
             candidateChart.engravingPreset = preset
             let layout = LeadSheetPageLayoutEngine.pageLayout(
                 for: candidateChart,
@@ -64,7 +70,7 @@ enum LeadSheetFreeInkStaffGeometryPolicy {
             return matches.isEmpty ? historicalReservedRhythmSpace(space, chart: chart) : space
         }
         if match.preset == chart.engravingPreset {
-            let currentLayout = LeadSheetPageLayoutEngine.pageLayout(for: chart,
+            let currentLayout = LeadSheetPageLayoutEngine.pageLayout(for: geometryChart,
                 pageSize: CGSize(width: canvasWidth,
                     height: LeadSheetFreeInkDocumentLayoutPolicy.portraitPageHeight))
             let current = Dictionary(staffAnchors(in: currentLayout).map { ($0.measureID, $0) },

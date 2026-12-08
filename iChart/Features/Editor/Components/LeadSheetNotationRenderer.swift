@@ -1062,6 +1062,15 @@ struct LeadSheetNotationRenderer {
         )
     }
 
+    func measureNumberLayouts(for system: LeadSheetSystemLayout) -> [LeadSheetMeasureNumberLayout] {
+        guard chart.showsMeasureNumbers else { return [] }
+        if let labels = system.measureNumberLabels { return labels }
+        let paintedChords = system.measures.flatMap { fittedChordLayouts($0.chordLayouts) }
+            .map { chordPaintedBounds(for: $0) }
+        return LeadSheetMeasureNumberLayoutPolicy.layouts(for: system, chart: chart,
+            extraOccupiedFrames: paintedChords)
+    }
+
     func drawStaffLines(for system: LeadSheetSystemLayout) {
         let staffSpace = system.staffSpace
         let horizontalSpan = LeadSheetStaffLineGeometry.horizontalSpan(
@@ -1075,6 +1084,13 @@ struct LeadSheetNotationRenderer {
             path.lineWidth = style.staffLineWidth(staffSpace: staffSpace)
             style.inkColor.withAlphaComponent(style.staffLineAlpha).setStroke()
             path.stroke()
+        }
+        // Editor, PDF export and their previews already share this paint
+        // seam. Numbers add no staff or measure spacing and own no source ink.
+        for number in measureNumberLayouts(for: system) {
+            drawText(number.text, in: number.frame,
+                font: style.metadataFont(size: LeadSheetMeasureNumberLayoutPolicy.fontSize(for: chart)),
+                color: style.inkColor.withAlphaComponent(0.75))
         }
     }
 

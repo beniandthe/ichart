@@ -126,7 +126,7 @@ struct IChartSubscriptionEntitlement: Codable, Hashable {
     var detailText: String {
         switch status {
         case .basic:
-            return "Create up to 3 local charts. Keep editing and exporting all your saved charts."
+            return "Create up to \(AppEntitlements.recommendedBasicChartLimit) local charts. Keep editing and exporting all your saved charts."
         case .proActive:
             if willAutoRenew == false, let accessEndsAt {
                 return "Pro remains active until \(accessEndsAt.formatted(date: .abbreviated, time: .omitted)). Cloud backup, restore, and Forum participation stay available until then."

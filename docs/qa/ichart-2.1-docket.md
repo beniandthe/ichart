@@ -13,6 +13,16 @@ The Build 239/240 source, artifacts and backups are preserved separately.
 Build 240's physical default/slider acceptance remains pending; moving on to
 new tickets is not recorded as an explicit pass of that matrix.
 
+## December 8 batching instruction
+
+The user explicitly held the Build 249 iPad install and requested all remaining
+source edits before one combined build and verification phase. The prior
+saved-work/install question is superseded. No per-ticket rebuild, signing,
+Simulator run, install, or cache cleanup is part of this source batch. Existing
+Build 249 receipts certify only clean `b2c578f1e7de98ee2b1a70352dd8eea2dfb22ebf`;
+they do not certify the later combined edits. See
+[the batch scope and deferred checks](2.1-source-batch-20261208.md).
+
 ## Order and status
 
 | Order | Ticket | Scope | Status |
@@ -21,14 +31,14 @@ new tickets is not recorded as an explicit pass of that matrix.
 | 2 | FIX-071 | Chord-box-attached resize handles and consistent selection | Attached Build 243 controls accepted; closed December 7, 2026 |
 | 3 | FIX-072 | Fit imported chords within their actual measures | Build 245 reported row-width edge case accepted; closed December 7, 2026 |
 | 4 | FIX-073 | Select and delete chart pages | Build 247 selective page deletion accepted; closed December 7, 2026 |
-| 5 | FIX-074 | Keyboard-only chord editing and search | Implemented; private iPad retest pending |
-| 6 | FIX-075 | Show measure Quick Actions only for a real selection | Selection and layout audit complete |
-| 7 | FIX-076 | Increase Basic creation capacity from three to five | Rule and copy locations identified |
-| 8 | FIX-077 | Give chart settings a named, discoverable space | UI design and entry-path audit |
-| 9 | FIX-078 | Make engraving choices distinguishable or simplify them | Existing effects confirmed; comparison needed |
-| 10 | FIX-079 | Optional measure numbers | New saved display setting |
-| 11 | FIX-080 | Convert handwritten headers to editable typed text | Offline recognition and OS compatibility investigation |
-| 12 | FIX-081 | Optional handwriting neatness while writing | Feasibility prototype; Notes parity unproved |
+| 5 | FIX-074 | Keyboard-only chord editing and search | Implemented; held for combined verification |
+| 6 | FIX-075 | Show measure Quick Actions only for a real selection | Source implemented; combined verification pending |
+| 7 | FIX-076 | Increase Basic creation capacity from three to five | Source implemented; takes effect when 2.1 ships |
+| 8 | FIX-077 | Give chart settings a named, discoverable space | Source implemented; combined verification pending |
+| 9 | FIX-078 | Make engraving choices distinguishable or simplify them | Source implemented; combined preview/export comparison pending |
+| 10 | FIX-079 | Optional measure numbers | Source implemented; combined geometry/persistence verification pending |
+| 11 | FIX-080 | Convert handwritten headers to editable typed text | Source implemented; OCR/transaction/UI verification pending |
+| 12 | FIX-081 | Optional handwriting neatness while writing | Feasibility recorded; cleanup feature remains open, prototype not integrated |
 
 FIX-070 and FIX-071 address editing correctness before appearance changes.
 The smaller keyboard, selection and Basic-capacity changes may be prepared
@@ -187,7 +197,7 @@ and [the preserved 246 evidence](fix-073-delete-unused-pages.md).
 
 ## FIX-074 — Keyboard-only chord editing and search
 
-**Implemented — private Build 249 retest pending.** See [scope and verification](fix-074-keyboard-input.md).
+**Implemented — held for the combined 2.1 verification phase.** See [scope and verification](fix-074-keyboard-input.md).
 
 Add a per-field input policy to the shared typed input component. Chord edit,
 Write & Render correction/review and PDF chord correction use keyboard input
@@ -278,15 +288,14 @@ on its staff and preserve manual geometry. Update settings copy and How To.
 ## FIX-079 — Measure Numbers
 
 Add a per-chart Measure Numbers display toggle in Chart Settings, initially off
-for existing charts. Number actual measures in logical chart order. Exclude
+for existing charts. Number actual measures consecutively in logical chart order without changing their saved indexes. Exclude
 uncommitted writing placeholders and virtual continuation targets; layout alone
 must not create numbers or alter the musical sequence.
 
 **Acceptance.** Insert/delete/move/merge/repeat and pagination, both styles,
 save/reopen, editor/PDF parity and readable placement around endings, cues,
 form marks and key signatures. Treat numbering as a display layer: toggling it
-must not move staff systems or ink. Use the existing measure index and shared
-painting path, with backward-compatible decoding.
+must not move staff systems or ink. Use a derived display ordinal and the shared painting path, with backward-compatible decoding. Keep selection and action references aligned with the displayed number.
 
 ## FIX-080 — Handwritten Header to Text
 
@@ -352,8 +361,7 @@ accepted. Build 244 imported-chord fitting and its evidence remain retained.
 FIX-072 is closed after Build 245 verification and acceptance of the reported
 row-width edge case. FIX-073 is closed after Build 247 verification and user acceptance of selective
 page deletion; the Build 248 toolbar follow-up is accepted. FIX-074 keyboard-only
-chord editing and search is implemented for private Build 249 retesting. Other docket entries retain their
-recorded status. See `docs/qa/fix-072-import-chord-fitting.md`,
+chord editing and search is implemented and held for the combined source batch. FIX-075 through FIX-080 have source implementations awaiting combined verification. FIX-081 remains an open cleanup feature; its private geometric prototype is not integrated or advertised. No new source-only work is recorded as a runtime or physical pass. See `docs/qa/fix-072-import-chord-fitting.md`,
 `docs/qa/fix-072-import-row-width-245.md` and
 `docs/qa/fix-073-delete-unused-pages.md`.
 

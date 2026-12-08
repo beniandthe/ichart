@@ -4,6 +4,31 @@ import XCTest
 @testable import iChart
 
 final class MeasureLayoutActionGuidanceTests: XCTestCase {
+    func testLayoutActionsNeedAnExplicitLiveMeasureRatherThanAnAuthoringFallback() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let chart = Chart.blank(title: "Selection policy", measureCount: 2, layoutStyle: style)
+            let id = try XCTUnwrap(chart.measures.first?.id)
+            for mode in [EditorCanvasMode.browse, .measureEdit] {
+                XCTAssertNil(MeasureLayoutSelectionPolicy.targetID(in: chart, mode: mode,
+                    selectedMeasureID: nil, hasSelectedRenderedObject: false))
+                XCTAssertNil(MeasureLayoutSelectionPolicy.targetID(in: chart, mode: mode,
+                    selectedMeasureID: UUID(), hasSelectedRenderedObject: false))
+                XCTAssertNil(MeasureLayoutSelectionPolicy.targetID(in: chart, mode: mode,
+                    selectedMeasureID: id, hasSelectedRenderedObject: true))
+                XCTAssertEqual(MeasureLayoutSelectionPolicy.targetID(in: chart, mode: mode,
+                    selectedMeasureID: id, hasSelectedRenderedObject: false), id)
+            }
+            for mode in [EditorCanvasMode.chordEntry, .freeHand, .textEdit, .headerEntry] {
+                XCTAssertNil(MeasureLayoutSelectionPolicy.targetID(in: chart, mode: mode,
+                    selectedMeasureID: id, hasSelectedRenderedObject: false))
+            }
+            var removed = chart
+            removed.systems.removeAll()
+            XCTAssertNil(MeasureLayoutSelectionPolicy.targetID(in: removed, mode: .measureEdit,
+                selectedMeasureID: id, hasSelectedRenderedObject: false))
+        }
+    }
+
     func testAvailabilityUsesOwningPredicatesInBothLayouts() throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             var chart = Chart.blank(title: "Layout actions", measureCount: 8, layoutStyle: style)

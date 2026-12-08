@@ -502,29 +502,9 @@ struct EditorView: View {
 
     private static let showsChordFixtureCaptureTools = false
 
-    private enum DocumentSettingsMenuPage: Equatable {
-        case root, header, key, chartKey, measureKey, instrument, transpose, style, engraving
-
-        var title: String {
-            switch self {
-            case .root: "Document Settings"
-            case .header: "Header"
-            case .key: "Key"
-            case .chartKey: "Chart Key"
-            case .measureKey: "Key Change at Selected Measure"
-            case .instrument: "Instrument"
-            case .transpose: "Transpose"
-            case .style: "Style"
-            case .engraving: "Engraving"
-            }
-        }
-
-        var parent: Self {
-            switch self {
-            case .chartKey, .measureKey: .key
-            default: .root
-            }
-        }
+    private enum ChartSettingsPanel: String, Identifiable {
+        case settings, pitch, pageStyle
+        var id: String { rawValue }
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -538,12 +518,18 @@ struct EditorView: View {
     @State private var showingExportAlert = false
     @State private var showingSetupSheet = false
     @State private var showingHeaderSheet = false
+    @State private var headerTextConversionSnapshot: HeaderTextConversionSnapshot?
+    @State private var headerTextConversionMessage: String?
+    @State private var showsHeaderTextConversionAlert = false
+    @State private var headerTextConversionUndo: HeaderTextConversionUndo?
     @State private var showingTypographySheet = false
     @State private var showingNotationReadabilitySheet = false
     @State private var showingCustomSystemSpacingPreview = false
     @State private var showingUnusedPagesReview = false
     @State private var unusedPageCanvasCoordinator = UnusedPageCanvasCoordinator()
-    @State private var documentSettingsMenuPage: DocumentSettingsMenuPage = .root
+    @State private var chartSettingsPanel: ChartSettingsPanel?
+    @State private var pendingChartSettingsAction: String?
+    @State private var chartSettingsSourceID: UUID?
     @State private var endingEditorRequest: EndingEditorRequest?
     @State private var repeatTargetChoice: RepeatTargetChoice?
     @State private var repeatEndingToRemove: RoadmapObject?
@@ -674,6 +660,11 @@ struct EditorView: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(freeInkArticulationMessage)
+            }
+            .alert("Header Conversion", isPresented: $showsHeaderTextConversionAlert) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(headerTextConversionMessage ?? "Your current chart is unchanged.")
             }
             .confirmationDialog(
                 "Clear draft ink?",
@@ -807,8 +798,20 @@ struct EditorView: View {
                 onOperationFinished: clearEditorOperation
             )
         }
+        .sheet(item: $chartSettingsPanel, onDismiss: handleChartSettingsDismissed) { panel in
+            chartSettingsPanelContent(panel)
+        }
         .sheet(isPresented: $showingHeaderSheet) {
             ChartHeaderSheetView(chart: $chart)
+        }
+        .sheet(item: $headerTextConversionSnapshot) { snapshot in
+            HeaderTextConversionReviewSheet(chart: $chart, snapshot: snapshot) { undo in
+                headerTextConversionUndo = undo
+                headerTextConversionMessage = nil
+                // Typed is no longer a live header-ink session. Keep the
+                // original archive saved without showing/editing it over text.
+                activateSelectTool(clearsMeasureSelection: true)
+            }
         }
         .sheet(isPresented: $showingTypographySheet) {
             ChartTypographySheetView(chart: $chart,
@@ -1199,49 +1202,29 @@ struct EditorView: View {
                 }
                 .frame(width: columnWidth, alignment: .leading)
 
-                EditorToolActionMenu(menuIdentifier: "editor-document-settings-popover", onPresent: {
-                    documentSettingsMenuPage = .root
-                }) {
-                    if documentSettingsMenuPage == .root && HandwritingPersonalizationProductPolicy.isAvailable {
-                        personalHandwritingMenuButton
-                        Divider()
-                    }
-                    if canvasMode.locksDocumentActions {
-                        Text("Choose Done before changing other document settings.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 10)
-                    }
-
-                    Group {
-                        pageToolMenuContent
-                    }
-                    .environment(\.editorToolMenuUsesReadableCommands, true)
-                    .disabled(
-                        !EditorCommandLayoutPolicy.canActivate(
-                            .documentSettings,
-                            chartIsReady: chart.hasCompletedInitialSetup,
-                            from: canvasMode
-                        )
-                    )
+                Button {
+                    pendingChartSettingsAction = nil
+                    chartSettingsSourceID = chart.id
+                    chartSettingsPanel = .settings
                 } label: {
-                    HStack(spacing: 5) {
+                    VStack(spacing: 2) {
                         Text(chart.title)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
-
-                        Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.bold))
+                            .font(.headline.weight(.semibold))
+                        Text("Chart Settings")
+                            .font(.caption2.weight(.medium))
                             .foregroundStyle(.secondary)
                     }
-                    .font(.headline.weight(.semibold))
                     .padding(.horizontal, 10)
                     .frame(width: columnWidth)
                     .frame(minHeight: EditorCommandLayoutPolicy.minimumTapTarget)
                     .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
                     .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Document settings for \(chart.title)")
+                .buttonStyle(.iChartTapFeedback)
+                .accessibilityLabel("Chart Settings for \(chart.title)")
+                .accessibilityHint("Open header, key, appearance and page settings for this chart.")
                 .accessibilityIdentifier("editor-document-settings")
 
                 Button {
@@ -1499,8 +1482,10 @@ struct EditorView: View {
             if chart.hasCompletedInitialSetup {
                 EditorToolGuidanceView(
                     guidance: activeToolGuidance,
-                    reservedGuidance: canvasMode == .chordEntry ? defaultToolGuidance : nil,
+                    reservedGuidance: (canvasMode == .chordEntry || canvasMode == .browse || canvasMode == .measureEdit)
+                        ? defaultToolGuidance : nil,
                     statusMessage: canvasMode == .chordEntry ? chordRenderStatus : nil,
+                    reservesContextSpace: canvasMode == .browse || canvasMode == .measureEdit,
                     onGuidePresentationChanged: handleToolGuidePresentationChanged
                 )
                 .frame(maxWidth: minWidth, alignment: .center)
@@ -1572,233 +1557,159 @@ struct EditorView: View {
             && chart.layoutStyle.profile.allowsRhythmicNotationInk
     }
 
-    private var personalHandwritingMenuButton: some View {
-        let captureActive = HandwritingPersonalizationProductPolicy.isAvailable
-            && PersonalInkEvaluationStore.shared.context(chartID: chart.id) != nil
-        return EditorToolMenuRow(captureActive ? "Saved Chart Test" : "My Handwriting",
-            systemImage: "hand.draw", identifier: "personal.open") {
-            guard HandwritingPersonalizationProductPolicy.isAvailable else { return }
+    private var canChangeChartSettings: Bool {
+        EditorCommandLayoutPolicy.canActivate(.documentSettings,
+            chartIsReady: chart.hasCompletedInitialSetup, from: canvasMode)
+    }
+
+    private var chartSettingsSections: [ChartSettingsSection] {
+        let canChange = canChangeChartSettings
+        let unavailable = canChange ? nil : "Choose Done before changing other document settings."
+        func entry(_ id: String, _ title: String, value: String? = nil, detail: String,
+                   image: String, requiresSetup: Bool = false, role: ButtonRole? = nil,
+                   disclosure: Bool = true) -> ChartSettingsEntry {
+            let ready = !requiresSetup || chart.hasCompletedInitialSetup
+            return ChartSettingsEntry(id: id, title: title, value: value, detail: detail,
+                systemImage: image, isEnabled: canChange && ready,
+                disabledReason: unavailable ?? (ready ? nil : "Complete chart setup first."),
+                role: role, showsDisclosureIndicator: disclosure)
+        }
+        var header = [
+            entry("document-settings-header-typed", "Typed Header",
+                value: chart.headerInputMode == .typed ? "In use" : "Saved separately",
+                detail: "Edit the title, credit and style note as text. Keeps your handwritten version.", image: "textformat"),
+            entry("document-settings-header-handwritten", "Handwritten Header",
+                value: chart.headerInputMode == .handwritten ? "In use" : "Saved separately",
+                detail: "Write in the header with Apple Pencil, or convert its handwriting to editable text.", image: "pencil")
+        ]
+        if let undo = headerTextConversionUndo, chart == undo.expectedAfter {
+            header.append(entry("document-settings-header-undo-conversion", "Undo Header Conversion",
+                detail: "Restore the previous typed fields and header mode. Available until this chart changes.",
+                image: "arrow.uturn.backward", disclosure: false))
+        }
+        if chart.pageHandwrittenHeaderData != nil {
+            header.append(entry("document-settings-header-clear", "Clear Handwritten Header",
+                detail: "Remove the saved header handwriting. Typed fields stay saved.", image: "trash",
+                role: .destructive, disclosure: false))
+        }
+        var pages: [ChartSettingsEntry] = []
+        if !chart.hasCompletedInitialSetup {
+            pages.append(entry("document-settings-setup", "Finish Chart Setup",
+                detail: "Choose the sheet style and starting chart details.", image: "doc.text"))
+        }
+        pages += [
+            entry("document-settings-add-page", "Add Page", detail: "Add more writing space at the end.",
+                image: "doc.badge.plus", requiresSetup: true, disclosure: false),
+            entry("document-settings-delete-unused-pages", "Delete Pages…",
+                detail: "Tap page previews to select the pages to remove, then review and confirm.",
+                image: "trash", requiresSetup: true)
+        ]
+        var sections = [
+            ChartSettingsSection(id: "header", title: "Header", entries: header),
+            ChartSettingsSection(id: "pitch", title: "Key & Transposition", entries: [
+                entry("document-settings-key", "Key & Transposition",
+                    value: "\(chart.displayedDocumentKey.compactDisplayText) · \(chart.defaultTranspositionView.displayText)",
+                    detail: "Change keys or chord pitches, or choose an instrument view.", image: "music.note")
+            ]),
+            ChartSettingsSection(id: "appearance", title: "Appearance", entries: [
+                entry("document-settings-style", "Page Style", value: chart.stylePreset.sheetDisplayText(for: chart.layoutStyle),
+                    detail: "Choose the paper surface for this chart.", image: "paintpalette"),
+                entry("document-settings-fonts", "Fonts", value: chart.notationFont.displayText,
+                    detail: "Choose the text, chord and notation fonts. Pro fonts show their access requirements.", image: "textformat"),
+                entry("document-settings-engraving", "Notation Size & Weight", value: chart.engravingPreset.displayText,
+                    detail: "Compare symbol size, line weight, repeat marks and horizontal spacing in the preview.", image: "slider.horizontal.3"),
+                entry("document-settings-spacing", "System Spacing",
+                    detail: "Use a live page preview and slider to fit more rows or give them more room.", image: "arrow.up.and.down"),
+                entry("document-settings-measure-numbers", "Measure Numbers", value: chart.showsMeasureNumbers ? "On" : "Off",
+                    detail: "Number actual measures in chart order. Tap to turn \(chart.showsMeasureNumbers ? "off" : "on"). Staff positions stay fixed.",
+                    image: "number", requiresSetup: true, disclosure: false)
+            ]),
+            ChartSettingsSection(id: "pages", title: "Pages", entries: pages)
+        ]
+        if HandwritingPersonalizationProductPolicy.isAvailable {
+            let captureActive = PersonalInkEvaluationStore.shared.context(chartID: chart.id) != nil
+            sections.append(ChartSettingsSection(id: "handwriting", title: "Handwriting", entries: [
+                ChartSettingsEntry(id: "personal.open", title: captureActive ? "Saved Chart Test" : "My Handwriting",
+                    detail: "Open the handwriting tools available for this chart.", systemImage: "hand.draw",
+                    isEnabled: canChange || captureActive)
+            ]))
+        }
+        return sections
+    }
+
+    @ViewBuilder
+    private func chartSettingsPanelContent(_ panel: ChartSettingsPanel) -> some View {
+        switch panel {
+        case .settings:
+            ChartSettingsSheetView(sections: chartSettingsSections,
+                onSelect: handleChartSettingSelected, onClose: { chartSettingsPanel = nil })
+        case .pitch:
+            ChartPitchSettingsSheetView(chart: $chart, selectedMeasureID: sidebarMeasureTargetID) { measureID in
+                selectedMeasureID = measureID
+                selectedNoteSelection = nil
+            }
+        case .pageStyle:
+            ChartAppearanceSheetView(chart: $chart, panel: .documentStyle,
+                premiumFontAccess: { store.entitlements.canUsePremiumFonts })
+        }
+    }
+
+    private func handleChartSettingSelected(_ identifier: String) {
+        guard chartSettingsSourceID == chart.id,
+              chartSettingsSections.flatMap(\.entries).contains(where: { $0.id == identifier && $0.isEnabled }) else { return }
+        if identifier == "document-settings-measure-numbers" {
+            chart.setShowsMeasureNumbers(!chart.showsMeasureNumbers)
+            return
+        }
+        pendingChartSettingsAction = identifier
+        chartSettingsPanel = nil
+    }
+
+    private func handleChartSettingsDismissed() {
+        guard let identifier = pendingChartSettingsAction else { return }
+        pendingChartSettingsAction = nil
+        guard chartSettingsSourceID == chart.id,
+              chartSettingsSections.flatMap(\.entries).contains(where: { $0.id == identifier && $0.isEnabled }) else { return }
+        switch identifier {
+        case "document-settings-setup":
+            activateSelectTool(clearsMeasureSelection: true)
+            showingSetupSheet = true
+        case "document-settings-header-typed":
+            activateSelectTool(clearsMeasureSelection: true)
+            chart.setHeaderInputMode(.typed)
+            showingHeaderSheet = true
+        case "document-settings-header-handwritten":
+            activateHeaderWritingTool()
+        case "document-settings-header-undo-conversion":
+            handleUndoHeaderTextConversion()
+        case "document-settings-header-clear":
+            activateSelectTool(clearsMeasureSelection: true)
+            chart.setPageHandwrittenHeaderDrawing(nil)
+        case "document-settings-key":
+            activateSelectTool(clearsMeasureSelection: false)
+            chartSettingsPanel = .pitch
+        case "document-settings-style":
+            activateSelectTool(clearsMeasureSelection: true)
+            chartSettingsPanel = .pageStyle
+        case "document-settings-fonts":
+            activateSelectTool(clearsMeasureSelection: true)
+            showingTypographySheet = true
+        case "document-settings-engraving":
+            activateSelectTool(clearsMeasureSelection: true)
+            showingNotationReadabilitySheet = true
+        case "document-settings-spacing":
+            showingCustomSystemSpacingPreview = true
+        case "document-settings-add-page":
+            handleAddPageTapped()
+        case "document-settings-delete-unused-pages":
+            handleReviewUnusedPagesTapped()
+        case "personal.open":
+            let captureActive = PersonalInkEvaluationStore.shared.context(chartID: chart.id) != nil
             personalHandwritingStartsWithEvaluation = captureActive
             showingPersonalHandwriting = true
             offeredPersonalHandwriting = true
+        default: break
         }
-        .disabled(!HandwritingPersonalizationProductPolicy.isAvailable
-            || (canvasMode.locksDocumentActions && !captureActive))
-    }
-
-    private func documentSettingsNavigationRow(
-        _ title: String, systemImage: String, page: DocumentSettingsMenuPage, identifier: String
-    ) -> some View {
-        let pictograph: EditorActionPictograph
-        switch page {
-        case .header: pictograph = .header
-        case .key, .chartKey, .measureKey: pictograph = .keySignature
-        case .instrument: pictograph = .systemSymbol("pianokeys")
-        case .transpose: pictograph = .transpose
-        case .style: pictograph = .appearance
-        case .engraving: pictograph = .engraving
-        case .root: pictograph = .systemSymbol(systemImage)
-        }
-        let valueText: String?
-        switch page {
-        case .key: valueText = chart.displayedDocumentKey.compactDisplayText
-        case .instrument: valueText = chart.defaultTranspositionView.displayText
-        default: valueText = nil
-        }
-        return EditorToolMenuRow(title, systemImage: systemImage, pictograph: pictograph, valueText: valueText,
-            identifier: identifier, dismissesMenu: false, showsDisclosureIndicator: true) {
-            documentSettingsMenuPage = page
-        }
-    }
-
-    @ViewBuilder
-    private var pageToolMenuContent: some View {
-        if documentSettingsMenuPage != .root {
-            EditorToolMenuRow("Back", systemImage: "chevron.left", identifier: "document-settings-back",
-                dismissesMenu: false) {
-                documentSettingsMenuPage = documentSettingsMenuPage.parent
-            }
-            EditorToolMenuHeading(documentSettingsMenuPage.title)
-        }
-
-        switch documentSettingsMenuPage {
-        case .root:
-            EditorToolMenuHeading("Chart Details")
-            if !chart.hasCompletedInitialSetup {
-                EditorToolMenuRow("Setup", systemImage: "doc.text", identifier: "document-settings-setup") {
-                    activateSelectTool(clearsMeasureSelection: true)
-                    showingSetupSheet = true
-                }
-            }
-            EditorToolMenuRow("Add Page", systemImage: "doc.badge.plus", identifier: "document-settings-add-page",
-                action: handleAddPageTapped)
-                .disabled(!chart.hasCompletedInitialSetup || canvasMode.locksDocumentActions)
-            EditorToolMenuRow("Delete Pages…", systemImage: "trash",
-                identifier: "document-settings-delete-unused-pages", action: handleReviewUnusedPagesTapped)
-                .disabled(!chart.hasCompletedInitialSetup || canvasMode.locksDocumentActions)
-                .accessibilityHint("Review the last page and why it can or cannot be deleted. Music and handwriting stay protected.")
-            documentSettingsNavigationRow("Header (\(chart.headerInputMode.displayText))",
-                systemImage: "character.cursor.ibeam", page: .header, identifier: "document-settings-header")
-
-            EditorToolMenuHeading("Key & Transposition")
-            documentSettingsNavigationRow("Key (\(chart.displayedDocumentKey.compactDisplayText))",
-                systemImage: "key", page: .key, identifier: "document-settings-key")
-            documentSettingsNavigationRow("Instrument (\(chart.defaultTranspositionView.displayText))",
-                systemImage: "music.note", page: .instrument, identifier: "document-settings-instrument")
-            documentSettingsNavigationRow("Transpose", systemImage: "arrow.up.arrow.down",
-                page: .transpose, identifier: "document-settings-transpose")
-
-            EditorToolMenuHeading("Appearance & Layout")
-            documentSettingsNavigationRow("Style", systemImage: "paintpalette", page: .style,
-                identifier: "document-settings-style")
-            EditorToolMenuRow("Fonts", systemImage: "textformat", identifier: "document-settings-fonts") {
-                activateSelectTool(clearsMeasureSelection: true)
-                showingTypographySheet = true
-            }
-            documentSettingsNavigationRow("Engraving", systemImage: "slider.horizontal.3", page: .engraving,
-                identifier: "document-settings-engraving")
-            EditorToolMenuRow("System Spacing", systemImage: "arrow.up.and.down",
-                pictograph: .staffSpacing,
-                identifier: "document-settings-spacing") {
-                showingCustomSystemSpacingPreview = true
-            }
-            .accessibilityHint("Preview System Spacing with a Compact to Spacious slider. Cancel keeps the current spacing; Apply saves your choice.")
-
-        case .header:
-            documentSettingsMenuNote("Choose Typed for the title, credit and style note, or Handwritten to write in the page header. Switching keeps both versions; Clear Handwritten Header removes the handwriting.")
-            EditorToolMenuRow("Typed", isSelected: chart.headerInputMode == .typed,
-                identifier: "document-settings-header-typed") {
-                activateSelectTool(clearsMeasureSelection: true)
-                chart.setHeaderInputMode(.typed)
-                showingHeaderSheet = true
-            }
-            EditorToolMenuRow("Handwritten", isSelected: chart.headerInputMode == .handwritten,
-                identifier: "document-settings-header-handwritten", action: activateHeaderWritingTool)
-            if chart.pageHandwrittenHeaderData != nil {
-                EditorToolMenuRow("Clear Handwritten Header", systemImage: "trash", role: .destructive,
-                    identifier: "document-settings-header-clear") {
-                    activateSelectTool(clearsMeasureSelection: true)
-                    chart.setPageHandwrittenHeaderDrawing(nil)
-                }
-            }
-
-        case .key:
-            documentSettingsMenuNote("Chart Key changes the key and chord pitches. For a change partway through the chart, first select its starting measure in Select, then choose Key Change at Selected Measure. Spellings follow the active key and harmony.")
-            documentSettingsNavigationRow("Chart Key", systemImage: "key", page: .chartKey,
-                identifier: "document-settings-chart-key")
-            documentSettingsNavigationRow("Key Change at Selected Measure", systemImage: "arrow.triangle.branch",
-                page: .measureKey, identifier: "document-settings-measure-key")
-                .disabled(resolvedMeasureActionTargetID() == nil)
-            if let targetMeasureID = resolvedMeasureActionTargetID(),
-               chart.keyChange(atStartOf: targetMeasureID) != nil {
-                EditorToolMenuRow("Remove Selected Key Change", systemImage: "trash", role: .destructive,
-                    identifier: "document-settings-remove-key-change", action: handleRemoveKeyChangeAtSelectedMeasure)
-            }
-
-        case .chartKey:
-            keySelectionMenuItems(selectedKey: chart.displayedDocumentKey) { key in
-                activateSelectTool(clearsMeasureSelection: true)
-                chart.setDisplayedDocumentKey(key)
-            }
-
-        case .measureKey:
-            documentSettingsMenuNote("Starts at the selected measure and runs to the next key change or chart end. A new row starts here. On the first measure, this changes Chart Key.")
-            keySelectionMenuItems(selectedKey: selectedMeasureDisplayedEffectiveKey, action: handleKeyChangeSelection)
-
-        case .instrument:
-            documentSettingsMenuNote("Choose the instrument view for displayed pitches.")
-            ForEach(TranspositionView.instrumentOptions) { view in
-                EditorToolMenuRow("\(view.displayText) (\(view.intervalDisplayText))",
-                    preservesValue: true, isSelected: chart.defaultTranspositionView == view && chart.chordTranspositionSemitones == 0,
-                    identifier: "document-settings-instrument-\(view.rawValue)") {
-                    activateSelectTool(clearsMeasureSelection: true)
-                    chart.setInstrumentTranspositionView(view)
-                }
-            }
-
-        case .transpose:
-            documentSettingsMenuNote("The arrow actions move chord pitches by one half step. Applying another interval adds another shift.")
-            EditorToolMenuRow("Up Half Step", systemImage: "arrow.up", identifier: "document-settings-transpose-up") {
-                activateSelectTool(clearsMeasureSelection: true)
-                chart.transposeChordsByHalfSteps(1)
-            }
-            EditorToolMenuRow("Down Half Step", systemImage: "arrow.down", identifier: "document-settings-transpose-down") {
-                activateSelectTool(clearsMeasureSelection: true)
-                chart.transposeChordsByHalfSteps(-1)
-            }
-            EditorToolMenuRow("Reset Display Offset", systemImage: "arrow.uturn.backward",
-                identifier: "document-settings-transpose-reset") {
-                activateSelectTool(clearsMeasureSelection: true)
-                chart.setChordTranspositionSemitones(0)
-            }
-            .accessibilityHint("Clear the display offset without undoing earlier changes to chord pitches")
-            Divider()
-            ForEach(Array(0...11), id: \.self) { semitones in
-                EditorToolMenuRow(chordTranspositionOptionTitle(semitones), preservesValue: true,
-                    identifier: "document-settings-transpose-\(semitones)") {
-                    activateSelectTool(clearsMeasureSelection: true)
-                    chart.setChordTranspositionSemitones(semitones)
-                }
-            }
-
-        case .style:
-            documentSettingsMenuNote("Change this chart's page style. The musical layout stays the same. Export again to save a PDF with the new appearance.")
-            ForEach(StylePreset.sheetPresets(for: chart.layoutStyle), id: \.self) { preset in
-                EditorToolMenuRow(preset.sheetDisplayText(for: chart.layoutStyle), preservesValue: true, isSelected: chart.stylePreset == preset,
-                    identifier: "document-settings-style-\(preset.rawValue)") {
-                    activateSelectTool(clearsMeasureSelection: true)
-                    runEditorOperation("Updating page style...") { chart.setStylePreset(preset) }
-                }
-            }
-
-        case .engraving:
-            documentSettingsMenuNote("Choose notation spacing and stroke weight. Notation Readability adjusts repeat signs and other notation. Changes apply to this chart and future PDF exports.")
-            ForEach(EngravingPreset.allCases, id: \.self) { preset in
-                EditorToolMenuRow(preset.displayText, preservesValue: true, isSelected: chart.engravingPreset == preset,
-                    identifier: "document-settings-engraving-\(preset.rawValue)") {
-                    activateSelectTool(clearsMeasureSelection: true)
-                    runEditorOperation("Updating engraving...") { chart.setEngravingPreset(preset) }
-                }
-            }
-            Divider()
-            EditorToolMenuRow("Notation Readability…", systemImage: "repeat",
-                identifier: "document-settings-readability") {
-                activateSelectTool(clearsMeasureSelection: true)
-                showingNotationReadabilitySheet = true
-            }
-
-        }
-    }
-
-    private func documentSettingsMenuNote(_ text: String) -> some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    @ViewBuilder
-    private func keySelectionMenuItems(
-        selectedKey: DocumentKey,
-        action: @escaping (DocumentKey) -> Void
-    ) -> some View {
-        EditorToolMenuHeading("Major")
-        ForEach(DocumentKey.standardMajorKeys) { key in
-            EditorToolMenuRow(key.titleDisplayText, preservesValue: true, isSelected: selectedKey == key,
-                identifier: "document-settings-key-\(key.id)") { action(key) }
-        }
-        EditorToolMenuHeading("Minor")
-        ForEach(DocumentKey.standardMinorKeys) { key in
-            EditorToolMenuRow(key.titleDisplayText, preservesValue: true, isSelected: selectedKey == key,
-                identifier: "document-settings-key-\(key.id)") { action(key) }
-        }
-    }
-
-    private var selectedMeasureDisplayedEffectiveKey: DocumentKey {
-        resolvedMeasureActionTargetID()
-            .map { chart.displayedEffectiveKey(forMeasureID: $0) }
-            ?? chart.displayedDocumentKey
     }
 
     private func toolStrip(minWidth: CGFloat) -> some View {
@@ -1947,7 +1858,10 @@ struct EditorView: View {
                 onTyped: {
                     chart.setHeaderInputMode(.typed)
                     showingHeaderSheet = true
-                }, onHandwritten: activateHeaderWritingTool) {
+                }, onHandwritten: activateHeaderWritingTool,
+                onConvertToText: handleConvertHeaderToText,
+                canConvertToText: chart.headerInputMode == .handwritten,
+                conversionMessage: headerTextConversionMessage) {
                     activeToolDoneButton
                 }
                 .frame(maxWidth: minWidth)
@@ -2242,18 +2156,23 @@ struct EditorView: View {
         }
         guard canvasMode != .chordEntry, canvasMode != .freeHand, canvasMode != .headerEntry,
               canvasMode != .browse || selectedMeasureID != nil,
-              let targetID = canvasMode == .textEdit ? selectedTextMeasureID : resolvedMeasureActionTargetID(),
+              canvasMode != .browse || !hasSelectedRenderedObject,
+              let targetID = (canvasMode == .browse || canvasMode == .measureEdit)
+                ? selectedMeasureID
+                : (canvasMode == .textEdit ? selectedTextMeasureID : resolvedMeasureActionTargetID()),
               let target = chart.measure(id: targetID) else { return nil }
+        let targetNumber = chart.displayedMeasureNumber(for: targetID) ?? target.index
         if let startID = pendingDeleteStartMeasureID, let start = chart.measure(id: startID) {
-            return "Delete range: measures \(min(start.index, target.index))–\(max(start.index, target.index))"
+            let startNumber = chart.displayedMeasureNumber(for: startID) ?? start.index
+            return "Delete range: measures \(min(startNumber, targetNumber))–\(max(startNumber, targetNumber))"
         }
         if let startID = pendingRepeatStart?.measureID, let start = chart.measure(id: startID) {
-            return "Start: \(start.index) · End: \(target.index)"
+            return "Start: \(chart.displayedMeasureNumber(for: startID) ?? start.index) · End: \(targetNumber)"
         }
         if let startID = pendingEndingStartMeasureID, let start = chart.measure(id: startID) {
-            return "Start: measure \(start.index) · Current end: measure \(target.index)"
+            return "Start: measure \(chart.displayedMeasureNumber(for: startID) ?? start.index) · Current end: measure \(targetNumber)"
         }
-        return "Measure \(target.index) selected"
+        return "Measure \(targetNumber) selected"
     }
 
     private var restoreFreeInkMenu: some View {
@@ -2283,7 +2202,7 @@ struct EditorView: View {
             }
             return label
         }
-        let label = "\(mark.kind.title), measure \(measure.index)"
+        let label = "\(mark.kind.title), measure \(chart.displayedMeasureNumber(for: measure.id) ?? measure.index)"
         if let beatIndex = mark.legacyBeatIndex, (0..<Int.max).contains(beatIndex) {
             return "\(label), beat \(beatIndex + 1)"
         }
@@ -3060,7 +2979,7 @@ struct EditorView: View {
                 return
             }
         }
-        if let batch = ChordInkDraftReviewPolicy.batch(for: chordPreviewState) {
+        if let batch = ChordInkDraftReviewPolicy.batch(for: chordPreviewState, displayReferences: chordReviewDisplayReferences) {
             pendingChordInkBatchConfirmation = batch
             return
         }
@@ -3302,7 +3221,8 @@ struct EditorView: View {
     // drawing resident without letting PencilKit reclaim keyboard focus or
     // accept a stray stroke behind that panel.
     private var isPresentingEditorPanel: Bool {
-        activeSheet != nil || showingSetupSheet || showingHeaderSheet
+        activeSheet != nil || chartSettingsPanel != nil || headerTextConversionSnapshot != nil
+            || showingSetupSheet || showingHeaderSheet
             || showingTypographySheet || showingNotationReadabilitySheet || showingPersonalHandwriting
             || showingUnusedPagesReview
             || showingToolGuide
@@ -3669,7 +3589,9 @@ struct EditorView: View {
         let measureIDs = chart.measures.map(\.id)
         guard let start = measureIDs.firstIndex(of: target.startMeasureID),
               let end = measureIDs.firstIndex(of: target.endMeasureID ?? target.startMeasureID) else { return name }
-        let range = start == end ? "Measure \(start + 1)" : "Measures \(min(start, end) + 1)–\(max(start, end) + 1)"
+        let startNumber = chart.displayedMeasureNumber(for: measureIDs[start]) ?? (start + 1)
+        let endNumber = chart.displayedMeasureNumber(for: measureIDs[end]) ?? (end + 1)
+        let range = start == end ? "Measure \(startNumber)" : "Measures \(min(startNumber, endNumber))–\(max(startNumber, endNumber))"
         let title = "\(name) · \(range)"
         return target.type.isEnding ? "\(title) · \(target.resolvedEndingEndStyle.displayText)" : title
     }
@@ -3811,16 +3733,8 @@ struct EditorView: View {
     }
 
     private var measureLayoutTargetID: UUID? {
-        switch canvasMode {
-        case .browse:
-            guard !hasSelectedRenderedObject, let selectedMeasureID,
-                  chart.measure(id: selectedMeasureID) != nil else { return nil }
-            return selectedMeasureID
-        case .measureEdit:
-            return resolvedMeasureActionTargetID()
-        default:
-            return nil
-        }
+        MeasureLayoutSelectionPolicy.targetID(in: chart, mode: canvasMode,
+            selectedMeasureID: selectedMeasureID, hasSelectedRenderedObject: hasSelectedRenderedObject)
     }
 
     private var measureLayoutUnavailableReason: String? {
@@ -3859,7 +3773,8 @@ struct EditorView: View {
                 isOnlyMeasureInRow: onlyMeasureInRow)
         }
 
-        return MeasureLayoutActionsView(options: options, inLeftMargin: inLeftMargin) { action in
+        return MeasureLayoutActionsView(options: options, inLeftMargin: inLeftMargin,
+            showsMeasureActions: measureID != nil) { action in
             handleMeasureLayoutAction(action, chartID: chartID, measureID: measureID, pageSize: pageSize)
         } sidebarActions: {
             sidebarToolActions
@@ -3971,8 +3886,14 @@ struct EditorView: View {
         selectedNoteSelection = nil
         pendingTimeSignaturePlacement = nil
         clearPendingRepeatState()
-        if selectedMeasureID == nil {
-            selectedMeasureID = chart.resolvedAuthoringMeasureID()
+        // Add Bar retains its authoring fallback, but opening Measures is not
+        // a user selection of that fallback. Row actions await a real selection.
+        if hasSelectedRenderedObject {
+            selectedMeasureID = nil
+        }
+        clearSelectedCanvasObjectIDs()
+        if let id = selectedMeasureID, chart.measure(id: id) == nil {
+            selectedMeasureID = nil
         }
         canvasMode = .measureEdit
         return true
@@ -4159,7 +4080,7 @@ struct EditorView: View {
         pendingSingleMeasureDeletion = MeasureDeletionRequest(
             chartID: chart.id,
             measureID: measureID,
-            measureNumber: index + 1,
+            measureNumber: chart.displayedMeasureNumber(for: measureID) ?? (index + 1),
             resetsBarline: chart.deletingMeasureResetsBarline(id: measureID)
         )
     }
@@ -4605,6 +4526,15 @@ struct EditorView: View {
         selectedEndingSpanID = nil
         selectedCueTextID = nil
         canvasMode = .browse
+    }
+
+    private var chordReviewDisplayReferences: [UUID: String] {
+        guard chart.showsMeasureNumbers else { return [:] }
+        let labels = ChartMeasureReferenceLabels(chart: chart)
+        return Dictionary(chart.measures.compactMap { measure in
+            labels.title(for: measure.id, legacyNumber: measure.index + 1)
+                .map { (measure.id, $0) }
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     private func handleCorrectSelectedChord() {
@@ -5088,6 +5018,46 @@ struct EditorView: View {
         chart.setHeaderInputMode(.handwritten)
         inkToolMode = .write
         canvasMode = .headerEntry
+    }
+
+    private func handleUndoHeaderTextConversion() {
+        guard let undo = headerTextConversionUndo else { return }
+        switch unusedPageCanvasCoordinator.prepare(latestChart: chart) {
+        case .blocked:
+            headerTextConversionMessage = "Let the current stroke and handwriting update finish, then try Undo Header Conversion again. Your current work is kept."
+            showsHeaderTextConversionAlert = true
+        case .ready(let prepared):
+            guard prepared.id == chart.id else { return }
+            chart = prepared
+            guard HeaderTextConversionPolicy.undo(in: &chart, undo: undo) else {
+                headerTextConversionUndo = nil
+                headerTextConversionMessage = "The chart changed after conversion, so its earlier header cannot be restored automatically. Your current work and original handwriting are kept."
+                showsHeaderTextConversionAlert = true
+                return
+            }
+            headerTextConversionUndo = nil
+        }
+    }
+
+    private func handleConvertHeaderToText() {
+        headerTextConversionMessage = nil
+        guard canvasMode == .headerEntry, chart.headerInputMode == .handwritten else { return }
+        switch unusedPageCanvasCoordinator.prepare(latestChart: chart) {
+        case .blocked(.unavailable):
+            headerTextConversionMessage = "The header canvas is not ready yet. Try Convert to Text again in a moment."
+        case .blocked(.activeInput):
+            headerTextConversionMessage = "Finish the current stroke, then choose Convert to Text."
+        case .blocked(.pendingInk):
+            headerTextConversionMessage = "Let the current handwriting update finish, then choose Convert to Text again."
+        case .ready(let prepared):
+            guard prepared.id == chart.id else { return }
+            chart = prepared
+            guard let snapshot = HeaderTextConversionSnapshot.capture(chart: chart) else {
+                headerTextConversionMessage = "Write a header first, then choose Convert to Text."
+                return
+            }
+            headerTextConversionSnapshot = snapshot
+        }
     }
 
     private func handleHeaderAuthoringRequestedFromCanvas() {
@@ -5614,7 +5584,7 @@ struct EditorView: View {
         }
 
         if requiresChordDraftReview {
-            guard let batch = ChordInkDraftReviewPolicy.batch(for: chordPreviewState) else {
+            guard let batch = ChordInkDraftReviewPolicy.batch(for: chordPreviewState, displayReferences: chordReviewDisplayReferences) else {
                 presentChordRenderError("One or more draft chords could not be prepared for review. Keep the ink and try again.")
                 return
             }
@@ -5805,7 +5775,7 @@ struct EditorView: View {
     }
 
     private func refreshPresentedChordReview() {
-        if let currentBatch = ChordInkDraftReviewPolicy.batch(for: chordPreviewState) {
+        if let currentBatch = ChordInkDraftReviewPolicy.batch(for: chordPreviewState, displayReferences: chordReviewDisplayReferences) {
             pendingChordInkBatchConfirmation = currentBatch
             presentChordRenderError("The preview updated. Check the current rows, then tap Render All.")
         } else {
@@ -5906,7 +5876,8 @@ struct EditorView: View {
             proposalDecisionMilliseconds: proposalDecisionMilliseconds,
             primaryDecision: resolution.primaryDecision,
             decision: resolution.decision,
-            candidateTexts: resolution.candidateTexts
+            candidateTexts: resolution.candidateTexts,
+            displayReference: chordReviewDisplayReferences[measureID]
         )
 
         #if DEBUG && targetEnvironment(simulator)
@@ -5966,7 +5937,8 @@ struct EditorView: View {
                 proposalDecisionMilliseconds: proposalDecisionMilliseconds,
                 primaryDecision: resolution.primaryDecision,
                 decision: resolution.decision,
-                candidateTexts: resolution.candidateTexts
+                candidateTexts: resolution.candidateTexts,
+                displayReference: chordReviewDisplayReferences[payload.target.measureID]
             )
         }
 
@@ -6433,7 +6405,8 @@ struct EditorView: View {
             enharmonicChoiceTexts: chart.enharmonicChordSpellingTexts(for: chordEvent, in: measure.id),
             sourceInkData: chordEvent.sourceInkData,
             sourceRowNumber: sourceSystem.map { $0.index + 1 },
-            sourcePositionFraction: sourceFraction
+            sourcePositionFraction: sourceFraction,
+            displayReference: chordReviewDisplayReferences[measure.id]
         )
     }
 

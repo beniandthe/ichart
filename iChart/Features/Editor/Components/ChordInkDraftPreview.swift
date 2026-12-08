@@ -2403,15 +2403,23 @@ extension Chart {
     }
 
     func draftEndingReviewPlacement(for ending: DraftEnding, state: ChordPreviewState) -> (
-        measureRange: ClosedRange<Int>?, availableMeasureCount: Int, blockingBarlines: [DraftBarline]
+        measureRange: ClosedRange<Int>?, availableMeasureCount: Int, blockingBarlines: [DraftBarline],
+        measureReferenceTitles: [String]?
     ) {
         let staged = stagedDraftEndingMapping(state: state)
         let unresolvedIDs = Set(staged.unresolvedBarlineIDs)
         let blockers = state.draftBarlines.filter { !$0.isRenderable || unresolvedIDs.contains($0.id) }
-        guard blockers.isEmpty, let mapping = staged.mapping else { return (nil, 0, blockers) }
+        guard blockers.isEmpty, let mapping = staged.mapping else { return (nil, 0, blockers, nil) }
         let range = draftEndingMeasureRange(for: ending, state: state, ignoringReviewedRange: false, mapping: mapping)
             ?? draftEndingMeasureRange(for: ending, state: state, ignoringReviewedRange: true, mapping: mapping)
-        return (range, mapping.chart.measures.count, [])
+        let titles: [String]?
+        if showsMeasureNumbers {
+            let references = ChartMeasureReferenceLabels(chart: mapping.chart)
+            titles = mapping.chart.measures.enumerated().map { offset, measure in
+                references.title(for: measure.id, legacyNumber: offset + 1) ?? "Writing target \(offset + 1)"
+            }
+        } else { titles = nil }
+        return (range, mapping.chart.measures.count, [], titles)
     }
 
     private func stagedDraftEndingMapping(state: ChordPreviewState) -> ChordDraftEndingStaging {

@@ -61,7 +61,11 @@ struct EditorCueTextEntryRequest: Equatable, Identifiable {
         guard chart.id == chartID, let measure = chart.measure(id: placement.measureID),
               let position = placement.position else { return "Location unavailable" }
         if let margin = horizontalRegion?.marginLabel { return margin }
-        if hasManualHeight { return "Measure \(measure.index)" }
+        let references = ChartMeasureReferenceLabels(chart: chart)
+        guard let title = references.title(for: measure.id, legacyNumber: measure.index),
+              let lowercasedTitle = references.title(for: measure.id, legacyNumber: measure.index, capitalized: false)
+        else { return "Location unavailable" }
+        if hasManualHeight { return title }
         let lane: String
         switch position {
         case .above: lane = "Above"
@@ -69,7 +73,7 @@ struct EditorCueTextEntryRequest: Equatable, Identifiable {
         case .leadingEdge: lane = "Start of"
         case .trailingEdge: lane = "End of"
         }
-        let location = "\(lane) measure \(measure.index)"
+        let location = "\(lane) \(lowercasedTitle)"
         guard horizontalRegion == nil, let fraction = placement.beatFraction else { return location }
         let meter = measure.resolvedMeter(defaultMeter: chart.defaultMeter)
         let beat = MeasurePlacementGrid.beatPosition(for: fraction, in: meter)

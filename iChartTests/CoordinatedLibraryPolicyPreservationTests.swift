@@ -153,7 +153,7 @@ final class CoordinatedLibraryPolicyPreservationTests: XCTestCase {
 
     private func savedCharts() throws -> [Chart] {
         try [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet].flatMap { style in
-            try (1...2).map { index in
+            try (1...3).map { index in
                 var chart = Chart.blank(title: "Saved \(style.rawValue) \(index)", measureCount: 2, layoutStyle: style)
                 chart.pageHandwrittenChordData = Data("Synthetic pending chord ink".utf8)
                 chart.pageHandwrittenNotationData = Data("Synthetic Free Ink".utf8)

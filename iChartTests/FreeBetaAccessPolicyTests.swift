@@ -24,9 +24,9 @@ final class FreeBetaAccessPolicyTests: XCTestCase {
 
             XCTAssertEqual(entitlements.subscription, billing)
             XCTAssertEqual(entitlements.activePlan, billing.effectivePlan, "Billing evidence remains separate from access")
-            XCTAssertEqual(entitlements.localChartLimit, 3)
-            XCTAssertTrue(entitlements.canCreateChart(currentChartCount: 2))
-            XCTAssertFalse(entitlements.canCreateChart(currentChartCount: 3))
+            XCTAssertEqual(entitlements.localChartLimit, 5)
+            XCTAssertTrue(entitlements.canCreateChart(currentChartCount: 4))
+            XCTAssertFalse(entitlements.canCreateChart(currentChartCount: 5))
             XCTAssertFalse(entitlements.canCreateChart(currentChartCount: 20))
             XCTAssertEqual(entitlements.remainingLocalChartSlots(currentChartCount: 20), 0)
             for feature in EntitledFeature.allCases {
@@ -43,7 +43,7 @@ final class FreeBetaAccessPolicyTests: XCTestCase {
 
             XCTAssertEqual(entitlements.accessPolicy, .betaBasic)
             XCTAssertEqual(entitlements.subscription, billing)
-            XCTAssertEqual(entitlements.localChartLimit, 3)
+            XCTAssertEqual(entitlements.localChartLimit, 5)
             XCTAssertFalse(entitlements.includes(.cloudBackup))
             XCTAssertFalse(entitlements.includes(.forums))
             XCTAssertFalse(entitlements.includes(.projects))
@@ -70,7 +70,7 @@ final class FreeBetaAccessPolicyTests: XCTestCase {
 
         XCTAssertEqual(store.entitlements.subscription, billing)
         XCTAssertEqual(store.entitlements.activePlan, .studioSubscription)
-        XCTAssertEqual(store.localChartLimit, 3)
+        XCTAssertEqual(store.localChartLimit, 5)
         XCTAssertFalse(store.canCreateChart)
         XCTAssertFalse(store.createBlankChart())
         XCTAssertNil(store.duplicateChart(id: charts[0].id))
@@ -106,13 +106,13 @@ final class FreeBetaAccessPolicyTests: XCTestCase {
         XCTAssertEqual(store.charts.count, 7)
     }
 
-    func testVoluntaryBasicAllowsCreationUpToThreeAndKeepsExistingChartsEditable() {
-        let charts = (1...2).map { Chart.blank(title: "Chart \($0)") }
+    func testVoluntaryBasicAllowsCreationUpToFiveAndKeepsExistingChartsEditable() {
+        let charts = (1...4).map { Chart.blank(title: "Chart \($0)") }
         let store = ChartLibraryStore(charts: charts, entitlements: AppEntitlements(subscription: .basic))
         store.applyAccessPolicy(.betaBasic)
 
         XCTAssertTrue(store.createBlankChart())
-        XCTAssertEqual(store.charts.count, 3)
+        XCTAssertEqual(store.charts.count, 5)
         XCTAssertFalse(store.createBlankChart())
         XCTAssertNotNil(store.editorBinding(for: charts[0].id))
         XCTAssertEqual(store.entitlements.subscription, .basic)
@@ -171,7 +171,7 @@ final class FreeBetaAccessPolicyTests: XCTestCase {
         XCTAssertEqual(store.charts, [chart])
         XCTAssertEqual(store.projects, [project])
         XCTAssertEqual(store.selectedChartID, chart.id)
-        XCTAssertEqual(store.localChartLimit, 3)
+        XCTAssertEqual(store.localChartLimit, 5)
         XCTAssertFalse(store.canUse(.forums))
         XCTAssertNotNil(store.editorBinding(for: chart.id))
     }
@@ -228,7 +228,7 @@ final class FreeBetaAccessPolicyTests: XCTestCase {
     }
 
     func testPaidPolicyDowngradePreservesEditingWhileLimitingNewCreation() {
-        let charts = (1...4).map { Chart.blank(title: "Chart \($0)") }
+        let charts = (1...(AppEntitlements.recommendedBasicChartLimit + 1)).map { Chart.blank(title: "Chart \($0)") }
         let store = ChartLibraryStore(
             charts: charts,
             entitlements: AppEntitlements(subscription: .proExpired(), accessPolicy: .paidSubscription)
@@ -238,7 +238,7 @@ final class FreeBetaAccessPolicyTests: XCTestCase {
         }
         XCTAssertFalse(store.canCreateChart)
         XCTAssertEqual(store.charts, charts)
-        XCTAssertEqual(store.localChartLimit, 3)
+        XCTAssertEqual(store.localChartLimit, 5)
         XCTAssertFalse(store.entitlements.canConvertPDFToEditableChart)
         XCTAssertFalse(store.entitlements.canUsePremiumFonts)
 

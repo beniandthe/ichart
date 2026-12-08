@@ -585,59 +585,80 @@ final class EditorPictographicSurfaceTests: XCTestCase {
     }
 
     func testDocumentChoicesKeepChosenDataVisibleAndWritingDisablesUnsafeActions() async throws {
+        func setting(_ identifier: String, in mounted: Mounted, isAction: Bool = true) async throws -> NativeAccessibilityLookup.Node {
+            if let panel = presentedController(in: mounted.host)?.view {
+                for scroll in descendants(panel).compactMap({ $0 as? UIScrollView }) {
+                    scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: -scroll.adjustedContentInset.top), animated: false)
+                }
+            }
+            for attempt in 0..<60 {
+                mounted.window.layoutIfNeeded()
+                if let found = try NativeAccessibilityLookup.nodes(in: mounted.window).first(where: {
+                    $0.identifier == identifier && !$0.frame(in: mounted.window).isEmpty
+                        && mounted.window.bounds.insetBy(dx: -1, dy: -1).contains($0.frame(in: mounted.window))
+                }) {
+                    if isAction { assertBox(found, in: mounted) }
+                    else {
+                        let frame = found.frame(in: mounted.window)
+                        XCTAssertGreaterThanOrEqual(frame.height, 44)
+                        XCTAssertTrue(mounted.window.bounds.insetBy(dx: -1, dy: -1).contains(frame))
+                    }
+                    return found
+                }
+                if attempt > 2, let panel = presentedController(in: mounted.host)?.view {
+                    for scroll in descendants(panel).compactMap({ $0 as? UIScrollView })
+                        where scroll.contentSize.height > scroll.bounds.height + 1 {
+                        let maximum = max(-scroll.adjustedContentInset.top,
+                            scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+                        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x,
+                            y: min(maximum, scroll.contentOffset.y + max(44, scroll.bounds.height * 0.3))), animated: false)
+                    }
+                }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            XCTFail("Missing reachable named settings control \(identifier)")
+            throw SurfaceFailure.missingControl
+        }
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             for width: CGFloat in [regularWidth, 320] {
                 let mounted = try await mountEditor(style: style, width: width)
                 let original = mounted.binding.wrappedValue
                 try await activate(try await node(identifier: "editor-document-settings", in: mounted))
-                let headerCommand = try await menuRow("document-settings-header", in: mounted)
-                try assertWordPaint(headerCommand, in: mounted, image: await screenshot(mounted.window))
+                let typedHeader = try await setting("document-settings-header-typed", in: mounted)
+                try assertWordPaint(typedHeader, in: mounted, image: await screenshot(mounted.window), textStart: 38)
+                let handwritten = try await setting("document-settings-header-handwritten", in: mounted)
+                try assertWordPaint(handwritten, in: mounted, image: await screenshot(mounted.window), textStart: 38)
+                XCTAssertEqual(mounted.binding.wrappedValue, original)
                 if width == 320 && style == .simpleChordSheet {
-                    _ = try await menuRow("document-settings-key", in: mounted)
-                    _ = try await menuRow("document-settings-instrument", in: mounted)
-                    attach(await screenshot(mounted.window),
-                        name: "Narrow root menu key \(original.displayedDocumentKey.compactDisplayText) instrument \(original.defaultTranspositionView.displayText)")
+                    attach(await screenshot(mounted.window), name: "Named Chart Settings with readable Header choices")
                 }
-                try await activate(headerCommand)
-                let handwritten = try await menuRow("document-settings-header-handwritten", in: mounted)
-                try assertWordPaint(handwritten, in: mounted, image: await screenshot(mounted.window))
+                try await activate(try await setting("document-settings-key", in: mounted))
+                let currentKey = try await setting("chart-pitch-chart-key", in: mounted, isAction: false)
+                XCTAssertEqual(currentKey.element.accessibilityValue, original.displayedDocumentKey.titleDisplayText)
+                try assertWordPaint(currentKey, in: mounted, image: await screenshot(mounted.window), textStart: 12)
+                let instrument = try await setting("chart-pitch-instrument", in: mounted, isAction: false)
+                XCTAssertTrue((instrument.element.accessibilityValue ?? "").contains(original.defaultTranspositionView.displayText))
+                try assertWordPaint(instrument, in: mounted, image: await screenshot(mounted.window), textStart: 12)
                 if width == 320 && style == .simpleChordSheet {
-                    attach(await screenshot(mounted.window), name: "Worded document header submenu with familiar icons")
+                    attach(await screenshot(mounted.window), name: "Dedicated pitch Form retains readable key and instrument values")
                 }
-                try await activate(try await menuRow("document-settings-back", in: mounted))
-                try await activate(try await menuRow("document-settings-key", in: mounted))
-                let keyCommand = try await menuRow("document-settings-chart-key", in: mounted)
-                try assertWordPaint(keyCommand, in: mounted, image: await screenshot(mounted.window))
-                try await activate(keyCommand)
-                let currentKey = try await menuRow("document-settings-key-\(original.displayedDocumentKey.id)", in: mounted)
-                XCTAssertTrue(currentKey.element.accessibilityTraits.contains(.selected))
-                XCTAssertEqual(currentKey.element.accessibilityLabel, original.displayedDocumentKey.titleDisplayText)
-                if width == 320 && style == .simpleChordSheet {
-                    attach(await screenshot(mounted.window), name: "Narrow document menu retains chosen key data")
-                }
-                try await activate(try await menuRow("document-settings-back", in: mounted))
-                try await activate(try await menuRow("document-settings-back", in: mounted))
-                try await activate(try await menuRow("document-settings-instrument", in: mounted))
-                let instrument = try await menuRow("document-settings-instrument-\(original.defaultTranspositionView.rawValue)", in: mounted)
-                XCTAssertTrue(instrument.element.accessibilityTraits.contains(.selected))
-                XCTAssertTrue((instrument.element.accessibilityLabel ?? "").contains(original.defaultTranspositionView.displayText))
-                try await activate(try await menuRow("document-settings-back", in: mounted))
-                try await activate(try await menuRow("document-settings-fonts", in: mounted))
+                try await activate(try await node(identifier: "chart-pitch-close", in: mounted))
+                try await wait(mounted) { self.presentedController(in: mounted.host) == nil }
+                try await activate(try await node(identifier: "editor-document-settings", in: mounted))
+                try await activate(try await setting("document-settings-fonts", in: mounted))
                 let font = original.typography.matchedSet.releaseSafeTextFamily
                 let fontRow = try await revealFontChoice(identifier: "font-matched-\(font.rawValue)", in: mounted)
                 XCTAssertTrue((fontRow.element.accessibilityLabel ?? "").contains(font.displayText))
                 assertBox(fontRow, in: mounted)
-                if width == 320 && style == .simpleChordSheet {
-                    attach(await screenshot(mounted.window), name: "Narrow font names remain readable data")
-                }
-                XCTAssertEqual(mounted.binding.wrappedValue, original)
+                XCTAssertEqual(mounted.binding.wrappedValue, original,
+                    "Opening named settings and reading the chosen data must not alter the chart")
                 await mounted.close()
             }
             let writing = try await mountEditor(style: style, width: 320, mode: .chordEntry)
             let original = writing.binding.wrappedValue
             try await activate(try await node(identifier: "editor-document-settings", in: writing))
-            for id in ["document-settings-header", "document-settings-key", "document-settings-style"] {
-                let row = try await menuRow(id, in: writing)
+            for id in ["document-settings-header-typed", "document-settings-header-handwritten", "document-settings-key", "document-settings-style"] {
+                let row = try await setting(id, in: writing)
                 XCTAssertFalse(row.isEnabled)
                 _ = row.element.accessibilityActivate()
             }

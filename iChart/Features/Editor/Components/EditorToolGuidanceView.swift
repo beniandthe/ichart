@@ -7,6 +7,7 @@ struct EditorToolGuidanceView: View {
     let guidance: EditorToolGuidance
     var reservedGuidance: EditorToolGuidance? = nil
     var statusMessage: String? = nil
+    var reservesContextSpace = false
     var onGuidePresentationChanged: (Bool) -> Void = { _ in }
 
     @State private var showingGuide = false
@@ -14,7 +15,7 @@ struct EditorToolGuidanceView: View {
 
     var body: some View {
         VStack(alignment: .center, spacing: 3) {
-            EditorToolGuidanceHeader(guidance: guidance) {
+            EditorToolGuidanceHeader(guidance: guidance, reservesContextSpace: reservesContextSpace) {
                 showingGuide = true
             }
 
@@ -85,6 +86,7 @@ struct EditorToolGuidanceView: View {
 /// keeps its layout alternatives out of the editor toolbar's generic type.
 struct EditorToolGuidanceHeader: View {
     let guidance: EditorToolGuidance
+    var reservesContextSpace = false
     let onOpenGuide: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -122,12 +124,23 @@ struct EditorToolGuidanceHeader: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("editor-guidance-purpose")
 
-            if let context = guidance.context {
-                Text(context)
-                    .font(.caption)
-                    .foregroundStyle(IChartInterfaceStyle.guidanceSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("editor-guidance-context")
+            ZStack {
+                if reservesContextSpace {
+                    // Measure selection must not push the paper down at large
+                    // text sizes when its context line first appears.
+                    Text("Measure 888888 selected")
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+                if let context = guidance.context {
+                    Text(context)
+                        .font(.caption)
+                        .foregroundStyle(IChartInterfaceStyle.guidanceSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("editor-guidance-context")
+                }
             }
         }
         .multilineTextAlignment(.center)

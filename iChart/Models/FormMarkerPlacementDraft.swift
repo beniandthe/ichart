@@ -19,7 +19,9 @@ struct FormMarkerPlacementDraft: Equatable {
         guard let measureID, let index = chart.measures.firstIndex(where: { $0.id == measureID }) else {
             return nil
         }
-        return "Add \(markerType.editorMenuDisplayText) to measure \(index + 1)"
+        guard let target = ChartMeasureReferenceLabels(chart: chart).title(for: measureID,
+            legacyNumber: index + 1, capitalized: false) else { return nil }
+        return "Add \(markerType.editorMenuDisplayText) to \(target)"
     }
 }
 

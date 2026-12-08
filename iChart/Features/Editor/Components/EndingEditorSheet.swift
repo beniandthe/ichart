@@ -256,8 +256,10 @@ struct EndingEditorSheet: View {
     }
 
     private var measureOptions: some View {
-        ForEach(Array(chart.measures.enumerated()), id: \.element.id) { index, measure in
-            Text("Measure \(index + 1)").tag(measure.id)
+        let references = ChartMeasureReferenceLabels(chart: chart)
+        return ForEach(Array(chart.measures.enumerated()), id: \.element.id) { index, measure in
+            Text(references.title(for: measure.id, legacyNumber: index + 1) ?? "Location unavailable")
+                .tag(measure.id)
         }
     }
 

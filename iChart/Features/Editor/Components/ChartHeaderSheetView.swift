@@ -42,6 +42,12 @@ struct ChartHeaderSheetView: View {
                         "Choose Apply to save these fields, or Cancel to discard this draft."
                     ])
                     .accessibilityIdentifier("header-sheet-instruction")
+                    if chart.pageHandwrittenHeaderData != nil {
+                        Text("Your handwritten header stays saved. Choose Handwritten in Header to show it again. Convert to Text starts from Handwritten and opens a separate review before changing these fields.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("header-sheet-saved-handwriting-note")
+                    }
                 }
                 Section("Chart") {
                     VStack(spacing: 0) {

@@ -11,6 +11,8 @@ final class LibraryOperationalHelpTests: XCTestCase {
         XCTAssertTrue(text.contains("Rejoin Pro — Free"))
         XCTAssertTrue(text.contains("Restore Purchase History"))
         XCTAssertTrue(text.contains("Manage My Subscription"))
+        XCTAssertTrue(text.contains("up to 5 local charts"))
+        XCTAssertTrue(text.contains("Saved charts remain editable."))
         XCTAssertFalse(text.contains("Apple's confirmation before subscribing"))
         XCTAssertEqual(sections.count, Set(sections.map(\.id)).count)
         XCTAssertTrue(sections.allSatisfy { $0.bullets.count <= 5 })
@@ -22,6 +24,8 @@ final class LibraryOperationalHelpTests: XCTestCase {
         let text = ([plan.body] + plan.bullets).joined(separator: " ")
         XCTAssertTrue(text.contains("Restore Purchases"))
         XCTAssertTrue(text.contains("Manage Subscription"))
+        XCTAssertTrue(text.contains("up to 5 local charts"))
+        XCTAssertTrue(text.contains("open, edit, and export every saved chart"))
         XCTAssertFalse(text.contains("Rejoin Pro — Free"))
         XCTAssertFalse(text.contains("Manage My Subscription"))
     }
