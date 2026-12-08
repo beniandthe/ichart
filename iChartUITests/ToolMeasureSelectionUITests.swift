@@ -843,12 +843,12 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             XCTAssertTrue(app.buttons["editor-sidebar-repeat"].isHittable,
                 "Tool shortcuts remain reachable before selecting a measure")
 
-            // Opening Measures must not promote Add One After's authoring
+            // Opening Measures must not promote Add bar after's authoring
             // fallback into an actual selection for row editing.
             app.buttons["Measures"].tap()
             waitForPurpose("Change measures and rows", in: app)
             assertLayoutActionsHidden(in: app)
-            XCTAssertTrue(app.buttons["Add One After"].isHittable,
+            XCTAssertTrue(app.buttons["Add bar after"].isHittable,
                 "Insertion retains its existing authoring fallback")
             let unselectedMeasuresCanvas = try XCTUnwrap(documentViewport(in: app)).frame
 
@@ -904,7 +904,7 @@ final class ToolMeasureSelectionUITests: XCTestCase {
 
             app.buttons["Measures"].tap()
             waitForPurpose("Change measures and rows", in: app)
-            XCTAssertTrue(app.buttons["Add One After"].isHittable)
+            XCTAssertTrue(app.buttons["Add bar after"].isHittable)
             tapFirstRow(at: 0.47, in: app)
             XCTAssertTrue(evenMeasures.isEnabled && evenMeasures.isHittable)
 
@@ -923,7 +923,7 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             app.buttons["Measures"].tap()
             waitForPurpose("Change measures and rows", in: app)
             assertLayoutActionsHidden(in: app)
-            XCTAssertTrue(app.buttons["Add One After"].isHittable)
+            XCTAssertTrue(app.buttons["Add bar after"].isHittable)
             let afterObjectCanvas = try XCTUnwrap(documentViewport(in: app)).frame
             tapFirstRow(at: 0.47, in: app)
             _ = try selectedMeasure(in: app)
