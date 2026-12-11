@@ -125,6 +125,7 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
                 var originals = [[PKStroke]]()
                 var expected = [String]()
                 var inputMilliseconds = [Double]()
+                var callbackServiceMilliseconds = [Double]()
                 var inputPhaseMilliseconds = [[String: Double]]()
                 defer {
                     print("ONLINE_CALLBACK_PHASES", "style", style.rawValue, "manual", manual,
@@ -151,6 +152,13 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
                         let wholeMilliseconds = Date().timeIntervalSince(began) * 1_000
                         let endedUptime = DispatchTime.now().uptimeNanoseconds
                         inputMilliseconds.append(wholeMilliseconds)
+                        let callbackNanoseconds = (
+                            (phases.afterBegin - phases.started) +
+                            (phases.afterSetter - phases.afterNormalization) +
+                            (phases.afterChange - phases.afterSetter) +
+                            (phases.afterEnd - phases.afterChange)
+                        )
+                        callbackServiceMilliseconds.append(Double(callbackNanoseconds) / 1_000_000)
                         // Buffer only technical durations/counts, after the original
                         // whole-call measurement; no logging enters the input loop.
                         inputPhaseMilliseconds.append([
@@ -190,10 +198,14 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
                     "The nine two-point barline paths must stay local")
                 // A generous freeze guard accompanies measured timings. This is
                 // controlled Simulator responsiveness, not an iPad FPS claim.
-                XCTAssertLessThan(inputMilliseconds.max() ?? 0, 500,
-                    "A callback must not synchronously wait for the 800ms provider")
+                // The fixture rebuilds/normalizes a full drawing before injection;
+                // keep that whole latency logged, and guard begin/delivery/change/end.
+                // Any production work called by those services stays inside the guard.
+                XCTAssertLessThan(callbackServiceMilliseconds.max() ?? 0, 500,
+                    "App-facing input services must not synchronously wait for the 800ms provider")
                 print("ONLINE_FLOW_MATRIX", style.rawValue, "manual", manual,
                       "scenario", "eight-chords-nine-barlines", "inputMilliseconds", inputMilliseconds,
+                      "callbackServiceMilliseconds", callbackServiceMilliseconds,
                       "renderedBeforeWritingFinished", renderedBeforeWritingFinished,
                       "maximumPending", provider.maximumPending)
             }
