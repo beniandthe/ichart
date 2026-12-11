@@ -31,3 +31,12 @@ Earlier failures, skips, warnings and physical-testing qualifications remain rec
 Preserve current paid Pro and Chloe's account-specific QA access. Refresh those readbacks and verify automatic production deployment is OFF before merge and delivery. Source integration does not authorize a backend deployment, billing change, new QA grant or public manual release.
 
 API recognition and handwriting neatness remain parked. Preserve typed and handwritten headers, saved content, private backups and original ink. Do not publish private device containers, charts, PDFs, handwriting, credentials or private debug payloads. No iPad interruption or installation is part of this release preparation.
+
+
+## Local native phase/state diagnosis after the 174 hosted result
+
+The 174 hosted native run executed 4,626 tests: 4,488 passed, two failed and 136 skipped. The two previously instrumented methods passed. The new failures are the Rhythm Section iteration of the younger-third-barline maturity case and a 500.952959 ms whole-input sample in the stub-provider eight-chord Manual workflow. Simple Manual had a 407 ms sample at the same fourth-boundary insertion. These are failed gates, not a release qualification; the first failure activity predates XCTest reporting by about 6.5 seconds.
+
+This local diagnostic change captures the younger-third case's existing technical state only after an original wait fails and before XCTest reports it. It also buffers monotonic phase durations for the same existing whole-input path: resident drawing read/concatenation, begin, drawing construction/normalization, setter, change callback and end callback. The original whole-input 500 ms guard, 800 ms fake-provider delay, 220 ms input cadence, structural maturity/completion bounds and every content/source/reopen assertion remain unchanged. No preconstruction or warmup is added outside the measured interval. The additional clocks are diagnostic overhead, not a claimed fix or zero-cost observation.
+
+The planned local repeated two-method probe is diagnostic evidence only, with all iteration outcomes retained. No new GitHub rerun, product change, release artifact, Apple delivery, backend/billing change, device operation or API recognition work is established by this patch.

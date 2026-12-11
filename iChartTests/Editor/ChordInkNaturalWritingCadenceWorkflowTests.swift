@@ -448,7 +448,7 @@ final class ChordInkNaturalWritingCadenceWorkflowTests: XCTestCase {
             let firstCommitLimit = min(firstDeadline.addingTimeInterval(0.60), earliestLastDeadline.addingTimeInterval(-0.25))
             var firstObservedCompletionAt: Date?
             var setupObservedAt: Date?
-            assertTrue(await eventually(timeout: max(0.01, firstCommitLimit.timeIntervalSinceNow)) {
+            let setupReady = await eventually(timeout: max(0.01, firstCommitLimit.timeIntervalSinceNow)) {
                 // A complete census can be consumed between two polling turns.
                 // Record a partial result immediately; exact source checks below
                 // remain mandatory before this test can pass.
@@ -461,7 +461,14 @@ final class ChordInkNaturalWritingCadenceWorkflowTests: XCTestCase {
                     && host.view.chordPreviewState.draftChords.count == 1)
                 if ready, setupObservedAt == nil { setupObservedAt = observedAt }
                 return ready && observedAt <= firstCommitLimit && observedAt < earliestLastDeadline
-            }, "The younger boundary census or the already-correct earlier partial commit must be observed by the original completion limit")
+            }
+            if !setupReady {
+                diagnoseMaturityWaitFailure("younger-third-bar-setup", host: host,
+                    firstDeadline: firstDeadline, lastWrittenAt: lastWrittenAt,
+                    firstCommitLimit: firstCommitLimit, earliestLastDeadline: earliestLastDeadline)
+            }
+            assertTrue(setupReady,
+                "The younger boundary census or the already-correct earlier partial commit must be observed by the original completion limit")
             let setupCompletedAt = try XCTUnwrap(setupObservedAt)
             XCTAssertLessThanOrEqual(setupCompletedAt, firstCommitLimit,
                 "Setup observation must not extend the original completion deadline")
@@ -481,6 +488,11 @@ final class ChordInkNaturalWritingCadenceWorkflowTests: XCTestCase {
                     if completed, firstObservedCompletionAt == nil { firstObservedCompletionAt = observedAt }
                     return completed
                 }
+            }
+            if !completedFirst {
+                diagnoseMaturityWaitFailure("younger-third-bar-completion", host: host,
+                    firstDeadline: firstDeadline, lastWrittenAt: lastWrittenAt,
+                    firstCommitLimit: firstCommitLimit, earliestLastDeadline: earliestLastDeadline)
             }
             assertTrue(completedFirst,
                 "An exact younger structural-only tail must not delay the eligible leading/closing pair")

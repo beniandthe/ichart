@@ -125,6 +125,11 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
                 var originals = [[PKStroke]]()
                 var expected = [String]()
                 var inputMilliseconds = [Double]()
+                var inputPhaseMilliseconds = [[String: Double]]()
+                defer {
+                    print("ONLINE_CALLBACK_PHASES", "style", style.rawValue, "manual", manual,
+                        "samples", inputPhaseMilliseconds)
+                }
                 var acceptedInputWhileOnlinePending = false
                 var renderedBeforeWritingFinished = false
                 let writingBegan = Date()
@@ -139,8 +144,28 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
                     for addition in [[divider(boundary, geometry: geometry, seed: 7_010 + UInt32(index))], original] {
                         acceptedInputWhileOnlinePending = acceptedInputWhileOnlinePending || provider.pendingCount > 0
                         let began = Date()
-                        enter(host.ink.drawing.strokes + addition, host: host)
-                        inputMilliseconds.append(Date().timeIntervalSince(began) * 1_000)
+                        let beganUptime = DispatchTime.now().uptimeNanoseconds
+                        let strokes = host.ink.drawing.strokes + addition
+                        let residentReadAndConcatEnded = DispatchTime.now().uptimeNanoseconds
+                        let phases = enter(strokes, host: host)
+                        let wholeMilliseconds = Date().timeIntervalSince(began) * 1_000
+                        let endedUptime = DispatchTime.now().uptimeNanoseconds
+                        inputMilliseconds.append(wholeMilliseconds)
+                        // Buffer only technical durations/counts, after the original
+                        // whole-call measurement; no logging enters the input loop.
+                        inputPhaseMilliseconds.append([
+                            "ordinal": Double(inputOrdinal + 1),
+                            "strokeCount": Double(strokes.count),
+                            "addedStrokeCount": Double(addition.count),
+                            "wholeWall": wholeMilliseconds,
+                            "wholeMonotonic": Double(endedUptime - beganUptime) / 1_000_000,
+                            "residentReadAndConcat": Double(residentReadAndConcatEnded - beganUptime) / 1_000_000,
+                            "begin": Double(phases.afterBegin - phases.started) / 1_000_000,
+                            "constructionAndNormalization": Double(phases.afterNormalization - phases.afterBegin) / 1_000_000,
+                            "drawingSetter": Double(phases.afterSetter - phases.afterNormalization) / 1_000_000,
+                            "drawingChange": Double(phases.afterChange - phases.afterSetter) / 1_000_000,
+                            "end": Double(phases.afterEnd - phases.afterChange) / 1_000_000
+                        ])
                         try await Task.sleep(nanoseconds: 220_000_000)
                         renderedBeforeWritingFinished = renderedBeforeWritingFinished || !events(host.model.chart).isEmpty
                         inputOrdinal += 1
@@ -251,11 +276,23 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
         }
     }
 
-    private func enter(_ strokes: [PKStroke], host: Host) {
+    @discardableResult
+    private func enter(_ strokes: [PKStroke], host: Host) -> (
+        started: UInt64, afterBegin: UInt64, afterNormalization: UInt64,
+        afterSetter: UInt64, afterChange: UInt64, afterEnd: UInt64
+    ) {
+        let started = DispatchTime.now().uptimeNanoseconds
         host.view.canvasViewDidBeginUsingTool(host.ink)
-        host.ink.drawing = LeadSheetPersistentInkColorPolicy.normalizedDrawing(PKDrawing(strokes: strokes))
+        let afterBegin = DispatchTime.now().uptimeNanoseconds
+        let drawing = LeadSheetPersistentInkColorPolicy.normalizedDrawing(PKDrawing(strokes: strokes))
+        let afterNormalization = DispatchTime.now().uptimeNanoseconds
+        host.ink.drawing = drawing
+        let afterSetter = DispatchTime.now().uptimeNanoseconds
         host.view.canvasViewDrawingDidChange(host.ink)
+        let afterChange = DispatchTime.now().uptimeNanoseconds
         host.view.canvasViewDidEndUsingTool(host.ink)
+        let afterEnd = DispatchTime.now().uptimeNanoseconds
+        return (started, afterBegin, afterNormalization, afterSetter, afterChange, afterEnd)
     }
 
     private func matrixTimeline(_ host: Host, manual: Bool, ordinal: Int, began: Date, pending: Int) {
