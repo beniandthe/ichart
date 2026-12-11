@@ -559,6 +559,9 @@ final class ChordInkNaturalWritingCadenceWorkflowTests: XCTestCase {
             "eventCount", events(host.model.chart).count,
             "draftChordCount", host.view.chordPreviewState.draftChords.count,
             "draftBarlineCount", host.view.chordPreviewState.draftBarlines.count,
+            "draftStages", host.view.chordPreviewState.draftChords.map { $0.targetLifecycle?.stage.rawValue ?? -1 },
+            "draftStale", host.view.chordPreviewState.draftChords.map(\.isStale),
+            "draftActions", host.view.chordPreviewState.draftChords.map { $0.recognitionDecision?.action.rawValue ?? "nil" },
             "currentCensus", host.view.hasCurrentAutomaticChordCensus,
             "hostState", technicalState)
     }
