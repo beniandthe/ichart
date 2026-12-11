@@ -74,10 +74,10 @@ final class IChartSubscriptionEntitlementExpiryTests: XCTestCase {
         XCTAssertTrue(cached.includes(.projects, at: before))
 
         for now in [deadline, deadline.addingTimeInterval(60)] {
-            XCTAssertEqual(cached.localChartLimit(at: now), 3)
+            XCTAssertEqual(cached.localChartLimit(at: now), 5)
             XCTAssertFalse(cached.canCreateChart(currentChartCount: 30, at: now))
-            XCTAssertFalse(cached.canCreateChart(currentChartCount: 3, at: now))
-            XCTAssertTrue(cached.canCreateChart(currentChartCount: 2, at: now))
+            XCTAssertFalse(cached.canCreateChart(currentChartCount: 5, at: now))
+            XCTAssertTrue(cached.canCreateChart(currentChartCount: 4, at: now))
             XCTAssertEqual(cached.remainingLocalChartSlots(currentChartCount: 30, at: now), 0)
             XCTAssertFalse(cached.canConvertPDFToEditableChart(at: now))
             XCTAssertFalse(cached.canUsePremiumFonts(at: now))
@@ -99,9 +99,9 @@ final class IChartSubscriptionEntitlementExpiryTests: XCTestCase {
         let cached = AppEntitlements(subscription: .activePro(
             accessEndsAt: .distantPast, verifiedAt: verifiedAt), accessPolicy: .paidSubscription)
 
-        XCTAssertEqual(cached.localChartLimit, 3)
-        XCTAssertFalse(cached.canCreateChart(currentChartCount: 3))
-        XCTAssertEqual(cached.remainingLocalChartSlots(currentChartCount: 3), 0)
+        XCTAssertEqual(cached.localChartLimit, 5)
+        XCTAssertFalse(cached.canCreateChart(currentChartCount: 5))
+        XCTAssertEqual(cached.remainingLocalChartSlots(currentChartCount: 5), 0)
         XCTAssertFalse(cached.canConvertPDFToEditableChart)
         XCTAssertFalse(cached.canUsePremiumFonts)
         XCTAssertFalse(cached.canSyncPDFSetlists)
@@ -121,7 +121,7 @@ final class IChartSubscriptionEntitlementExpiryTests: XCTestCase {
         XCTAssertTrue(cached.includes(.projects, at: before))
         XCTAssertFalse(cached.canSyncPDFSetlists(at: before))
         XCTAssertFalse(cached.includes(.cloudBackup, at: before))
-        XCTAssertEqual(cached.localChartLimit(at: deadline), 3)
+        XCTAssertEqual(cached.localChartLimit(at: deadline), 5)
         XCTAssertFalse(cached.canUsePremiumFonts(at: deadline))
         XCTAssertFalse(cached.includes(.projects, at: deadline))
         XCTAssertTrue(cached.includes(.pdfExport, at: deadline))
@@ -141,7 +141,7 @@ final class IChartSubscriptionEntitlementExpiryTests: XCTestCase {
             XCTAssertFalse(betaPro.canSyncPDFSetlists(at: now), "Free beta does not enable the hosted paid-only rollout")
             XCTAssertTrue(betaPro.includes(.cloudBackup, at: now))
             XCTAssertTrue(betaPro.includes(.projects, at: now))
-            XCTAssertEqual(betaBasic.localChartLimit(at: now), 3)
+            XCTAssertEqual(betaBasic.localChartLimit(at: now), 5)
             XCTAssertFalse(betaBasic.canCreateChart(currentChartCount: 30, at: now))
             XCTAssertFalse(betaBasic.canUsePremiumFonts(at: now))
             XCTAssertFalse(betaBasic.canSyncPDFSetlists(at: now))
@@ -172,6 +172,6 @@ final class IChartSubscriptionEntitlementExpiryTests: XCTestCase {
         XCTAssertEqual(decoded.activePlan, .studioSubscription)
         XCTAssertEqual(decoded.accessPolicy, .current, "Runtime rollout policy is not read from saved billing")
         XCTAssertEqual(AppEntitlements(subscription: decoded.subscription, accessPolicy: .paidSubscription)
-            .localChartLimit(at: deadline), 3)
+            .localChartLimit(at: deadline), 5)
     }
 }

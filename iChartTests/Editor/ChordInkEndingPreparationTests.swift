@@ -43,9 +43,20 @@ final class ChordInkEndingPreparationTests: XCTestCase {
     func testTinyLabelPunctuationKeepsItsOriginalOwnershipInPreparation() throws {
         let fixture = try fixture()
         let point = localPoint(in: fixture, xFraction: 0.30, yFraction: 0.25)
-        let punctuation = stroke([point], size: 1.2)
+        // PencilKit's minimum nib footprint can make a nominally small dot
+        // ordinarily visible. Scale real, opaque source ink at its original
+        // label position so this still exercises structural promotion.
+        let tiny = PKDrawing(strokes: [stroke([.zero], size: 1.2)]).transformed(using:
+            CGAffineTransform(a: 0.1, b: 0, c: 0, d: 0.1, tx: point.x, ty: point.y))
+        let source = try PKDrawing(data: PKDrawing(strokes: [bracket(in: fixture),
+            try XCTUnwrap(tiny.strokes.first)]).dataRepresentation())
+        XCTAssertEqual(source.strokes.count, 2)
+        let punctuation = try XCTUnwrap(source.strokes.last)
+        XCTAssertNil(punctuation.mask)
+        XCTAssertFalse(punctuation.renderBounds.isEmpty)
+        XCTAssertEqual(PencilKitInkAdapter.visibleStrokeFragments(from: punctuation).count, 1)
         XCTAssertFalse(ChordInkDraftVisibleStrokePolicy.isVisible(punctuation))
-        let prepared = prepare(PKDrawing(strokes: [bracket(in: fixture), punctuation]), fixture: fixture)
+        let prepared = prepare(source, fixture: fixture)
         let ending = try XCTUnwrap(prepared.endings.first)
         XCTAssertEqual(ending.sourceStrokeIndices, [0, 1])
         XCTAssertEqual(prepared.visibleStrokeCount, 2)

@@ -327,10 +327,15 @@ final class LeadSheetNotationRendererTests: XCTestCase {
         for fontFamily in ChartFontFamilyPreset.selectableCases {
             var chart = automaticChart
             chart.setMatchedFontFamily(fontFamily)
+            // Compare only the size reset, keeping the configured font equal.
+            // Compact row height legitimately depends on font metrics.
+            var matchedManualChart = manualChart
+            matchedManualChart.setMatchedFontFamily(fontFamily)
+            XCTAssertEqual(matchedManualChart.systems[0].measures[0].chordEvents[3].manualDisplayWidth, 18)
             for pageWidth in [CGFloat(760), 900] {
                 let pageSize = CGSize(width: pageWidth, height: 1_400)
                 let layout = LeadSheetPageLayoutEngine.pageLayout(for: chart, pageSize: pageSize)
-                let originalLayout = LeadSheetPageLayoutEngine.pageLayout(for: manualChart, pageSize: pageSize)
+                let originalLayout = LeadSheetPageLayoutEngine.pageLayout(for: matchedManualChart, pageSize: pageSize)
                 XCTAssertEqual(layout.systems.flatMap(\.measures).map(\.frame), originalLayout.systems.flatMap(\.measures).map(\.frame))
                 try assertMeasureGeometryMatchesChordlessChart(chart, layout: layout, pageWidth: pageWidth)
                 let measure = try XCTUnwrap(layout.systems.flatMap(\.measures).first { $0.sourceMeasureID == measureID })

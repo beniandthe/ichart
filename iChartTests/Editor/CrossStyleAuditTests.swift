@@ -16,7 +16,8 @@ final class CrossStyleAuditTests: XCTestCase {
             chart.stylePreset = .plainWhite
             chart.setEngravingPreset(.wide)
             let sourceLayout = LeadSheetPageLayoutEngine.pageLayout(for: chart,
-                pageSize: CGSize(width: 932, height: 1_100))
+                pageSize: CGSize(width: 932, height: 1_100),
+                systemSpacingResolution: .legacyPreset)
             let sourceFrame = LeadSheetActiveInkScope.pageWritingFrame(for: sourceLayout)
             let sourceSystem = try XCTUnwrap(sourceLayout.systems.first)
             let sourceMeasure = try XCTUnwrap(sourceSystem.measures.first { $0.sourceMeasureID != nil })
@@ -156,7 +157,8 @@ final class CrossStyleAuditTests: XCTestCase {
         chart.stylePreset = .plainWhite
         chart.setEngravingPreset(.wide)
         let layout = LeadSheetPageLayoutEngine.pageLayout(for: chart,
-            pageSize: CGSize(width: 932, height: 1_100))
+            pageSize: CGSize(width: 932, height: 1_100),
+            systemSpacingResolution: usesLegacyMetadata ? .legacyPreset : .current)
         let frame = LeadSheetActiveInkScope.pageWritingFrame(for: layout)
         let measure = try XCTUnwrap(layout.systems.first?.measures.first { $0.sourceMeasureID != nil })
         let ink = drawing(at: CGPoint(x: measure.staffFrame.minX + 18 - frame.minX,

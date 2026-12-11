@@ -84,8 +84,8 @@ struct AddPDFToSetlistSheet: View {
                         }
                         IChartTypedTextField(placeholder: "Search setlists", text: $query,
                             returnKeyType: .search, accessibilityIdentifier: "setlists.destination.search",
-                            accessibilityHint: "Choose Keyboard to type. Choose Scribble, then tap the field with Apple Pencil before writing.",
-                            compact: true)
+                            accessibilityHint: "Type to find an existing setlist.",
+                            inputPolicy: .keyboardOnly, compact: true)
                             .frame(maxWidth: IChartSearchControlLayout.maximumWidth, alignment: .leading)
                     }
                     .background(IChartTypedSheetScrollSupport())

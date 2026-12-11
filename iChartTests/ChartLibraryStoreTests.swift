@@ -248,7 +248,7 @@ final class ChartLibraryStoreTests: XCTestCase {
     }
 
     func testExpiredSubscriptionKeepsOverCapChartsEditableWithoutCloudAccess() throws {
-        let charts = (1...4).map {
+        let charts = (1...(AppEntitlements.recommendedBasicChartLimit + 1)).map {
             Chart.blank(title: "Chart \($0)")
         }
         let store = ChartLibraryStore(
@@ -259,13 +259,13 @@ final class ChartLibraryStoreTests: XCTestCase {
         store.applySubscriptionState(.proExpired(verifiedAt: Date(timeIntervalSinceReferenceDate: 42)))
 
         XCTAssertEqual(store.entitlements.activePlan, .free)
-        XCTAssertEqual(store.localChartLimit, 3)
+        XCTAssertEqual(store.localChartLimit, 5)
         XCTAssertFalse(store.canCreateChart)
         XCTAssertEqual(store.charts, charts)
         XCTAssertFalse(store.canUse(.cloudBackup))
         XCTAssertFalse(store.canUse(.forums))
 
-        let binding = try XCTUnwrap(store.editorBinding(for: charts[3].id))
+        let binding = try XCTUnwrap(store.editorBinding(for: charts[5].id))
         var edited = binding.wrappedValue
         edited.title = "Edited after paid Pro expired"
         binding.wrappedValue = edited
@@ -274,7 +274,7 @@ final class ChartLibraryStoreTests: XCTestCase {
     }
 
     func testBillingGraceKeepsOverCapLocalLibraryEditableWithoutCloudAccess() {
-        let charts = (1...4).map {
+        let charts = (1...(AppEntitlements.recommendedBasicChartLimit + 1)).map {
             Chart.blank(title: "Chart \($0)")
         }
         let store = ChartLibraryStore(
@@ -290,13 +290,13 @@ final class ChartLibraryStoreTests: XCTestCase {
         )
 
         XCTAssertNil(store.localChartLimit)
-        XCTAssertEqual(store.editorBinding(for: charts[3].id)?.wrappedValue, charts[3])
+        XCTAssertEqual(store.editorBinding(for: charts[5].id)?.wrappedValue, charts[5])
         XCTAssertFalse(store.canUse(.cloudBackup))
         XCTAssertFalse(store.canUse(.forums))
     }
 
     func testChartCreationCapChangesAfterVoluntaryDeletionWithoutLockingEditing() {
-        let charts = (1...4).map {
+        let charts = (1...(AppEntitlements.recommendedBasicChartLimit + 1)).map {
             Chart.blank(title: "Chart \($0)")
         }
         let store = ChartLibraryStore(
@@ -306,11 +306,11 @@ final class ChartLibraryStoreTests: XCTestCase {
 
         XCTAssertFalse(store.canCreateChart)
 
-        XCTAssertTrue(store.deleteChart(id: charts[3].id))
+        XCTAssertTrue(store.deleteChart(id: charts[5].id))
 
         XCTAssertEqual(store.charts.count, AppEntitlements.recommendedBasicChartLimit)
         XCTAssertFalse(store.canCreateChart)
-        XCTAssertTrue(store.deleteChart(id: charts[2].id))
+        XCTAssertTrue(store.deleteChart(id: charts[4].id))
         XCTAssertTrue(store.canCreateChart)
     }
 

@@ -527,6 +527,31 @@ enum StaffSystemDensity: String, Codable, CaseIterable, Hashable, Identifiable {
     }
 }
 
+/// A chart-local vertical override. Nil uses the compact display default;
+/// archived preset density is retained for older readers and ink-source recovery.
+enum ChartCustomSystemSpacing {
+    static let scaleRange: ClosedRange<Double> = 0.55...1.5
+    static let defaultScale = scaleRange.lowerBound
+
+    static func clamp(_ scale: Double) -> Double {
+        guard scale.isFinite else { return 1 }
+        return min(max(scale, scaleRange.lowerBound), scaleRange.upperBound)
+    }
+
+    static func normalizedScale(_ scale: Double?) -> Double? {
+        guard let scale, scale.isFinite else { return nil }
+        return clamp(scale)
+    }
+
+    static func initialScale(for density: StaffSystemDensity) -> Double {
+        switch density {
+        case .standard: return 1
+        case .close: return 0.85
+        case .dense: return 0.65
+        }
+    }
+}
+
 enum NotationReadabilityPreset: String, Codable, CaseIterable, Hashable, Identifiable {
     case standard
     case performance
@@ -578,13 +603,13 @@ enum EngravingPreset: String, Codable, CaseIterable, Hashable, Identifiable {
     var detailText: String {
         switch self {
         case .compact:
-            return "Tighter spacing for dense lead sheets."
+            return "Smaller notation and lighter lines in a tighter layout."
         case .balanced:
-            return "Default real-book spacing and staff weight."
+            return "Regular notation size and line weight, with moderate spacing."
         case .wide:
-            return "More horizontal room for handwriting and rhythms."
+            return "A roomier layout for notation and handwriting."
         case .bold:
-            return "Heavier staff, barlines, stems, and glyphs."
+            return "Larger notation symbols and heavier lines."
         }
     }
 
@@ -735,5 +760,56 @@ enum LeadSheetBarlineMetrics {
             ? max(CGFloat(0.65), staffSpace * 0.035)
             : max(CGFloat(0.8), staffSpace * 0.05)
         return thinLineWidth / 2 + dotRadius + clearance
+    }
+}
+
+/// Display ordinals follow logical chart order without rewriting saved
+/// measure indexes. Unfinished empty paper targets are writing capacity.
+enum ChartMeasureNumberDisplay {
+    static let defaultValue = false
+    static let legacyInterval = 1
+    static let preferredNewInterval = 4
+    static let maximumLabelOrdinal = 1_000
+    static let intervalRange = 1...1_000
+
+    /// Retain positive saved preferences exactly, including historical values
+    /// beyond the current entry range. Resolution caps them without migration.
+    static func normalizedInterval(_ value: Int?) -> Int? {
+        guard let value, value > 0 else { return nil }
+        return value
+    }
+
+    static func validatedInterval(_ value: Int?) -> Int? {
+        guard let value, intervalRange.contains(value) else { return nil }
+        return value
+    }
+
+    /// Labels mark interval multiples (4, 8, 12...), with no label on measure
+    /// one. The display ceiling never truncates the chart or its ordinal map.
+    static func isLabelEligible(ordinal: Int, interval: Int) -> Bool {
+        guard ordinal > 1, ordinal <= maximumLabelOrdinal,
+              validatedInterval(interval) != nil else { return false }
+        return ordinal % interval == 0
+    }
+
+    static func numbers(in chart: Chart) -> [UUID: Int] {
+        var result: [UUID: Int] = [:]
+        for measure in chart.measures {
+            guard result[measure.id] == nil,
+                  isNumberable(measure,
+                    isPaperWritingPlaceholder: chart.usesPaperMeasureLayout && measure.authoringState == .open
+                        && measure.paperLayout?.leadingBarline == nil)
+            else { continue }
+            result[measure.id] = result.count + 1
+        }
+        return result
+    }
+
+    private static func isNumberable(_ measure: Measure, isPaperWritingPlaceholder: Bool) -> Bool {
+        guard isPaperWritingPlaceholder else { return true }
+        return !measure.chordEvents.isEmpty || !measure.pitchedNoteEvents.isEmpty
+            || measure.rhythmMap?.values.isEmpty == false
+            || measure.handwrittenRhythmicNotationData?.isEmpty == false
+            || !measure.cueTextIDs.isEmpty || !measure.roadmapObjectIDs.isEmpty
     }
 }

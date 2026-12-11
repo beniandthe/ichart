@@ -5,10 +5,10 @@ final class AppEntitlementsTests: XCTestCase {
     func testBasicAccountCapsLocalChartsAndKeepsExportReachableBeforeStoreKit() {
         let entitlements = AppEntitlements(activePlan: .free, accessPolicy: .paidSubscription)
 
-        XCTAssertEqual(entitlements.localChartLimit, 3)
+        XCTAssertEqual(entitlements.localChartLimit, 5)
         XCTAssertEqual(IChartPlan.free.displayText, "Basic")
-        XCTAssertTrue(entitlements.canCreateChart(currentChartCount: 2))
-        XCTAssertFalse(entitlements.canCreateChart(currentChartCount: 3))
+        XCTAssertTrue(entitlements.canCreateChart(currentChartCount: 4))
+        XCTAssertFalse(entitlements.canCreateChart(currentChartCount: 5))
         XCTAssertTrue(entitlements.includes(.pdfExport))
         XCTAssertTrue(entitlements.includes(.documentTransposition))
         XCTAssertTrue(entitlements.includes(.fontPresets))
@@ -17,6 +17,29 @@ final class AppEntitlementsTests: XCTestCase {
         XCTAssertFalse(entitlements.includes(.cloudBackup))
         XCTAssertFalse(entitlements.includes(.forums))
         XCTAssertFalse(entitlements.includes(.projects))
+    }
+
+    func testBasicFiveChartCapacityAndCopyAgreeAtTheAdmissionBoundary() {
+        for policy in [IChartProductAccessPolicy.paidSubscription, .betaBasic] {
+            for billing in [IChartSubscriptionEntitlement.basic, .proExpired(), .unavailable] {
+                let entitlements = AppEntitlements(subscription: billing, accessPolicy: policy)
+                XCTAssertEqual(entitlements.localChartLimit, 5)
+                for (count, slots) in [(0, 5), (3, 2), (4, 1), (5, 0), (6, 0)] {
+                    XCTAssertEqual(entitlements.remainingLocalChartSlots(currentChartCount: count), slots)
+                    XCTAssertEqual(entitlements.canCreateChart(currentChartCount: count), count < 5)
+                }
+                XCTAssertEqual(entitlements.chartCapacityText(currentChartCount: 4), "1 of 5 Basic chart slots left.")
+                XCTAssertTrue(entitlements.chartCapacityText(currentChartCount: 5).contains("Existing charts stay editable")
+                    || entitlements.chartCapacityText(currentChartCount: 5).contains("Keep editing your saved charts"))
+                XCTAssertTrue(entitlements.includes(.pdfExport))
+                XCTAssertFalse(entitlements.includes(.projects))
+                XCTAssertFalse(entitlements.includes(.cloudBackup))
+                XCTAssertFalse(entitlements.includes(.forums))
+                XCTAssertEqual(entitlements.subscription, billing, "Chart capacity cannot rewrite billing evidence")
+            }
+        }
+        XCTAssertEqual(IChartSubscriptionEntitlement.basic.detailText,
+            "Create up to 5 local charts. Keep editing and exporting all your saved charts.")
     }
 
     func testLegacyLocalProUnlocksLocalAuthoringFeatures() {
@@ -95,7 +118,7 @@ final class AppEntitlementsTests: XCTestCase {
             let entitlements = AppEntitlements(subscription: subscription, accessPolicy: .paidSubscription)
 
             XCTAssertEqual(entitlements.activePlan, .free, "Expected Basic fallback for \(subscription.status)")
-            XCTAssertEqual(entitlements.localChartLimit, 3)
+            XCTAssertEqual(entitlements.localChartLimit, 5)
             XCTAssertTrue(entitlements.includes(.pdfExport))
             XCTAssertFalse(entitlements.includes(.cloudBackup))
             XCTAssertFalse(entitlements.includes(.forums))

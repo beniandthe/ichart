@@ -6,6 +6,210 @@ final class ToolMeasureSelectionUITests: XCTestCase {
     private let fixtureTitles = ["Simple Sheet UI Fixture", "Rhythm Section UI Fixture"]
     private let layoutActionIDs = ["startNewRow", "joinRowAbove", "moveToRowBelow", "evenRowWidths", "mergeWithNext"]
 
+    @MainActor
+    func testMeasureAndRepeatToolbarCellsAreUniformInBothChartStyles() throws {
+        try assertUniformMeasureAndRepeatToolbars(narrow: false)
+    }
+
+    @MainActor
+    func testMeasureAndRepeatToolbarCellsAreUniformInNarrowWindowsInBothChartStyles() throws {
+        try assertUniformMeasureAndRepeatToolbars(narrow: true)
+    }
+
+    @MainActor
+    private func assertUniformMeasureAndRepeatToolbars(narrow: Bool) throws {
+        let app = try fixtureApplication(narrow: narrow)
+        app.launch()
+        defer { app.terminate() }
+        for title in fixtureTitles {
+            openFixture(title, in: app)
+            openTool("Repeats", in: app)
+            tapFirstRow(at: 0.47, in: app)
+            var target = try selectedMeasure(in: app)
+            XCTAssertGreaterThan(target, 1, "Use an interior measure with the ordinary Delete Measure action")
+            let done = app.buttons["editor-active-tool-done"]
+            let start = topRepeatAction("Start Repeat", in: app)
+            let repeatOne = app.buttons["Repeat This Measure"]
+            let removeRepeat = app.buttons["Remove Repeat"]
+            let repeatButtons = [start, repeatOne, removeRepeat, app.buttons["Add Ending"],
+                app.buttons["Edit Ending…"], app.buttons["Remove Ending"], done]
+            let readyRepeat = try uniformToolbarFrames(repeatButtons,
+                identifier: "editor-repeat-toolbar", narrow: narrow, in: app)
+            XCTAssertFalse(removeRepeat.isEnabled)
+
+            // Alternate labels reserve the same cells without changing the
+            // actual action. A cancelled placement creates no saved repeat.
+            tapControlEdge(start, at: 0.94)
+            waitForContext("Start: \(target) · End: \(target)", in: app)
+            let end = topRepeatAction("End Repeat", in: app)
+            let cancelRepeat = app.buttons["Cancel"]
+            let pendingRepeat = try uniformToolbarFrames([end, cancelRepeat, done],
+                identifier: "editor-repeat-toolbar", narrow: narrow,
+                checksRowCentering: false, in: app)
+            assertSameToolbarSlots(pendingRepeat,
+                as: [readyRepeat[0], readyRepeat[1], readyRepeat[6]])
+            tapControlEdge(cancelRepeat, at: 0.94)
+            waitForContext("Measure \(target) selected", in: app)
+            XCTAssertFalse(removeRepeat.isEnabled, "Cancel leaves the measure without a new repeat")
+            let cancelledRepeat = try uniformToolbarFrames(repeatButtons,
+                identifier: "editor-repeat-toolbar", narrow: narrow, in: app)
+            assertSameToolbarSlots(cancelledRepeat, as: readyRepeat)
+
+            tapControlEdge(repeatOne, at: 0.94)
+            XCTAssertTrue(removeRepeat.isEnabled, "The existing repeat end comes from the normal one-measure action")
+            app.buttons["Measures"].tap()
+            waitForPurpose("Change measures and rows", in: app)
+            waitForContext("Measure \(target) selected", in: app)
+            let addInside = app.buttons["Add Inside Repeat"]
+            let addAfter = app.buttons["Add After Repeat"]
+            let deleteRange = app.buttons["Delete Range…"]
+            let deleteMeasure = app.buttons["Delete Measure…"]
+            let measureButtons = [addInside, addAfter, app.buttons["Add bar stack"],
+                app.buttons["Add opening bar"], app.buttons["Add double bar"], deleteRange, deleteMeasure, done]
+            let readyMeasures = try uniformToolbarFrames(measureButtons,
+                identifier: "editor-measure-toolbar", narrow: narrow, in: app)
+            XCTAssertTrue(deleteRange.isEnabled && deleteMeasure.isEnabled)
+            attach(app, name: "\(title) equal measure cells at repeat end \(narrow ? "narrow" : "regular")")
+
+            tapControlEdge(deleteRange, at: 0.94)
+            waitForContext("Delete range: measures \(target)–\(target)", in: app)
+            let deleteTo = app.buttons["Delete To"]
+            let cancelRange = app.buttons["Cancel"]
+            let pendingRange = try uniformToolbarFrames([deleteTo, cancelRange, done],
+                identifier: "editor-measure-toolbar", narrow: narrow,
+                checksRowCentering: false, in: app)
+            assertSameToolbarSlots(pendingRange,
+                as: [readyMeasures[5], readyMeasures[6], readyMeasures[7]])
+            attach(app, name: "\(title) delete-range cells stay reserved \(narrow ? "narrow" : "regular")")
+            tapControlEdge(cancelRange, at: 0.94)
+            waitForContext("Measure \(target) selected", in: app)
+            let cancelledRange = try uniformToolbarFrames(measureButtons,
+                identifier: "editor-measure-toolbar", narrow: narrow, in: app)
+            assertSameToolbarSlots(cancelledRange, as: readyMeasures)
+
+            // Tap the restored insertion control before any tool round-trip
+            // can rebuild it. The selected new measure must own the repeat end.
+            tapControlEdge(addInside, at: 0.94)
+            waitForContext("Measure \(target + 1) selected", in: app)
+            XCTAssertTrue(addInside.waitForExistence(timeout: 5))
+            XCTAssertTrue(addInside.isEnabled && addAfter.isEnabled)
+            XCTAssertFalse(app.buttons["Add bar after"].exists,
+                "Add Inside Repeat carries the closing boundary to the new measure")
+            let afterInsideInsertion = try uniformToolbarFrames(measureButtons,
+                identifier: "editor-measure-toolbar", narrow: narrow, in: app)
+            assertSameToolbarSlots(afterInsideInsertion, as: readyMeasures)
+            target += 1
+
+            tapControlEdge(deleteMeasure, at: 0.94)
+            let confirmation = app.alerts["Delete Measure?"]
+            XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+            confirmation.buttons["Cancel"].tap()
+            waitForRemoval(confirmation, message: "Cancel keeps the selected repeat measure")
+            waitForContext("Measure \(target) selected", in: app)
+            let afterConfirmation = try uniformToolbarFrames(measureButtons,
+                identifier: "editor-measure-toolbar", narrow: narrow, in: app)
+            assertSameToolbarSlots(afterConfirmation, as: readyMeasures)
+            openTool("Repeats", in: app)
+            XCTAssertTrue(removeRepeat.isEnabled, "Cancelling both deletion paths preserves the actual repeat")
+            _ = try uniformToolbarFrames(repeatButtons,
+                identifier: "editor-repeat-toolbar", narrow: narrow, in: app)
+
+            // The resized controls still route through the original insertion
+            // and Done actions; an outside insertion has no closing repeat.
+            app.buttons["Measures"].tap()
+            XCTAssertTrue(addAfter.waitForExistence(timeout: 5))
+            tapControlEdge(addAfter, at: 0.94)
+            waitForContext("Measure \(target + 1) selected", in: app)
+            XCTAssertFalse(addInside.exists)
+            let outsideButtons = [app.buttons["Add bar after"], app.buttons["Add bar stack"],
+                app.buttons["Add opening bar"], app.buttons["Add double bar"], deleteRange, deleteMeasure, done]
+            _ = try uniformToolbarFrames(outsideButtons,
+                identifier: "editor-measure-toolbar", narrow: narrow, in: app)
+            tapControlEdge(done, at: 0.94)
+            waitForPurpose("Edit items on the chart", in: app)
+            waitForContext("Measure \(target + 1) selected", in: app)
+            openTool("Repeats", in: app)
+            waitForContext("Measure \(target + 1) selected", in: app)
+            XCTAssertFalse(removeRepeat.isEnabled, "Add After Repeat leaves the inserted measure outside the repeat")
+            _ = try uniformToolbarFrames(repeatButtons,
+                identifier: "editor-repeat-toolbar", narrow: narrow, in: app)
+            attach(app, name: "\(title) equal repeat cells \(narrow ? "narrow" : "regular")")
+            exitChart(in: app)
+        }
+    }
+
+    /// Returns positions relative to the real toolbar, keeping contextual
+    /// guidance wrapping separate from whether a button changes its slot.
+    @MainActor
+    private func uniformToolbarFrames(_ buttons: [XCUIElement], identifier: String,
+        narrow: Bool, checksRowCentering: Bool = true, in app: XCUIApplication) throws -> [CGRect] {
+        let toolbar = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+        XCTAssertTrue(toolbar.waitForExistence(timeout: 5), identifier)
+        let bounds = toolbar.frame
+        XCTAssertFalse(bounds.isEmpty, identifier)
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(bounds))
+        if narrow { XCTAssertLessThanOrEqual(bounds.width, 360 + 1, "The toolbar itself uses the narrow editor") }
+        else { XCTAssertGreaterThan(bounds.width, 360, "Exercise the regular toolbar width") }
+        let canvas = try XCTUnwrap(documentViewport(in: app)).frame
+        XCTAssertLessThanOrEqual(bounds.maxY, canvas.minY + 1, "Every toolbar cell stays above the chart")
+        let frames = buttons.map { button -> CGRect in
+            XCTAssertTrue(button.waitForExistence(timeout: 5), button.label)
+            if button.isEnabled {
+                if !button.isHittable {
+                    let hittable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                        button.exists && button.isHittable
+                    }, object: nil)
+                    XCTAssertEqual(XCTWaiter.wait(for: [hittable], timeout: 5), .completed,
+                        "The restored control must become hittable: \(button.label)")
+                }
+                XCTAssertTrue(button.isHittable, button.label)
+            }
+            let frame = button.frame
+            XCTAssertFalse(frame.isEmpty, button.label)
+            XCTAssertTrue(bounds.insetBy(dx: -1, dy: -1).contains(frame), button.label)
+            XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(frame), button.label)
+            return frame
+        }
+        let reference = try XCTUnwrap(frames.first)
+        XCTAssertEqual(reference.width, 110, accuracy: 1, "The finite toolbar cells retain their intended width")
+        XCTAssertGreaterThanOrEqual(reference.height + 0.5, 62)
+        for frame in frames {
+            XCTAssertEqual(frame.width, reference.width, accuracy: 1)
+            XCTAssertEqual(frame.height, reference.height, accuracy: 1,
+                "Done and deletion actions share the insertion controls' cell height")
+        }
+        for first in frames.indices {
+            for second in frames.indices where second > first {
+                let intersection = frames[first].intersection(frames[second])
+                XCTAssertTrue(intersection.isNull || intersection.width <= 1 || intersection.height <= 1,
+                    "Toolbar cells must not overlap")
+            }
+        }
+        if checksRowCentering {
+            var rows: [CGRect] = []
+            for frame in frames.sorted(by: { $0.minY < $1.minY }) {
+                if let last = rows.last, abs(last.minY - frame.minY) < 2 {
+                    rows[rows.count - 1] = last.union(frame)
+                } else { rows.append(frame) }
+            }
+            for row in rows { XCTAssertEqual(row.midX, bounds.midX, accuracy: 2, "Each wrapped row stays centered") }
+        }
+        return frames.map { $0.offsetBy(dx: -bounds.minX, dy: -bounds.minY) }
+    }
+
+    private func assertSameToolbarSlots(_ actual: [CGRect], as expected: [CGRect],
+        file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(actual.count, expected.count, file: file, line: line)
+        for (actual, expected) in zip(actual, expected) {
+            XCTAssertEqual(actual.minX, expected.minX, accuracy: 1, file: file, line: line)
+            XCTAssertEqual(actual.minY, expected.minY, accuracy: 1, file: file, line: line)
+            XCTAssertEqual(actual.width, expected.width, accuracy: 1, file: file, line: line)
+            XCTAssertEqual(actual.height, expected.height, accuracy: 1, file: file, line: line)
+        }
+    }
+
+
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
@@ -31,6 +235,479 @@ final class ToolMeasureSelectionUITests: XCTestCase {
     }
 
     @MainActor
+    func testMeasureNumberToolbarWordButtonsInBothChartStyles() throws {
+        let app = try fixtureApplication()
+        app.launch()
+        defer { app.terminate() }
+
+        @MainActor
+        func recordAndCheckHeader(_ phase: String, chartTitle: String) {
+            let controls = [("cancel", "Cancel"), ("apply", "Apply")].map { action, word in
+                (button: app.buttons["chart-measure-numbers-\(action)"].firstMatch, word: word)
+            }
+            attach(app, name: "\(chartTitle) Measure Numbers toolbar words \(phase)")
+            let details = controls.map { control -> String in
+                let exists = control.button.exists
+                return "expectedWord=\(control.word) exists=\(exists) "
+                    + "actualLabel=\(exists ? control.button.label : "<absent>") "
+                    + "frame=\(exists ? control.button.frame : .zero) "
+                    + "window=\(app.windows.firstMatch.frame)"
+            }.joined(separator: "\n")
+            let geometry = XCTAttachment(string: details)
+            geometry.name = "\(chartTitle) Measure Numbers toolbar word bounds \(phase)"
+            geometry.lifetime = .keepAlways
+            add(geometry)
+            for control in controls {
+                XCTAssertTrue(control.button.exists)
+                XCTAssertEqual(control.button.label, control.word)
+                XCTAssertGreaterThanOrEqual(control.button.frame.width, 64)
+                XCTAssertGreaterThanOrEqual(control.button.frame.height, 44)
+                XCTAssertTrue(app.windows.firstMatch.frame.contains(control.button.frame))
+            }
+            // AX labels and frames qualify the word targets. Screenshots separately
+            // preserve the painted text; an AX label alone cannot prove no clipping.
+        }
+
+        for title in fixtureTitles {
+            openFixture(title, in: app)
+            let canvas = try XCTUnwrap(documentViewport(in: app))
+            let originalCanvas = canvas.frame
+            openMeasureNumberSettings(in: app)
+            let shown = app.switches["chart-measure-numbers-shown"].firstMatch
+            let originalShown = try XCTUnwrap(shown.value as? String)
+            let input = app.textFields["chart-measure-numbers-custom-input"].firstMatch
+            revealMeasureNumberElement(input, in: app)
+            let originalInterval = try XCTUnwrap(input.value as? String)
+            XCTAssertEqual(input.label, "Show every N measures")
+            for suffix in ["every-1", "every-4", "every-5", "every-6", "custom"] {
+                XCTAssertFalse(app.buttons["chart-measure-numbers-\(suffix)"].exists,
+                    "One numeric field replaces the preset interval rows")
+            }
+            recordAndCheckHeader("before Cancel", chartTitle: title)
+            try replaceMeasureNumberInterval(input, with: originalInterval == "6" ? "4" : "6", in: app)
+            finishMeasureNumberSettings("cancel", in: app)
+            assertSameCanvasFrame(canvas.frame, as: originalCanvas)
+            openMeasureNumberSettings(in: app)
+            XCTAssertEqual(shown.value as? String, originalShown)
+            revealMeasureNumberElement(input, in: app)
+            XCTAssertEqual(input.value as? String, originalInterval,
+                "Cancelling the numeric draft preserves the original interval")
+
+            try setMeasureNumbersShown(true, in: app)
+            try replaceMeasureNumberInterval(input, with: "4", in: app)
+            recordAndCheckHeader("before Apply", chartTitle: title)
+            finishMeasureNumberSettings("apply", in: app)
+            assertSameCanvasFrame(canvas.frame, as: originalCanvas)
+            exitChart(in: app)
+        }
+    }
+
+    @MainActor
+    func testMeasureNumberSettingsCancelApplyCustomAndSaveReopenInBothChartStyles() throws {
+        try assertMeasureNumberSettingsCancelApplyCustomAndSaveReopen(narrow: false)
+    }
+
+    @MainActor
+    func testMeasureNumberSettingsCancelApplyCustomAndSaveReopenInNarrowEditorsInBothChartStyles() throws {
+        try assertMeasureNumberSettingsCancelApplyCustomAndSaveReopen(narrow: true)
+    }
+
+    @MainActor
+    private func assertMeasureNumberSettingsCancelApplyCustomAndSaveReopen(narrow: Bool) throws {
+        let app = try fixtureApplication(narrow: narrow)
+        app.launch()
+        defer { app.terminate() }
+
+        for title in fixtureTitles {
+            openFixture(title, in: app)
+            let originalCanvas = try XCTUnwrap(documentViewport(in: app)).frame
+            XCTAssertFalse(originalCanvas.isEmpty, "The real editor viewport must be present")
+            if narrow {
+                XCTAssertLessThanOrEqual(originalCanvas.width, 360,
+                    "The narrow fixture must constrain the actual editor")
+            } else {
+                XCTAssertGreaterThan(originalCanvas.width, 360,
+                    "The regular case must exercise the wider editor")
+            }
+            openMeasureNumberSettings(in: app)
+            let shown = app.switches["chart-measure-numbers-shown"].firstMatch
+            let preview = app.staticTexts["chart-measure-numbers-preview"]
+            let input = app.textFields["chart-measure-numbers-custom-input"].firstMatch
+            let initialShown = try XCTUnwrap(shown.value as? String)
+            revealMeasureNumberElement(input, in: app)
+            let initialInterval = try XCTUnwrap(input.value as? String)
+            XCTAssertEqual(input.descendants(matching: .button)
+                .matching(NSPredicate(format: "label IN %@", ["Keyboard", "Scribble"])).count, 0)
+
+            // Draft changes are discarded through the normal perimeter Cancel.
+            try setMeasureNumbersShown(initialShown != "1", in: app)
+            try replaceMeasureNumberInterval(input, with: initialInterval == "6" ? "4" : "6", in: app)
+            if narrow {
+                let form = app.descendants(matching: .any)
+                    .matching(identifier: "chart-measure-numbers-form").firstMatch
+                let navigationBar = app.navigationBars["Measure Numbers"].firstMatch
+                let keyboard = app.keyboards.firstMatch
+                let keyboardExists = keyboard.exists
+                let numericNames = (0...9).map { String($0) } + ["delete", "Delete"]
+                let numericControls = app.descendants(matching: .any).matching(NSPredicate(format:
+                    "identifier IN %@ OR label IN %@", numericNames, numericNames))
+                let numericCount = numericControls.count
+                let appFrame = app.frame
+                var numericDetails = [
+                    "numericControlQueryCount=\(numericCount) examined=\(min(numericCount, 64))"
+                ]
+                for index in 0..<min(numericCount, 64) {
+                    let control = numericControls.element(boundBy: index)
+                    guard control.exists,
+                          control.elementType == .key || control.elementType == .button else { continue }
+                    let frame = control.frame
+                    let finite = frame.origin.x.isFinite && frame.origin.y.isFinite
+                        && frame.width.isFinite && frame.height.isFinite
+                    let inside = finite && !frame.isEmpty
+                        && appFrame.insetBy(dx: -1, dy: -1).contains(frame)
+                    numericDetails.append("role=\(control.elementType) id=\(control.identifier) "
+                        + "label=\(control.label) frame=\(frame) finite=\(finite) "
+                        + "insideApp=\(inside) hittable=\(control.isHittable)")
+                }
+                let details = ([
+                    "editorViewportBeforeSheet=\(originalCanvas)",
+                    "windowWhileEditing=\(app.windows.firstMatch.frame)",
+                    "numberFormExists=\(form.exists) bounds=\(form.exists ? form.frame : .zero)",
+                    "numberNavigationBar=\(navigationBar.frame)",
+                    "numberFieldWhileEditing=\(input.frame)",
+                    "keyboardCount=\(app.keyboards.count)",
+                    "firstKeyboardExists=\(keyboardExists) "
+                        + "frame=\(keyboardExists ? keyboard.frame : .zero) "
+                        + "hittable=\(keyboardExists && keyboard.isHittable)"
+                ] + numericDetails).joined(separator: "\n")
+                let geometry = XCTAttachment(string: details)
+                geometry.name = "\(title) numeric settings geometry from constrained narrow editor"
+                geometry.lifetime = .keepAlways
+                add(geometry)
+            }
+            finishMeasureNumberSettings("cancel", in: app)
+            assertSameCanvasFrame(try XCTUnwrap(documentViewport(in: app)).frame, as: originalCanvas)
+            exitChart(in: app)
+            openFixture(title, in: app)
+            openMeasureNumberSettings(in: app)
+            XCTAssertEqual(shown.value as? String, initialShown)
+            revealMeasureNumberElement(input, in: app)
+            XCTAssertEqual(input.value as? String, initialInterval,
+                "Cancel keeps the saved interval after normal chart reopen")
+
+            try setMeasureNumbersShown(true, in: app)
+            try replaceMeasureNumberInterval(input, with: "4", in: app)
+            revealMeasureNumberElement(preview, requiresHittable: false, in: app)
+            XCTAssertEqual(preview.label, "4, 8, 12, …")
+            finishMeasureNumberSettings("apply", in: app)
+            assertSameCanvasFrame(try XCTUnwrap(documentViewport(in: app)).frame, as: originalCanvas)
+            exitChart(in: app)
+            openFixture(title, in: app)
+            openMeasureNumberSettings(in: app)
+            XCTAssertEqual(shown.value as? String, "1")
+            revealMeasureNumberElement(input, in: app)
+            XCTAssertEqual(input.value as? String, "4", "Apply persists the numeric interval through save/exit/reopen")
+
+            try setMeasureNumbersShown(false, in: app)
+            finishMeasureNumberSettings("apply", in: app)
+            openMeasureNumberSettings(in: app)
+            XCTAssertEqual(shown.value as? String, "0")
+            revealMeasureNumberElement(input, in: app)
+            XCTAssertEqual(input.value as? String, "4", "Turning numbers off remembers the interval")
+            revealMeasureNumberElement(preview, requiresHittable: false, in: app)
+            XCTAssertEqual(preview.label, "4, 8, 12, …")
+
+            try setMeasureNumbersShown(true, in: app)
+            let apply = app.buttons["chart-measure-numbers-apply"].firstMatch
+            let validation = app.staticTexts["chart-measure-numbers-validation"]
+            // Use actual on-screen number-pad keys for both range boundaries.
+            for invalid in ["0", "1001"] {
+                try replaceMeasureNumberInterval(input, with: invalid, in: app)
+                revealMeasureNumberElement(validation, requiresHittable: false, in: app)
+                XCTAssertTrue(validation.waitForExistence(timeout: 5))
+                XCTAssertFalse(apply.isEnabled, "An interval outside 1...1000 cannot apply")
+                XCTAssertFalse(preview.exists)
+            }
+            try replaceMeasureNumberInterval(input, with: "1", in: app)
+            waitForRemoval(validation, message: "Valid numeric input clears validation")
+            XCTAssertTrue(apply.isEnabled)
+            revealMeasureNumberElement(preview, requiresHittable: false, in: app)
+            XCTAssertEqual(preview.label, "2, 3, 4, …", "Measure 1 is never labeled, even for interval 1")
+            try replaceMeasureNumberInterval(input, with: "1000", in: app)
+            revealMeasureNumberElement(preview, requiresHittable: false, in: app)
+            XCTAssertEqual(preview.label, "1000", "No preview number exceeds the label ceiling")
+            XCTAssertTrue(apply.isEnabled)
+            try replaceMeasureNumberInterval(input, with: "5", in: app)
+            revealMeasureNumberElement(preview, requiresHittable: false, in: app)
+            XCTAssertEqual(preview.label, "5, 10, 15, …")
+            finishMeasureNumberSettings("apply", in: app)
+            assertSameCanvasFrame(try XCTUnwrap(documentViewport(in: app)).frame, as: originalCanvas)
+            exitChart(in: app)
+            openFixture(title, in: app)
+            openMeasureNumberSettings(in: app)
+            XCTAssertEqual(shown.value as? String, "1")
+            revealMeasureNumberElement(input, in: app)
+            XCTAssertEqual(input.value as? String, "5")
+            revealMeasureNumberElement(preview, requiresHittable: false, in: app)
+            XCTAssertEqual(preview.label, "5, 10, 15, …")
+            attach(app, name: "\(title) saved numeric Measure Numbers interval after editor reopen")
+            finishMeasureNumberSettings("cancel", in: app)
+            exitChart(in: app)
+        }
+        // Preview launch reseeds this synthetic library at cold launch. This case
+        // proves normal save/exit/reopen; model tests cover disk/cold persistence.
+    }
+
+    @MainActor
+    private func openMeasureNumberSettings(in app: XCUIApplication) {
+        let trigger = app.buttons["editor-document-settings"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            trigger.exists && trigger.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+        tapControlEdge(trigger, at: 0.94)
+        let settings = app.descendants(matching: .any)
+            .matching(identifier: "chart-settings-list").firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        let numbers = app.buttons["document-settings-measure-numbers"].firstMatch
+        for _ in 0..<6 {
+            if numbers.exists && numbers.isHittable { break }
+            settings.swipeUp()
+        }
+        tapControlEdge(numbers, at: 0.94)
+        XCTAssertTrue(app.navigationBars["Measure Numbers"].waitForExistence(timeout: 5))
+        let instruction = app.staticTexts["chart-measure-numbers-instruction"]
+        XCTAssertTrue(instruction.waitForExistence(timeout: 5))
+        XCTAssertTrue(instruction.label.contains("Tap Apply to save"))
+        XCTAssertTrue(app.switches["chart-measure-numbers-shown"].firstMatch.exists)
+    }
+
+    @MainActor
+    private func setMeasureNumbersShown(_ enabled: Bool, in app: XCUIApplication) throws {
+        let toggle = app.switches["chart-measure-numbers-shown"].firstMatch
+        revealMeasureNumberElement(toggle, scrollTowardBottom: false, in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        let current = try XCTUnwrap(toggle.value as? String)
+        if current != (enabled ? "1" : "0") { tapControlEdge(toggle, at: 0.94) }
+        XCTAssertEqual(toggle.value as? String, enabled ? "1" : "0")
+    }
+
+    @MainActor
+    private func replaceMeasureNumberInterval(_ input: XCUIElement, with text: String,
+        in app: XCUIApplication) throws {
+        XCTAssertTrue(text.utf8.allSatisfy { (48...57).contains($0) })
+        revealMeasureNumberElement(input, in: app)
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        let previous = try XCTUnwrap(input.value as? String)
+        tapControlEdge(input, at: 0.94)
+
+        // iPad number entry can use a compact popover while a separate full
+        // Keyboard remains below the app. Resolve actual on-screen controls,
+        // rather than treating that latent Keyboard as the input surface.
+        @MainActor
+        func visibleControls(named names: [String]) -> [XCUIElement]? {
+            let query = app.descendants(matching: .any).matching(NSPredicate(format:
+                "identifier IN %@ OR label IN %@", names, names))
+            let count = query.count
+            guard count <= 64 else { return nil }
+            let appFrame = app.frame
+            return (0..<count).compactMap { index in
+                let control = query.element(boundBy: index)
+                guard control.elementType == .key || control.elementType == .button,
+                      control.exists else { return nil }
+                let frame = control.frame
+                guard frame.origin.x.isFinite, frame.origin.y.isFinite,
+                      frame.width.isFinite, frame.height.isFinite, !frame.isEmpty,
+                      appFrame.insetBy(dx: -1, dy: -1).contains(frame) else { return nil }
+                guard control.isHittable else { return nil }
+                return control
+            }
+        }
+
+        @MainActor
+        func attachInputDiagnostic(_ phase: String, names: [String]) {
+            var lines = ["phase=\(phase) requestedExactNames=\(names)", "appFrame=\(app.frame)"]
+            let windowCount = app.windows.count
+            lines.append("windows=\(windowCount) examined=\(min(windowCount, 4))")
+            for index in 0..<min(windowCount, 4) {
+                let window = app.windows.element(boundBy: index)
+                guard window.exists else { continue }
+                let frame = window.frame
+                guard frame.origin.x.isFinite, frame.origin.y.isFinite,
+                      frame.width.isFinite, frame.height.isFinite, !frame.isEmpty,
+                      app.frame.insetBy(dx: -1, dy: -1).contains(frame) else { continue }
+                lines.append("window[\(index)] exists=true frame=\(frame) hittable=\(window.isHittable)")
+            }
+            // Exact digit AX names are deliberately not guessed. If a digit
+            // cannot be found, retain the visible key/button semantics here.
+            for (role, query) in [("key", app.keys), ("button", app.buttons)] {
+                let count = query.count
+                lines.append("\(role)Count=\(count) examined=\(min(count, 128))")
+                for index in 0..<min(count, 128) {
+                    let control = query.element(boundBy: index)
+                    guard control.exists else { continue }
+                    let frame = control.frame
+                    guard frame.origin.x.isFinite, frame.origin.y.isFinite,
+                          frame.width.isFinite, frame.height.isFinite, !frame.isEmpty,
+                          app.frame.insetBy(dx: -1, dy: -1).contains(frame) else { continue }
+                    guard control.isHittable else { continue }
+                    lines.append("\(role)[\(index)] id=\(control.identifier) label=\(control.label) frame=\(frame)")
+                }
+            }
+            let metadata = XCTAttachment(string: lines.joined(separator: "\n"))
+            metadata.name = "Measure Numbers visible numeric input controls - \(phase)"
+            metadata.lifetime = .keepAlways
+            add(metadata)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Measure Numbers numeric popover - \(phase)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
+
+        @MainActor
+        func readyControl(named names: [String], action: String) throws -> XCUIElement {
+            var resolved: XCUIElement?
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard let controls = visibleControls(named: names), controls.count == 1 else { return false }
+                resolved = controls[0]
+                return true
+            }, object: nil)
+            let outcome = XCTWaiter.wait(for: [ready], timeout: 5)
+            if outcome != .completed { attachInputDiagnostic(action, names: names) }
+            XCTAssertEqual(outcome, .completed,
+                "The real on-screen number input must expose one reachable \(action) control")
+            let control = try XCTUnwrap(resolved)
+            XCTAssertTrue(control.exists)
+            let frame = control.frame
+            XCTAssertTrue(frame.origin.x.isFinite && frame.origin.y.isFinite
+                && frame.width.isFinite && frame.height.isFinite && !frame.isEmpty
+                && app.frame.insetBy(dx: -1, dy: -1).contains(frame))
+            XCTAssertTrue(control.isHittable)
+            return control
+        }
+
+        let deleteNames = ["delete", "Delete"]
+        _ = try readyControl(named: deleteNames, action: "Delete")
+        for _ in previous {
+            let delete = try readyControl(named: deleteNames, action: "Delete")
+            delete.tap()
+        }
+        XCTAssertEqual(input.value as? String, "")
+        for digit in text {
+            let key = try readyControl(named: [String(digit)], action: "digit \(digit)")
+            key.tap()
+        }
+        XCTAssertEqual(input.value as? String, text)
+        // The caller exercises the settings sheet's actual Cancel or Apply
+        // action after this real touch-key entry. OS Done is not verified here.
+    }
+
+    @MainActor
+    private func revealMeasureNumberElement(_ element: XCUIElement,
+        scrollTowardBottom: Bool = true, requiresHittable: Bool = true, in app: XCUIApplication) {
+        let form = app.descendants(matching: .any)
+            .matching(identifier: "chart-measure-numbers-form").firstMatch
+        guard form.waitForExistence(timeout: 5) else {
+            attach(app, name: "Missing Measure Numbers form before revealing its target")
+            XCTFail("The exact Measure Numbers form must own scrolling")
+            return
+        }
+
+        @MainActor
+        func visibleFormFrame() -> CGRect {
+            var frame = form.frame.intersection(app.windows.firstMatch.frame)
+            let navigation = app.navigationBars["Measure Numbers"]
+            if navigation.exists {
+                let top = max(frame.minY, navigation.frame.maxY)
+                frame = CGRect(x: frame.minX, y: top, width: frame.width,
+                    height: max(0, frame.maxY - top))
+            }
+            let keyboard = app.keyboards.firstMatch
+            if keyboard.exists && frame.intersects(keyboard.frame) {
+                frame.size.height = max(0, min(frame.maxY, keyboard.frame.minY) - frame.minY)
+            }
+            return frame.insetBy(dx: 2, dy: 4)
+        }
+
+        // Each step is a real drag contained in the visible Form, never the
+        // obscured document canvas or keyboard. Lazy rows are revealed by
+        // scrolling before their existence or keyboard-input assertions.
+        for _ in 0..<6 {
+            let visible = visibleFormFrame()
+            if element.exists, !element.frame.isEmpty, visible.contains(element.frame),
+               !requiresHittable || element.isHittable { return }
+            guard visible.width >= 44, visible.height >= 44 else { break }
+            var towardBottom = scrollTowardBottom
+            if element.exists, !element.frame.isEmpty {
+                if element.frame.minY < visible.minY { towardBottom = false }
+                else if element.frame.maxY > visible.maxY { towardBottom = true }
+            }
+            let lower = visible.minY + visible.height * 0.75
+            let upper = visible.minY + visible.height * 0.25
+            let origin = form.frame.origin
+            let start = form.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+                dx: visible.midX - origin.x, dy: (towardBottom ? lower : upper) - origin.y))
+            let end = form.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+                dx: visible.midX - origin.x, dy: (towardBottom ? upper : lower) - origin.y))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        let visible = visibleFormFrame()
+        if element.exists, !element.frame.isEmpty, visible.contains(element.frame),
+           !requiresHittable || element.isHittable { return }
+        let exists = element.exists
+        let identifier = exists ? element.identifier : "<unresolved lazy target>"
+        attach(app, name: "Unreachable Measure Numbers element \(identifier)")
+        let details = XCTAttachment(string: "identifier=\(identifier) exists=\(exists) "
+            + "visibleFormFrame=\(visible) formFrame=\(form.frame) "
+            + "elementFrame=\(exists ? element.frame : .zero)")
+        details.name = "Measure Numbers form reveal geometry"
+        details.lifetime = .keepAlways
+        add(details)
+        XCTFail("The Measure Numbers element must be fully visible in its Form: \(identifier)")
+    }
+
+    @MainActor
+    private func finishMeasureNumberSettings(_ action: String, in app: XCUIApplication) {
+        let sheet = app.navigationBars["Measure Numbers"]
+        let button = app.buttons["chart-measure-numbers-\(action)"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        XCTAssertTrue(button.isEnabled)
+        let frame = button.frame
+        let window = app.windows.firstMatch.frame
+
+        @MainActor
+        func recordEdgeEvidence(_ phase: String) {
+            let exists = button.exists
+            let currentFrame = exists ? button.frame : .zero
+            let label = exists ? button.label : "<absent>"
+            let details = "phase=\(phase) identifier=chart-measure-numbers-\(action) label=\(label) "
+                + "exists=\(exists) enabled=\(exists && button.isEnabled) hittable=\(exists && button.isHittable) "
+                + "buttonFrame=\(currentFrame) windowFrame=\(app.windows.firstMatch.frame) "
+                + "normalizedTap=(0.94, 0.5) "
+                + "screenTap=(\(currentFrame.minX + currentFrame.width * 0.94), \(currentFrame.midY)) "
+                + "sheetExists=\(sheet.exists)"
+            let geometry = XCTAttachment(string: details)
+            geometry.name = "Measure Numbers \(action) \(phase) edge geometry"
+            geometry.lifetime = .keepAlways
+            add(geometry)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Measure Numbers \(action) \(phase)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
+
+        recordEdgeEvidence("before edge tap")
+        XCTAssertGreaterThanOrEqual(frame.width, 44)
+        XCTAssertGreaterThanOrEqual(frame.height, 44)
+        XCTAssertTrue(window.contains(frame), "The advertised action target stays inside the window")
+        tapControlEdge(button, at: 0.94)
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !sheet.exists }, object: nil)
+        let result = XCTWaiter.wait(for: [dismissed], timeout: 5)
+        if result != .completed { recordEdgeEvidence("dismissal failed") }
+        XCTAssertEqual(result, .completed, "\(action) dismisses Measure Numbers")
+    }
+
+    @MainActor
     private func assertQuickActionsVisibility(narrow: Bool) throws {
         let app = try fixtureApplication(narrow: narrow)
         app.launch()
@@ -45,8 +722,9 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             XCTAssertEqual(quickActionsTitle.label, "Quick Actions")
             XCTAssertEqual(toggle.label, "Collapse Quick Actions")
             XCTAssertEqual(toggle.value as? String, "Open")
-            XCTAssertTrue(sidebarRepeat.isHittable)
-            XCTAssertTrue(layoutAction.exists)
+            XCTAssertTrue(sidebarRepeat.exists)
+            XCTAssertFalse(sidebarRepeat.isEnabled, "Repeat waits for an actual selected measure")
+            assertLayoutActionsDisabled(in: app)
             assertQuickActionsTitleCentered(quickActionsTitle, in: app)
             attach(app, name: "\(title) with Quick Actions open at \(narrow ? "360 points" : "standard width")")
 
@@ -71,8 +749,9 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             tapControlEdge(toggle, at: 0.75)
             XCTAssertEqual(toggle.label, "Collapse Quick Actions")
             XCTAssertEqual(toggle.value as? String, "Open")
-            XCTAssertTrue(sidebarRepeat.isHittable)
-            XCTAssertTrue(layoutAction.exists)
+            XCTAssertTrue(sidebarRepeat.exists)
+            XCTAssertFalse(sidebarRepeat.isEnabled, "Reopening Quick Actions does not select a fallback measure")
+            assertLayoutActionsDisabled(in: app)
             let restoredCanvas = try XCTUnwrap(documentViewport(in: app)).frame
             XCTAssertEqual(restoredCanvas.minX, openCanvas.minX, accuracy: 2)
             XCTAssertEqual(restoredCanvas.minY, openCanvas.minY, accuracy: 2)
@@ -142,7 +821,12 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             for id in sidebarEntries {
                 let button = app.buttons["editor-sidebar-\(id)"]
                 XCTAssertTrue(button.waitForExistence(timeout: 5), id)
-                XCTAssertTrue(button.isHittable, id)
+                if id == "repeat" {
+                    XCTAssertFalse(button.isEnabled, "The immediate repeat action needs a selected measure")
+                } else {
+                    XCTAssertTrue(button.isEnabled && button.isHittable,
+                        "Creation tools remain reachable before selecting their first target")
+                }
                 XCTAssertGreaterThanOrEqual(button.frame.height + 0.5, 44, id)
                 XCTAssertTrue(app.windows.firstMatch.frame.insetBy(dx: -1, dy: -1).contains(button.frame), id)
                 if narrow {
@@ -233,7 +917,8 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             }
 
             tapControlEdge(app.buttons["Measures"], at: 0.95)
-            XCTAssertTrue(app.buttons["measure-layout-action-evenRowWidths"].waitForExistence(timeout: 5))
+            waitForPurpose("Change measures and rows", in: app)
+            assertLayoutActionsDisabled(in: app)
             XCTAssertTrue(app.buttons["Add One After"].isHittable)
             exitChart(in: app)
         }
@@ -609,37 +1294,58 @@ final class ToolMeasureSelectionUITests: XCTestCase {
     }
 
     @MainActor
-    func testLayoutActionsStayVisibleAcrossToolsInBothChartStyles() throws {
-        try assertPersistentLayoutActions(narrow: false)
+    func testLayoutActionsFollowExplicitMeasureSelectionInBothChartStyles() throws {
+        try assertContextualLayoutActions(narrow: false)
     }
 
     @MainActor
-    func testLayoutActionsStayVisibleAcrossToolsInNarrowWindowsInBothChartStyles() throws {
-        try assertPersistentLayoutActions(narrow: true)
+    func testLayoutActionsFollowExplicitMeasureSelectionInNarrowWindowsInBothChartStyles() throws {
+        try assertContextualLayoutActions(narrow: true)
     }
 
     @MainActor
-    private func assertPersistentLayoutActions(narrow: Bool) throws {
+    private func assertContextualLayoutActions(narrow: Bool) throws {
         let app = try fixtureApplication(narrow: narrow)
         app.launch()
         defer { app.terminate() }
         for title in fixtureTitles {
             openFixture(title, in: app)
-            let startNewRow = app.buttons["measure-layout-action-startNewRow"]
             let joinRowAbove = app.buttons["measure-layout-action-joinRowAbove"]
             let evenMeasures = app.buttons["measure-layout-action-evenRowWidths"]
-            XCTAssertTrue(startNewRow.waitForExistence(timeout: 5))
             let selectPurpose = app.staticTexts["editor-guidance-purpose"].label
             let unselectedCanvas = try XCTUnwrap(documentViewport(in: app)).frame
             assertLayoutActionsVisible(narrow: narrow, canvas: unselectedCanvas, in: app)
             assertLayoutActionsDisabled(in: app)
+            let fixedActionFrames = layoutActionFrames(in: app)
+            XCTAssertTrue(app.buttons["editor-sidebar-repeat"].exists)
+            XCTAssertFalse(app.buttons["editor-sidebar-repeat"].isEnabled,
+                "The immediate repeat action stays visible while waiting for an actual measure selection")
+
+            // Opening Measures must not promote Add bar after's authoring
+            // fallback into an actual selection for row editing.
+            app.buttons["Measures"].tap()
+            waitForPurpose("Change measures and rows", in: app)
+            assertLayoutActionsDisabled(in: app)
+            assertSameToolbarSlots(layoutActionFrames(in: app), as: fixedActionFrames)
+            XCTAssertTrue(app.buttons["Add bar after"].isHittable,
+                "Insertion retains its existing authoring fallback")
+            let unselectedMeasuresCanvas = try XCTUnwrap(documentViewport(in: app)).frame
 
             tapFirstRow(at: 0.47, in: app)
             let target = try selectedMeasure(in: app)
             XCTAssertGreaterThan(target, 1)
             let selectedCanvas = try XCTUnwrap(documentViewport(in: app)).frame
-            XCTAssertEqual(selectedCanvas.minX, unselectedCanvas.minX, accuracy: 2)
-            XCTAssertEqual(selectedCanvas.width, unselectedCanvas.width, accuracy: 2)
+            assertSameCanvasFrame(selectedCanvas, as: unselectedMeasuresCanvas)
+            assertSameToolbarSlots(layoutActionFrames(in: app), as: fixedActionFrames)
+            assertLayoutActionsVisible(narrow: narrow, canvas: selectedCanvas, in: app)
+            app.buttons["Select"].tap()
+            waitForPurpose(selectPurpose, in: app)
+            waitForContext("Measure \(target) selected", in: app)
+            assertSameCanvasFrame(try XCTUnwrap(documentViewport(in: app)).frame, as: unselectedCanvas)
+            assertSameToolbarSlots(layoutActionFrames(in: app), as: fixedActionFrames)
+            assertLayoutActionsVisible(narrow: narrow,
+                canvas: try XCTUnwrap(documentViewport(in: app)).frame, in: app)
+            assertQuickActionsTitleCentered(app.staticTexts["editor-quick-actions-title"], in: app)
             XCTAssertEqual(evenMeasures.label, "Even System Measures")
             XCTAssertTrue(evenMeasures.isEnabled && evenMeasures.isHittable)
             XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label == %@", "Even Row")).firstMatch.exists)
@@ -658,9 +1364,10 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             openTool("Repeats", in: app)
             waitForPurpose("Repeat measures or add an ending", in: app)
             waitForContext("Measure \(target) selected", in: app)
-            assertLayoutActionsVisible(narrow: narrow,
-                canvas: try XCTUnwrap(documentViewport(in: app)).frame, in: app)
             assertLayoutActionsDisabled(in: app)
+            assertSameToolbarSlots(layoutActionFrames(in: app), as: fixedActionFrames)
+            XCTAssertTrue(app.buttons["editor-sidebar-repeat"].isHittable)
+            XCTAssertTrue(topRepeatAction("Start Repeat", in: app).isHittable)
 
             let inkTools = [
                 (button: "Write & Render", purpose: "Turn handwriting into chart notation"),
@@ -670,18 +1377,50 @@ final class ToolMeasureSelectionUITests: XCTestCase {
                 app.buttons[tool.button].firstMatch.tap()
                 waitForPurpose(tool.purpose, in: app)
                 let canvas = try XCTUnwrap(documentViewport(in: app)).frame
-                assertLayoutActionsVisible(narrow: narrow, canvas: canvas, in: app)
+                assertLayoutActionsDisabled(in: app)
+                assertSameToolbarSlots(layoutActionFrames(in: app), as: fixedActionFrames)
                 XCTAssertEqual(canvas.minX, unselectedCanvas.minX, accuracy: 2)
                 XCTAssertEqual(canvas.width, unselectedCanvas.width, accuracy: 2)
-                assertLayoutActionsDisabled(in: app)
+                XCTAssertTrue(app.buttons["editor-sidebar-text"].isHittable,
+                    "Disabled row actions leave the tool shortcuts reachable")
             }
 
             app.buttons["Measures"].tap()
             waitForPurpose("Change measures and rows", in: app)
-            XCTAssertTrue(app.buttons["Add One After"].isHittable)
+            XCTAssertTrue(app.buttons["Add bar after"].isHittable)
             tapFirstRow(at: 0.47, in: app)
             XCTAssertTrue(evenMeasures.isEnabled && evenMeasures.isHittable)
-            attach(app, name: "\(title) shared Layout actions at \(narrow ? "360 points" : "standard width")")
+
+            // A normally placed Segno is a rendered object, not a measure
+            // selection. Returning to Measures must clear its stale anchor.
+            openTool("Form Markers", in: app)
+            tapFirstRow(at: 0.47, in: app)
+            let segno = app.buttons["form-marker-option-segno"]
+            XCTAssertTrue(segno.waitForExistence(timeout: 5))
+            tapControlEdge(segno, at: 0.94)
+            waitForPurpose(selectPurpose, in: app)
+            let selectedMarker = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@", "Marker")).firstMatch
+            XCTAssertTrue(selectedMarker.exists,
+                "The ordinary form-marker action exposes its selected-object accessibility label")
+            XCTAssertTrue(app.buttons["Larger"].isHittable && app.buttons["Smaller"].isHittable,
+                "The selected marker exposes its actual editing controls")
+            assertLayoutActionsDisabled(in: app)
+            assertSameToolbarSlots(layoutActionFrames(in: app), as: fixedActionFrames)
+            XCTAssertTrue(app.buttons["editor-sidebar-time-signature"].isHittable)
+            app.buttons["Measures"].tap()
+            waitForPurpose("Change measures and rows", in: app)
+            assertLayoutActionsDisabled(in: app)
+            assertSameToolbarSlots(layoutActionFrames(in: app), as: fixedActionFrames)
+            XCTAssertTrue(app.buttons["Add bar after"].isHittable)
+            let afterObjectCanvas = try XCTUnwrap(documentViewport(in: app)).frame
+            tapFirstRow(at: 0.47, in: app)
+            _ = try selectedMeasure(in: app)
+            assertLayoutActionsVisible(narrow: narrow,
+                canvas: try XCTUnwrap(documentViewport(in: app)).frame, in: app)
+            assertSameCanvasFrame(try XCTUnwrap(documentViewport(in: app)).frame, as: afterObjectCanvas)
+            assertSameToolbarSlots(layoutActionFrames(in: app), as: fixedActionFrames)
+            attach(app, name: "\(title) fixed Layout actions at \(narrow ? "360 points" : "standard width")")
             exitChart(in: app)
         }
     }
@@ -779,8 +1518,7 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             tapFirstRow(at: 0.47, in: app)
             waitForContext("Measure \(target) selected", in: app)
             openTool("Repeats", in: app)
-            XCTAssertTrue(startNewRow.exists)
-            XCTAssertFalse(startNewRow.isEnabled, "Layout actions stay visible while Repeats owns the chart")
+            assertLayoutActionsDisabled(in: app)
             tapControlEdge(app.buttons["Repeat This Measure"], at: 0.94)
             XCTAssertTrue(app.buttons["Remove Repeat"].isEnabled)
             app.buttons["Measures"].tap()
@@ -1104,11 +1842,45 @@ final class ToolMeasureSelectionUITests: XCTestCase {
 
     @MainActor
     private func assertLayoutActionsDisabled(in app: XCUIApplication) {
+        let disabled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.layoutActionIDs.allSatisfy {
+                let button = app.buttons["measure-layout-action-\($0)"]
+                return button.exists && !button.isEnabled
+            }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [disabled], timeout: 5), .completed,
+            "All row actions stay visible and disabled without an eligible explicit measure selection")
         for id in layoutActionIDs {
             let action = app.buttons["measure-layout-action-\(id)"]
-            XCTAssertTrue(action.exists)
-            XCTAssertFalse(action.isEnabled, "\(id) requires an eligible measure in Select or Measures")
+            XCTAssertTrue(action.exists, "\(id) remains an accessible, visible control")
+            XCTAssertFalse(action.isEnabled, "\(id) cannot act without an eligible explicit measure selection")
+            XCTAssertGreaterThanOrEqual(action.frame.height, 44, id)
+            XCTAssertTrue(app.windows.firstMatch.frame.insetBy(dx: -1, dy: -1).contains(action.frame), id)
         }
+    }
+
+    /// Keep each action in its fixed slot relative to the Quick Actions
+    /// heading, independently of mode-specific controls above the whole rail.
+    @MainActor
+    private func layoutActionFrames(in app: XCUIApplication) -> [CGRect] {
+        let title = app.staticTexts["editor-quick-actions-title"]
+        XCTAssertTrue(title.exists)
+        let origin = title.frame.origin
+        return layoutActionIDs.map { id in
+            let action = app.buttons["measure-layout-action-\(id)"]
+            XCTAssertTrue(action.exists, id)
+            XCTAssertFalse(action.frame.isEmpty, id)
+            return action.frame.offsetBy(dx: -origin.x, dy: -origin.y)
+        }
+    }
+
+    private func assertSameCanvasFrame(_ actual: CGRect, as expected: CGRect,
+        file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(actual.minX, expected.minX, accuracy: 2, file: file, line: line)
+        XCTAssertEqual(actual.minY, expected.minY, accuracy: 2,
+            "Changing row-action availability must not shift the paper vertically", file: file, line: line)
+        XCTAssertEqual(actual.width, expected.width, accuracy: 2, file: file, line: line)
+        XCTAssertEqual(actual.height, expected.height, accuracy: 2, file: file, line: line)
     }
 
     @MainActor
@@ -1119,6 +1891,164 @@ final class ToolMeasureSelectionUITests: XCTestCase {
         tapControlEdge(action, at: 0.94)
         XCTAssertTrue(action.exists, "Editing layout keeps the Layout actions available")
         XCTAssertFalse(app.navigationBars["Measure Layout"].exists)
+    }
+
+    /// Actual-app reachability, not the isolated 400-by-600 hosted fixture.
+    /// Dynamic Type must visibly grow and activate the accessibility-only
+    /// bounded controls scroller; an ignored launch preference fails this case.
+    @MainActor
+    func testSelectGuideRemainsReachableAtMaximumTextInNarrowBothStyles() throws {
+        let expectedPurpose = "Edit items on the chart"
+        let expectedStep = "Use Apple Pencil to select, move, or delete items on the chart. Scroll with a finger."
+        var standardHeights: [String: (purpose: CGFloat, step: CGFloat)] = [:]
+
+        func isFullyVisible(_ element: XCUIElement, inside bounds: CGRect) -> Bool {
+            element.exists && element.isHittable && !element.frame.isEmpty
+                && bounds.insetBy(dx: -1, dy: -1).contains(element.frame)
+        }
+
+        func dragTools(_ controls: XCUIElement, upwards: Bool) {
+            let start = controls.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: upwards ? 0.78 : 0.28))
+            let end = controls.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: upwards ? 0.28 : 0.78))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+
+        func reveal(_ element: XCUIElement, controls: XCUIElement, preferTop: Bool,
+            app: XCUIApplication, canvas: XCUIElement, baseline: CGRect) {
+            for _ in 0..<8 {
+                if isFullyVisible(element, inside: controls.frame) { return }
+                let frame = element.exists ? element.frame : .zero
+                if !frame.isEmpty {
+                    if frame.minY < controls.frame.minY { dragTools(controls, upwards: false) }
+                    else if frame.maxY > controls.frame.maxY { dragTools(controls, upwards: true) }
+                    else { break }
+                } else if preferTop { dragTools(controls, upwards: false) }
+                else { dragTools(controls, upwards: true) }
+                assertSameCanvasFrame(canvas.frame, as: baseline)
+            }
+            XCTAssertTrue(isFullyVisible(element, inside: controls.frame),
+                "A real bounded tools scroll must reveal the complete control: \(element.identifier)")
+        }
+
+        for (category, isMaximum) in [("UICTContentSizeCategoryL", false),
+                                      ("UICTContentSizeCategoryAccessibilityXXXL", true)] {
+            let app = try fixtureApplication(narrow: true)
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", category]
+            app.launch()
+            defer { app.terminate() }
+            for title in fixtureTitles {
+                openFixture(title, in: app)
+                let canvas = try XCTUnwrap(documentViewport(in: app))
+                XCTAssertLessThanOrEqual(canvas.frame.width, 361,
+                    "Exercise the actual 360-point editor, not a small hosted helper")
+                // A real explicit measure selection keeps Select's ordinary
+                // drag instructions instead of its missing-selection hint.
+                tapFirstRow(at: 0.18, in: app)
+                let selected = try selectedMeasure(in: app)
+                let contextBefore = app.staticTexts["editor-guidance-context"].label
+                XCTAssertGreaterThan(selected, 0)
+                let baselineCanvas = canvas.frame
+                let purpose = app.staticTexts["editor-guidance-purpose"]
+                let step = app.staticTexts["editor-guidance-step-1"]
+                let guide = app.buttons["editor-tool-guide-button"]
+                let controls = app.scrollViews["editor-compact-controls-scroll"].firstMatch
+
+                if isMaximum {
+                    XCTAssertTrue(controls.waitForExistence(timeout: 5),
+                        "The accessibility-only compact controls must prove the app received accessibility text sizing")
+                    XCTAssertTrue(controls.isHittable)
+                    XCTAssertLessThanOrEqual(controls.frame.width, 361)
+                    XCTAssertLessThanOrEqual(controls.frame.maxY, baselineCanvas.minY + 1)
+                    reveal(purpose, controls: controls, preferTop: true,
+                        app: app, canvas: canvas, baseline: baselineCanvas)
+                } else {
+                    XCTAssertFalse(controls.exists,
+                        "The standard-size baseline must not already be in accessibility compact layout")
+                    XCTAssertTrue(purpose.waitForExistence(timeout: 5))
+                    XCTAssertTrue(isFullyVisible(purpose, inside: app.windows.firstMatch.frame))
+                }
+                XCTAssertEqual(purpose.label, expectedPurpose)
+                let purposeHeight = purpose.frame.height
+                let instruction = app.descendants(matching: .any)
+                    .matching(identifier: "editor-active-tool-instruction").firstMatch
+                let stepsViewport = instruction.scrollViews.firstMatch
+                if isMaximum {
+                    XCTAssertTrue(stepsViewport.waitForExistence(timeout: 5),
+                        "Select's real reserved instructions use their own native text scroller")
+                    reveal(stepsViewport, controls: controls, preferTop: false,
+                        app: app, canvas: canvas, baseline: baselineCanvas)
+                    XCTAssertTrue(step.exists)
+                    XCTAssertFalse(step.frame.intersection(stepsViewport.frame).isEmpty,
+                        "The first instruction starts inside its actual clipped text viewport")
+                    XCTAssertGreaterThanOrEqual(step.frame.minY, stepsViewport.frame.minY - 1,
+                        "Start reading the first instruction at its top")
+                } else {
+                    XCTAssertTrue(step.waitForExistence(timeout: 5))
+                    XCTAssertTrue(isFullyVisible(step, inside: app.windows.firstMatch.frame))
+                }
+                XCTAssertEqual(step.label, expectedStep)
+                let stepHeight = step.frame.height
+                if isMaximum {
+                    let standard = try XCTUnwrap(standardHeights[title])
+                    XCTAssertGreaterThan(purposeHeight, standard.purpose + 1,
+                        "The actual purpose label must grow; setting an unused launch argument is not AX5 evidence")
+                    XCTAssertGreaterThan(stepHeight, standard.step + 1,
+                        "The actual wrapped first instruction must grow at maximum text")
+                    // A long instruction intentionally scrolls within this
+                    // scaled viewport. Read through it with small native drags;
+                    // do not demand that a multi-line label fit all at once.
+                    for _ in 0..<8 {
+                        if step.frame.maxY <= stepsViewport.frame.maxY + 1 { break }
+                        let start = stepsViewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+                        let end = stepsViewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
+                        start.press(forDuration: 0.05, thenDragTo: end)
+                        assertSameCanvasFrame(canvas.frame, as: baselineCanvas)
+                    }
+                    XCTAssertLessThanOrEqual(step.frame.maxY, stepsViewport.frame.maxY + 1,
+                        "The final line of the first instruction is reachable in its real text scroller")
+                    XCTAssertGreaterThan(step.frame.maxY, stepsViewport.frame.minY,
+                        "The final line remains visible rather than being scrolled past")
+                    reveal(guide, controls: controls, preferTop: true,
+                        app: app, canvas: canvas, baseline: baselineCanvas)
+                } else {
+                    standardHeights[title] = (purposeHeight, stepHeight)
+                    XCTAssertTrue(guide.waitForExistence(timeout: 5))
+                    XCTAssertTrue(isFullyVisible(guide, inside: app.windows.firstMatch.frame))
+                }
+                XCTAssertEqual(guide.label, "Select guide")
+                XCTAssertTrue(guide.isEnabled)
+                XCTAssertGreaterThanOrEqual(guide.frame.width, 44)
+                XCTAssertGreaterThanOrEqual(guide.frame.height, 44)
+                assertSameCanvasFrame(canvas.frame, as: baselineCanvas)
+                attach(app, name: "\(title) Select Guide \(isMaximum ? "maximum accessibility text" : "standard text")")
+                if isMaximum {
+                    guide.tap()
+                    let sheet = app.navigationBars["Select guide"]
+                    XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+                    let done = app.buttons["editor-tool-guide-done"]
+                    XCTAssertTrue(done.waitForExistence(timeout: 5))
+                    XCTAssertEqual(done.label, "Done")
+                    XCTAssertTrue(done.isEnabled && done.isHittable)
+                    XCTAssertGreaterThanOrEqual(done.frame.width, 44)
+                    XCTAssertGreaterThanOrEqual(done.frame.height, 44)
+                    // Use the cached viewport; the helper intentionally refuses
+                    // to discover a canvas that a real modal is covering.
+                    assertSameCanvasFrame(canvas.frame, as: baselineCanvas)
+                    attach(app, name: "\(title) maximum-text Select guide open")
+                    done.tap()
+                    waitForRemoval(done, message: "Done closes the maximum-text Select guide")
+                    waitForContext(contextBefore, in: app)
+                    assertSameCanvasFrame(canvas.frame, as: baselineCanvas)
+                    XCTAssertEqual(purpose.label, expectedPurpose)
+                    XCTAssertEqual(step.label, expectedStep)
+                    reveal(guide, controls: controls, preferTop: true,
+                        app: app, canvas: canvas, baseline: baselineCanvas)
+                    XCTAssertTrue(guide.isHittable)
+                }
+                exitChart(in: app)
+            }
+            app.terminate()
+        }
     }
 
     @MainActor
@@ -1193,33 +2123,59 @@ final class ToolMeasureSelectionUITests: XCTestCase {
 
     @MainActor
     private func dismissOpenMenu(in app: XCUIApplication) {
+        let settingsClose = app.buttons["chart-settings-close"]
+        if settingsClose.exists {
+            tapControlEdge(settingsClose, at: 0.94)
+            return
+        }
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.07, dy: 0.86)).tap()
     }
 
     @MainActor
     private func retargetFirstRowMeasure(_ measure: Int, at horizontalFraction: CGFloat, in app: XCUIApplication) {
-        // Opening a taller tool keeps the paper's prior scroll anchor.
-        // Try the same measure across the possible first-system positions.
-        for documentY: CGFloat in [250, 200, 150, 300, 350] {
-            tapFirstRow(at: horizontalFraction, documentY: documentY, in: app)
-            if (try? selectedMeasure(in: app)) == measure { break }
-        }
+        // Use the same source-layout-checked point instead of probing
+        // unrelated document rows until a stale context happens to match.
+        tapFirstRow(at: horizontalFraction, in: app)
         waitForContext("Measure \(measure) selected", in: app)
     }
 
     @MainActor
-    private func tapFirstRow(at horizontalFraction: CGFloat, documentY: CGFloat = 250, in app: XCUIApplication) {
-        // The blank, single-page fixtures use a 932 × 1200 logical document.
-        // At fit width, the scroll view centers the document vertically when
-        // it is shorter than the viewport. Measure body y=250 is inside the
-        // first system in both styles. The visible selection checks the tap.
+    private func tapFirstRow(at horizontalFraction: CGFloat, documentY: CGFloat = 225, in app: XCUIApplication) {
+        // These blank fixtures use 932 × 1100 paper in the editor's actual
+        // canvas. MeasureLayoutActionGuidanceTests checks both x=0.18/0.47,
+        // y=225 through the real viewport transform and measure hit router.
+        // The viewport centers the document only when it is shorter than
+        // the visible area; the selected-measure context checks the real tap.
         guard let viewport = documentViewport(in: app) else {
             XCTFail("The visible document viewport must be available for a normal canvas tap")
             return
         }
         let frame = viewport.frame
         let fitScale = frame.width / 932
-        let verticalInset = max(0, (frame.height - 1_200 * fitScale) / 2)
+        // The blank eight-bar fixtures have one Simple system or two Rhythm
+        // systems. Both use the editor's 1200-point minimum canvas height.
+        // Native guards bind this formula and the first-row points to the
+        // actual cache, including retained offsets after a toolbar resize.
+        let fixtureDocumentHeight: CGFloat = 1_200
+        let maximumScroll = max(0, fixtureDocumentHeight * fitScale - frame.height)
+        if maximumScroll > 1 {
+            // A taller tool preserves the document's focal point and can leave
+            // it scrolled. Restore the paper top using ordinary navigation,
+            // starting in the blank left margin away from measure handles.
+            // The finite count covers the entire scroll range even if the
+            // current offset is at the bottom; it never probes for a measure.
+            let dragDistance = frame.height * 0.8
+            let dragCount = max(1, Int(ceil(maximumScroll / dragDistance)))
+            XCTAssertLessThanOrEqual(dragCount, 8,
+                "The blank fixture must fit within bounded normal navigation")
+            guard dragCount <= 8 else { return }
+            let start = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.1))
+            let end = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.9))
+            for _ in 0..<dragCount {
+                start.press(forDuration: 0.05, thenDragTo: end)
+            }
+        }
+        let verticalInset = max(0, (frame.height - fixtureDocumentHeight * fitScale) / 2)
         let point = CGPoint(x: frame.minX + frame.width * horizontalFraction,
             y: frame.minY + verticalInset + documentY * fitScale)
         XCTAssertTrue(frame.contains(point), "The first-row target is visible inside the canvas")
@@ -1232,9 +2188,10 @@ final class ToolMeasureSelectionUITests: XCTestCase {
 
     @MainActor
     private func documentViewport(in app: XCUIApplication) -> XCUIElement? {
-        app.scrollViews.allElementsBoundByIndex.filter {
-            $0.isHittable && $0.frame.height > 200
-        }.max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+        let viewport = app.scrollViews.matching(identifier: "editor-document-viewport").firstMatch
+        guard viewport.waitForExistence(timeout: 5), viewport.isHittable,
+              !viewport.frame.isEmpty else { return nil }
+        return viewport
     }
 
     @MainActor

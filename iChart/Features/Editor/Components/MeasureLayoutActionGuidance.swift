@@ -39,6 +39,18 @@ enum MeasureLayoutAction: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
+/// Layout shortcuts follow an explicit live measure selection. The authoring
+/// fallback used by Add Bar is intentionally not an input to this policy.
+enum MeasureLayoutSelectionPolicy {
+    static func targetID(in chart: Chart, mode: EditorCanvasMode,
+                         selectedMeasureID: UUID?, hasSelectedRenderedObject: Bool) -> UUID? {
+        guard mode == .browse || mode == .measureEdit,
+              !hasSelectedRenderedObject, let selectedMeasureID,
+              chart.measure(id: selectedMeasureID) != nil else { return nil }
+        return selectedMeasureID
+    }
+}
+
 struct MeasureLayoutActionAvailability: Equatable {
     let isEnabled: Bool
     let reason: String?
@@ -151,6 +163,9 @@ struct MeasureLayoutActionOption: Identifiable {
 struct MeasureLayoutActionsView<SidebarActions: View>: View {
     let options: [MeasureLayoutActionOption]
     let inLeftMargin: Bool
+    // Retain the initializer name for callers; this is an eligibility gate.
+    // All five controls remain visible in their fixed layout positions.
+    var showsMeasureActions = true
     let onSelect: (MeasureLayoutAction) -> Void
     @ViewBuilder let sidebarActions: () -> SidebarActions
 
@@ -187,27 +202,38 @@ struct MeasureLayoutActionsView<SidebarActions: View>: View {
             IChartTapFeedbackButton(isRaised: true) {
                 onSelect(option.action)
             } label: {
-                HStack(spacing: 5) {
-                    EditorPictographLabel(title: title)
-                        .scaleEffect(0.6)
-                        .frame(width: 32, height: 24)
-                    Text(title)
-                        .frame(maxWidth: .infinity)
-                }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(isEnabled && option.availability.isEnabled ? Color.primary : Color.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .frame(maxWidth: .infinity, minHeight: EditorCommandLayoutPolicy.minimumTapTarget)
+                actionLabel(option)
             }
-            .disabled(!option.availability.isEnabled)
+            .disabled(!showsMeasureActions || !option.availability.isEnabled)
             .accessibilityLabel(title)
             .accessibilityHint(option.availability.reason
-                ?? option.action.explanation(isOnlyMeasureInRow: option.isOnlyMeasureInRow))
+                ?? (showsMeasureActions
+                    ? option.action.explanation(isOnlyMeasureInRow: option.isOnlyMeasureInRow)
+                    : "Select a measure in Select or Measures to use this action."))
             .accessibilityIdentifier("measure-layout-action-\(option.action.rawValue)")
         }
+    }
+
+    private func actionLabel(_ option: MeasureLayoutActionOption) -> some View {
+        let title = option.action.title(isOnlyMeasureInRow: option.isOnlyMeasureInRow)
+        return HStack(spacing: 5) {
+            EditorPictographLabel(title: title)
+                .scaleEffect(0.6)
+                .frame(width: 32, height: 24)
+            // Keep the paper frame stable when a shorter contextual
+            // label (Fill Row) replaces the usual action name.
+            Text(option.action.title())
+                .hidden()
+                .overlay { Text(title) }
+                .frame(maxWidth: .infinity)
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(isEnabled && showsMeasureActions && option.availability.isEnabled ? Color.primary : Color.secondary)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, minHeight: EditorCommandLayoutPolicy.minimumTapTarget)
     }
 }
 #endif

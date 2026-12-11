@@ -233,6 +233,12 @@ struct LeadSheetMeasureResizeTransaction: Hashable {
         min(currentWidth, minimumDisplayedWidth)
     }
 
+    private func maximumWidth(for currentWidth: CGFloat) -> CGFloat {
+        // Existing display geometry can exceed stored model limits. Preserve
+        // that baseline at contact, while preventing further outward growth.
+        max(currentWidth, maximumDisplayedWidth)
+    }
+
     private func evenDivisionGuideXs(in rowFrame: CGRect, measureCount: Int) -> [CGFloat] {
         guard measureCount > 1, rowFrame.width > 1 else {
             return []
@@ -304,8 +310,14 @@ struct LeadSheetMeasureResizeTransaction: Hashable {
     ) -> CGFloat {
         let minimumSelectedWidth = minimumWidth(for: selectedWidth)
         let minimumNeighborWidth = minimumWidth(for: neighborWidth)
-        let lowerBound = -(selectedWidth - minimumSelectedWidth)
-        let upperBound = neighborWidth - minimumNeighborWidth
+        let lowerBound = max(
+            -(selectedWidth - minimumSelectedWidth),
+            -(maximumWidth(for: neighborWidth) - neighborWidth)
+        )
+        let upperBound = min(
+            neighborWidth - minimumNeighborWidth,
+            maximumWidth(for: selectedWidth) - selectedWidth
+        )
         return min(max(delta, lowerBound), upperBound)
     }
 
@@ -316,8 +328,14 @@ struct LeadSheetMeasureResizeTransaction: Hashable {
     ) -> CGFloat {
         let minimumSelectedWidth = minimumWidth(for: selectedWidth)
         let minimumNeighborWidth = minimumWidth(for: neighborWidth)
-        let lowerBound = -(neighborWidth - minimumNeighborWidth)
-        let upperBound = selectedWidth - minimumSelectedWidth
+        let lowerBound = max(
+            -(neighborWidth - minimumNeighborWidth),
+            -(maximumWidth(for: selectedWidth) - selectedWidth)
+        )
+        let upperBound = min(
+            selectedWidth - minimumSelectedWidth,
+            maximumWidth(for: neighborWidth) - neighborWidth
+        )
         return min(max(delta, lowerBound), upperBound)
     }
 
@@ -328,7 +346,7 @@ struct LeadSheetMeasureResizeTransaction: Hashable {
     ) -> CGFloat {
         let lowerBound = -(selectedFrame.width - minimumWidth(for: selectedFrame.width))
         let upperBound = min(
-            maximumDisplayedWidth - selectedFrame.width,
+            maximumWidth(for: selectedFrame.width) - selectedFrame.width,
             max(0, rowFrame.maxX - selectedFrame.maxX)
         )
         return min(max(delta, lowerBound), upperBound)
@@ -340,12 +358,13 @@ struct LeadSheetMeasureResizeTransaction: Hashable {
         rowFrame: CGRect
     ) -> CGFloat {
         let lowerBound = max(
-            -(maximumDisplayedWidth - selectedFrame.width),
+            -(maximumWidth(for: selectedFrame.width) - selectedFrame.width),
             rowFrame.minX - selectedFrame.minX
         )
         let upperBound = selectedFrame.width - minimumWidth(for: selectedFrame.width)
         return min(max(delta, lowerBound), upperBound)
     }
+
 }
 
 enum LeadSheetMeasureResizePreviewPolicy {
@@ -831,6 +850,55 @@ enum LeadSheetSimpleChordTerminalBarlineGeometry {
 }
 
 enum LeadSheetMeasureResizeGeometry {
+    static func showsLeadingResizeHandle(
+        for measure: LeadSheetMeasureLayout, in system: LeadSheetSystemLayout
+    ) -> Bool { true }
+
+    static func showsTrailingResizeHandle(
+        for measure: LeadSheetMeasureLayout, in system: LeadSheetSystemLayout
+    ) -> Bool { true }
+
+    /// Legacy point widths remain useful for ordinary shared-edge precision
+    /// edits. Use explicit paper geometry whenever that representation cannot
+    /// preserve the contacted position or the entire permitted resize range.
+    static func requiresPaperLayoutForResize(
+        of measureID: UUID,
+        edge: ActiveMeasureResizeDrag.Edge,
+        displayedRowMeasures: [LeadSheetMeasureResizeMeasureSnapshot],
+        transaction: LeadSheetMeasureResizeTransaction?,
+        availableRowFrame: CGRect
+    ) -> Bool {
+        guard let transaction,
+              let index = displayedRowMeasures.firstIndex(where: { $0.measureID == measureID }) else { return true }
+        if edge == .left, index == 0 { return true }
+        // Terminal Simple ruling can extend beyond the legacy stored body.
+        // Its visible grip and the committed frame must share one baseline.
+        for displayed in displayedRowMeasures {
+            guard let stored = transaction.rowMeasures.first(where: { $0.measureID == displayed.measureID }),
+                  stored.frame == displayed.frame else { return true }
+        }
+        let modelScale = transaction.displayedToManualWidthScale
+        let maximum = Measure.maximumManualLayoutWidth
+        if displayedRowMeasures.contains(where: { $0.frame.width * modelScale > maximum + 0.001 }) {
+            return true
+        }
+        let selected = displayedRowMeasures[index].frame
+        let neighborIndex = edge == .right ? index + 1 : index - 1
+        let permittedWidth: CGFloat
+        if displayedRowMeasures.indices.contains(neighborIndex) {
+            let neighbor = displayedRowMeasures[neighborIndex].frame
+            let minimumNeighbor = min(neighbor.width, transaction.minimumDisplayedWidth)
+            permittedWidth = selected.width + neighbor.width - minimumNeighbor
+        } else if edge == .right {
+            // A terminal may use real empty room up to the row/page edge.
+            if availableRowFrame.maxX > selected.maxX + 0.001 { return true }
+            permittedWidth = max(selected.width, availableRowFrame.maxX - selected.minX)
+        } else {
+            permittedWidth = selected.width
+        }
+        return permittedWidth * modelScale > maximum + 0.001
+    }
+
     static func baselineManualWidthsForPrecisionEdit(
         rowMeasures: [LeadSheetMeasureResizeMeasureSnapshot],
         chart: Chart,

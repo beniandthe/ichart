@@ -3,7 +3,7 @@ import XCTest
 @testable import iChart
 
 final class LeadSheetChordEditOverlayGeometryTests: XCTestCase {
-    func testEdgeControlsStayInsideCanvasAndClearOfBodyAndEachOther() {
+    func testEdgePillsStayAttachedWhileDeleteKeepsItsBodyClearance() {
         let canvas = CGRect(x: 0, y: 0, width: 900, height: 1400)
         for width: CGFloat in [14, 20, 60, 90] {
             let chord = LeadSheetChordLayout(id: UUID(), text: "Db7(b9)",
@@ -18,13 +18,12 @@ final class LeadSheetChordEditOverlayGeometryTests: XCTestCase {
                 LeadSheetChordEditOverlayGeometry.resizeHitFrame(for: controls.trailingResize, edge: .trailing)
             ]
             for hit in hitFrames {
-                XCTAssertTrue(canvas.contains(hit))
-                XCTAssertEqual(hit.size, CGSize(width: 42, height: 42))
-                XCTAssertFalse(hit.intersects(body))
+                XCTAssertGreaterThanOrEqual(hit.width, 42)
+                XCTAssertGreaterThanOrEqual(hit.height, 42)
             }
-            XCTAssertFalse(hitFrames[0].intersects(hitFrames[1]))
-            XCTAssertFalse(hitFrames[0].intersects(hitFrames[2]))
-            XCTAssertFalse(hitFrames[1].intersects(hitFrames[2]))
+            XCTAssertTrue(canvas.contains(hitFrames[0]))
+            XCTAssertFalse(hitFrames[0].intersects(body))
+            assertAttachedPills(controls, to: body)
         }
     }
 
@@ -38,7 +37,8 @@ final class LeadSheetChordEditOverlayGeometryTests: XCTestCase {
         XCTAssertEqual(box.height, 8, accuracy: 0.001)
         XCTAssertEqual(box.midY, chordLayout.frame.midY, accuracy: 0.001)
         let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: chordLayout)
-        XCTAssertEqual(controls.trailingResize.size, CGSize(width: 18, height: 18))
+        assertAttachedPills(controls, to: box)
+        XCTAssertEqual(controls.trailingResize.width, box.width / 3, accuracy: 0.001)
     }
 
     func testControlFramesAreFingerFriendly() {
@@ -55,7 +55,7 @@ final class LeadSheetChordEditOverlayGeometryTests: XCTestCase {
         XCTAssertEqual(controls.delete.height, LeadSheetChordEditOverlayGeometry.controlSize)
     }
 
-    func testNarrowChordKeepsFingerSizedControlsEntirelyOutsideItsBody() {
+    func testNarrowChordKeepsAttachedPillsAndItsBodyCenterAvailable() {
         for width: CGFloat in [3, 14, 20, 28] {
             let chord = LeadSheetChordLayout(id: UUID(), text: "C",
                 frame: CGRect(x: 120, y: 72, width: width, height: 28),
@@ -69,10 +69,35 @@ final class LeadSheetChordEditOverlayGeometryTests: XCTestCase {
                 LeadSheetChordEditOverlayGeometry.resizeHitFrame(for: controls.trailingResize, edge: .trailing)
             ]
             for hit in hitFrames {
-                XCTAssertEqual(hit.size, CGSize(width: 42, height: 42))
-                XCTAssertFalse(hit.intersects(body), "A narrow chord needs a complete movement body")
+                XCTAssertGreaterThanOrEqual(hit.width, 42)
+                XCTAssertGreaterThanOrEqual(hit.height, 42)
             }
+            XCTAssertFalse(hitFrames[0].intersects(body), "Delete must leave the body available")
+            assertAttachedPills(controls, to: body)
+            let page = pageLayout(measureID: UUID(), chordLayout: chord)
+            let context = RenderedEditContext(pageLayout: page,
+                selection: RenderedEditSelectionState(selectedObjectID: .chord(chord.id)),
+                allowsUnselectedChordMove: true)
+            let router = RenderedEditRouter(providers: [ChordRenderedEditHitTargetProvider()])
+            let center = CGPoint(x: body.midX, y: body.midY)
+            XCTAssertEqual(router.tapTarget(at: center, in: context)?.objectID, .chord(chord.id))
+            XCTAssertEqual(router.tapTarget(at: center, in: context)?.action, .select)
+            XCTAssertEqual(router.dragTarget(at: center, in: context)?.objectID, .chord(chord.id))
+            XCTAssertEqual(router.dragTarget(at: center, in: context)?.action, .move)
         }
+    }
+
+    private func assertAttachedPills(_ controls: LeadSheetChordEditControlFrames, to box: CGRect,
+        file: StaticString = #filePath, line: UInt = #line) {
+        let center = CGPoint(x: box.midX, y: box.midY)
+        for (pill, edgeX) in [(controls.leadingResize, box.minX), (controls.trailingResize, box.maxX)] {
+            XCTAssertEqual(pill.midX, edgeX, accuracy: 0.000_001, file: file, line: line)
+            XCTAssertEqual(pill.midY, box.midY, accuracy: 0.000_001, file: file, line: line)
+            XCTAssertEqual(pill.width, min(8, box.width / 3), accuracy: 0.000_001, file: file, line: line)
+            XCTAssertEqual(pill.height, 18, accuracy: 0.000_001, file: file, line: line)
+            XCTAssertFalse(pill.contains(center), file: file, line: line)
+        }
+        XCTAssertFalse(controls.leadingResize.intersects(controls.trailingResize), file: file, line: line)
     }
 
     func testDeleteControlWinsOverReviewAndMoveHitAreas() {

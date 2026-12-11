@@ -25,6 +25,10 @@ final class ChordInkIndependentStructuralRenderTests: XCTestCase {
     func testLegacyEndingDraftMigratesWithoutChangingItsPaperPositionAndReopensWithoutAnotherMigration() throws {
         for width in [CGFloat(932), CGFloat(1_180)] {
             var chart = makeChart(.rhythmSectionSheet)
+            // Author the historical roomy band explicitly. The compact
+            // default makes legacy and current coordinate sizes identical;
+            // that case correctly requires no migration.
+            chart.customSystemSpacingScale = 1.0
             let firstID = try XCTUnwrap(chart.measures.first?.id)
             _ = try XCTUnwrap(chart.addEndingSpan(.ending1, startMeasureID: firstID, endMeasureID: firstID,
                 displayText: "1.", endStyle: .closed))
@@ -81,6 +85,8 @@ final class ChordInkIndependentStructuralRenderTests: XCTestCase {
 
     func testLegacyLowerLaneBarlineKeepsItsAcceptedGeometryAfterMigration() throws {
         var chart = makeChart(.rhythmSectionSheet)
+        // Keep this migration fixture in an explicitly authored roomy band.
+        chart.customSystemSpacingScale = 1.0
         let firstID = try XCTUnwrap(chart.measures.first?.id)
         _ = try XCTUnwrap(chart.addEndingSpan(.ending1, startMeasureID: firstID, endMeasureID: firstID,
             displayText: "1.", endStyle: .closed))

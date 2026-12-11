@@ -26,22 +26,29 @@ final class EditorPanelInputIsolationTests: XCTestCase {
             XCTAssertEqual(host.canvas.drawing.dataRepresentation(), sourceBytes)
 
             let field = IChartTypedUITextField(frame: CGRect(x: 20, y: 20, width: 300, height: 44))
+            field.inputPolicy = .keyboardOnly
+            field.text = "C"
             host.window.rootViewController?.view.addSubview(field)
+            field.layoutIfNeeded()
             let scribble = try XCTUnwrap(field.interactions.compactMap { $0 as? UIScribbleInteraction }.first)
-            XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: CGPoint(x: 20, y: 20)), false,
-                           "The review field begins in typing mode")
-            field.scribbleModeButton.sendActions(for: .touchUpInside)
-            XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: CGPoint(x: 20, y: 20)), false,
-                           "The initial Pencil contact prepares the review field")
+            XCTAssertEqual(field.inputPolicy, .keyboardOnly)
+            XCTAssertNil(field.rightView)
+            XCTAssertEqual(field.rightViewMode, .never)
+            XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: CGPoint(x: 20, y: 20)), false)
             field.prepareScribble(at: CGPoint(x: 20, y: 20))
+            XCTAssertFalse(field.isFirstResponder, "Scribble cannot arm a keyboard-only review field")
+            XCTAssertFalse(field.isScribblePrepared)
+            XCTAssertEqual(field.text, "C")
+            field.requestKeyboard()
+            await afterMainQueueUpdate()
             XCTAssertTrue(field.isFirstResponder)
-            XCTAssertNotNil(field.inputView, "Preparing review Scribble must leave the keyboard closed")
-            XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: CGPoint(x: 20, y: 20)), true,
-                           "The prepared field must accept Scribble without reactivating chart drawing")
-            XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: CGPoint(x: -20, y: 20)), false,
-                           "Writing outside the review field must not be captured as text input")
-            field.keyboardModeButton.sendActions(for: .touchUpInside)
-            XCTAssertTrue(field.isFirstResponder)
+            XCTAssertNil(field.inputView)
+            field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+            field.insertText("G7")
+            XCTAssertEqual(field.text, "G7")
+            field.prepareScribble(at: CGPoint(x: 20, y: 20))
+            XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: CGPoint(x: 20, y: 20)), false,
+                           "Active chord typing must not reactivate Scribble or chart drawing")
             var chart = host.view.chart
             chart.title = "Review is typing"
             host.view.chart = chart
@@ -49,6 +56,7 @@ final class EditorPanelInputIsolationTests: XCTestCase {
             await Task.yield()
 
             XCTAssertTrue(field.isFirstResponder, "Canvas synchronization must not steal review focus")
+            XCTAssertEqual(field.text, "G7")
             XCTAssertEqual(host.canvas.drawing.dataRepresentation(), sourceBytes)
             host.view.isInteractionSuspended = false
             await afterMainQueueUpdate()

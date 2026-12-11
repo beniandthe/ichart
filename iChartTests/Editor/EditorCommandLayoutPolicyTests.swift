@@ -3,9 +3,35 @@ import XCTest
 @testable import iChart
 
 final class EditorCommandLayoutPolicyTests: XCTestCase {
+    func testImmediateQuickActionsRequireExplicitLiveMeasuresInSupportedModes() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let chart = Chart.blank(title: "Quick Actions", measureCount: 2, layoutStyle: style)
+            let id = try XCTUnwrap(chart.measures.first?.id)
+            for mode in [EditorCanvasMode.browse, .measureEdit, .repeatEdit] {
+                XCTAssertEqual(EditorCommandLayoutPolicy.quickActionMeasureTargetID(in: chart,
+                    mode: mode, selectedMeasureID: id, hasSelectedRenderedObject: false), id)
+                for target in [nil, UUID()] as [UUID?] {
+                    XCTAssertNil(EditorCommandLayoutPolicy.quickActionMeasureTargetID(in: chart,
+                        mode: mode, selectedMeasureID: target, hasSelectedRenderedObject: false))
+                }
+                XCTAssertNil(EditorCommandLayoutPolicy.quickActionMeasureTargetID(in: chart,
+                    mode: mode, selectedMeasureID: id, hasSelectedRenderedObject: true))
+            }
+            for mode in [EditorCanvasMode.chordEntry, .freeHand, .headerEntry, .textEdit,
+                         .formMarkerEdit, .timeSignatureEdit, .rhythmicNotationEdit, .noteEdit] {
+                XCTAssertNil(EditorCommandLayoutPolicy.quickActionMeasureTargetID(in: chart,
+                    mode: mode, selectedMeasureID: id, hasSelectedRenderedObject: false))
+            }
+            var stale = chart
+            stale.systems.removeAll()
+            XCTAssertNil(EditorCommandLayoutPolicy.quickActionMeasureTargetID(in: stale,
+                mode: .browse, selectedMeasureID: id, hasSelectedRenderedObject: false))
+        }
+    }
+
     func testSelectedChordWidthControlIsContextualAndUsesTheSafeResetPolicy() throws {
         XCTAssertEqual(EditorChordWidthAdjustmentPolicy.selectionInstruction,
-                       "Drag to move · Side handles resize.")
+                       "Drag the chord to move it. Drag a handle on the side of the chord box left or right to change its width.")
         let projectRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let editor = try String(contentsOf: projectRoot.appendingPathComponent("iChart/Features/Editor/EditorView.swift"))
@@ -13,6 +39,20 @@ final class EditorCommandLayoutPolicyTests: XCTestCase {
         XCTAssertTrue(editor.contains("title: \"Reset Width\""))
         XCTAssertTrue(editor.contains("action: resetSelectedChordWidth"))
         XCTAssertTrue(editor.contains(".accessibilityHint(EditorChordWidthAdjustmentPolicy.selectionInstruction)"))
+        let selectedLabelStart = try XCTUnwrap(editor.range(of: "private var selectedRenderedEditLabel: some View {"))
+        let selectedLabelEnd = try XCTUnwrap(editor.range(of: "private var measureToolControls: some View {",
+            range: selectedLabelStart.upperBound..<editor.endIndex))
+        let selectedLabel = String(editor[selectedLabelStart.upperBound..<selectedLabelEnd.lowerBound])
+        XCTAssertTrue(selectedLabel.contains("if let chord = selectedChord {"))
+        XCTAssertTrue(selectedLabel.contains("chart.displayedChordSymbol(for: chord,"))
+        XCTAssertTrue(selectedLabel.contains("in: chart.measureContainingChordEvent(id: chord.id)?.id).displayText"))
+        XCTAssertTrue(selectedLabel.contains("Text(displayedChordText)"))
+        XCTAssertTrue(selectedLabel.contains(".font(.headline)"))
+        XCTAssertTrue(selectedLabel.contains(".fixedSize(horizontal: false, vertical: true)"))
+        XCTAssertTrue(selectedLabel.contains(".accessibilityLabel(\"Selected chord\")"))
+        XCTAssertTrue(selectedLabel.contains(".accessibilityValue(displayedChordText)"))
+        XCTAssertTrue(selectedLabel.contains(".accessibilityIdentifier(\"editor-selected-chord\")"))
+        XCTAssertFalse(selectedLabel.contains("EditorPictographLabel(title: \"Chord\", pictograph: .chord)"))
         XCTAssertTrue(editor.contains("EditorChordWidthAdjustmentPolicy.resetWidth("))
         XCTAssertTrue(editor.contains("for: selectedChordID, in: &chart, pageSize: latestEditorContentSize"))
         XCTAssertEqual(EditorCommandLayoutPolicy.primaryDestinations, [.select, .chords, .ink, .measures, .repeats])

@@ -424,6 +424,46 @@ final class StrokeClustererTests: XCTestCase {
         )
     }
 
+    func testCompactSlashBassStemAndBodyRemainOneGlyphAcrossWrittenSizes() throws {
+        let fixture = try InkFixtureLoader.load("BFlatSlashDCaptured02", file: #filePath)
+        for scale in [0.89, 1.0] {
+            let strokes = fixture.strokes.map { stroke in
+                InkStroke(points: stroke.points.map {
+                    InkPoint(x: $0.x * scale, y: $0.y * scale, timeOffset: $0.timeOffset)
+                }, creationTimeOffset: stroke.creationTimeOffset)
+            }
+            let context = "captured D stem inside its bowl, scale=\(scale)"
+            let clusters = clusterer.indexedClusters(strokes)
+            XCTAssertEqual(clusters.map { $0.originalIndexes.sorted() }, [[0, 1], [2], [3], [4, 5]], context)
+            XCTAssertEqual(clusters.flatMap(\.originalIndexes).sorted(), Array(strokes.indices), context)
+            assertOriginalInkPartition(strokes, context: context)
+        }
+    }
+
+    func testAdjacentCapturedThirteenthsRemainDistinctAcrossWrittenSizes() throws {
+        for name in ["C13Captured01", "CMinor13Captured01", "CMajor13Captured02", "BFlat13Captured01"] {
+            let fixture = try InkFixtureLoader.load(name, file: #filePath)
+            let expectedCount = try XCTUnwrap(fixture.expectedClusterCount)
+            for scale in [0.89, 1.0] {
+                let strokes = fixture.strokes.map { stroke in
+                    InkStroke(points: stroke.points.map {
+                        InkPoint(x: $0.x * scale, y: $0.y * scale, timeOffset: $0.timeOffset)
+                    }, creationTimeOffset: stroke.creationTimeOffset)
+                }
+                let context = "adjacent one and three, \(name), scale=\(scale)"
+                let clusters = clusterer.indexedClusters(strokes)
+                let oneIndex = strokes.count - 2
+                XCTAssertEqual(clusters.count, expectedCount, context)
+                XCTAssertEqual(clusters.suffix(2).map(\.originalIndexes), [[oneIndex], [oneIndex + 1]], context)
+                XCTAssertEqual(clusters.flatMap(\.originalIndexes).sorted(), Array(strokes.indices), context)
+                let expected = try XCTUnwrap(ChordRecognitionCompendium.match(fixture.expectedDisplayText)?.symbol)
+                XCTAssertEqual(ChordInkRecognizer().recognize(strokes: strokes).match?.symbol, expected, context)
+                XCTAssertEqual(ChordInkMaximumTrustRecognizer().recognize(strokes: strokes).match?.symbol, expected, context)
+                assertOriginalInkPartition(strokes, context: context)
+            }
+        }
+    }
+
     func testRootStemAndBodyCanMergeWhenTheyTouchAtTheEdge() throws {
         let fixture = try InkFixtureLoader.load("BSharpMinor11Captured01", file: #filePath)
         let clusters = clusterer.cluster(fixture.strokes)

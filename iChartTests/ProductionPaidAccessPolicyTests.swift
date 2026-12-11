@@ -48,9 +48,9 @@ final class ProductionPaidAccessPolicyTests: XCTestCase {
             let access = AppEntitlements(subscription: billing)
             XCTAssertEqual(access.accessPolicy, .paidSubscription)
             XCTAssertEqual(access.subscription, billing)
-            XCTAssertEqual(access.localChartLimit, 3)
-            XCTAssertTrue(access.canCreateChart(currentChartCount: 2))
-            XCTAssertFalse(access.canCreateChart(currentChartCount: 3))
+            XCTAssertEqual(access.localChartLimit, 5)
+            XCTAssertTrue(access.canCreateChart(currentChartCount: 4))
+            XCTAssertFalse(access.canCreateChart(currentChartCount: 5))
             XCTAssertFalse(access.canCreateChart(currentChartCount: 30))
             for core in [EntitledFeature.pdfExport, .documentTransposition,
                          .roadmapNotationTools, .advancedRhythmEditing] {
@@ -83,7 +83,7 @@ final class ProductionPaidAccessPolicyTests: XCTestCase {
         for inactive in [IChartSubscriptionEntitlement.basic, .proExpired(), .unavailable] {
             let repository = RoundTripRepository()
             let charts = try [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet].flatMap { style in
-                try (1...2).map { try savedChart(style: style, ordinal: $0) }
+                try (1...3).map { try savedChart(style: style, ordinal: $0) }
             }
             let project = ChartProject(title: "Retained project", chartIDs: charts.map(\.id))
             let store = ChartLibraryStore(charts: charts, entitlements: AppEntitlements(subscription: .activePro()),

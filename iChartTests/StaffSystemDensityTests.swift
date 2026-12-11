@@ -3,8 +3,11 @@ import Foundation
 import XCTest
 @testable import iChart
 
+/// Historical source-geometry coverage for archives written before the compact
+/// default. These tests explicitly request legacy resolution; ordinary editor
+/// and export layout must use current compact-default resolution instead.
 final class StaffSystemDensityTests: XCTestCase {
-    func testManualChordCompressionKeepsSystemsPaginationAndInkStableAtEveryDensity() throws {
+    func testHistoricalManualChordCompressionKeepsSystemsPaginationAndInkStableAtEveryDensity() throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             for density in StaffSystemDensity.allCases {
                 var baselineChart = makeChart(style: style)
@@ -52,7 +55,7 @@ final class StaffSystemDensityTests: XCTestCase {
         }
     }
 
-    func testDefaultMeasuredChordClearsStaffWithoutShrinkingAndCompressionKeepsItsHeightAndAnchor() throws {
+    func testHistoricalDefaultMeasuredChordClearsStaffWithoutShrinkingAndCompressionKeepsItsHeightAndAnchor() throws {
         for font in ChartFontFamilyPreset.selectableCases {
             var chart = makeChart(style: .rhythmSectionSheet)
             chart.setMatchedFontFamily(font)
@@ -74,7 +77,7 @@ final class StaffSystemDensityTests: XCTestCase {
         }
     }
 
-    func testStandardRetainsOriginalEngravingGeometryAndFirstPageCapacity() throws {
+    func testHistoricalStandardRetainsOriginalEngravingGeometryAndFirstPageCapacity() throws {
         let originalMetrics: [(EngravingPreset, CGFloat, CGFloat, Int)] = [
             (.compact, 124, 18, 5),
             (.balanced, 132, 22, 5),
@@ -97,7 +100,7 @@ final class StaffSystemDensityTests: XCTestCase {
         }
     }
 
-    func testCloserAndDenseFitMoreCompactSystemsWithoutShrinkingStaffOrChordLanes() throws {
+    func testHistoricalCloserAndDenseFitMoreCompactSystemsWithoutShrinkingStaffOrChordLanes() throws {
         for style in ChartLayoutStyle.allCases {
             var chart = makeChart(style: style)
             let standard = pageLayout(chart)
@@ -124,7 +127,7 @@ final class StaffSystemDensityTests: XCTestCase {
         }
     }
 
-    func testDenseKeepsDefaultBelowCueOutsideStaffOnItsFixedPaper() throws {
+    func testHistoricalDenseKeepsDefaultBelowCueOutsideStaffOnItsFixedPaper() throws {
         for style in ChartLayoutStyle.allCases {
             var chart = makeChart(style: style)
             chart.setStaffSystemDensity(.dense)
@@ -146,7 +149,7 @@ final class StaffSystemDensityTests: XCTestCase {
         }
     }
 
-    func testDenseKeepsMovedCuesAndScaledRoadmapsOnPaperWithoutMovingSystemsOrPages() throws {
+    func testHistoricalDenseKeepsMovedCuesAndScaledRoadmapsOnPaperWithoutMovingSystemsOrPages() throws {
         for style in ChartLayoutStyle.allCases {
             var chart = makeChart(style: style)
             chart.setStaffSystemDensity(.dense)
@@ -184,7 +187,7 @@ final class StaffSystemDensityTests: XCTestCase {
         }
     }
 
-    func testDenseKeepsActualTrebleClefFlagAndBeamGeometryAcrossNotationFontsWithoutReflow() throws {
+    func testHistoricalDenseKeepsActualTrebleClefFlagAndBeamGeometryAcrossNotationFontsWithoutReflow() throws {
         for font in NotationFontPreset.allCases {
             for preset in EngravingPreset.allCases {
                 var chart = makeChart(style: .rhythmSectionSheet)
@@ -248,7 +251,7 @@ final class StaffSystemDensityTests: XCTestCase {
         }
     }
 
-    func testDenseRetainsLocalEndingChordAndHeaderGeometryWithoutMovingSystems() throws {
+    func testHistoricalDenseRetainsLocalEndingChordAndHeaderGeometryWithoutMovingSystems() throws {
         var chart = makeChart(style: .rhythmSectionSheet)
         chart.setStaffSystemDensity(.dense)
         let baseline = pageLayout(chart)
@@ -269,7 +272,7 @@ final class StaffSystemDensityTests: XCTestCase {
         assertFixedSystemSpacingAndPaperContainment(layout, chart: chart)
     }
 
-    func testDensePaginationAndCanvasEstimateStayIndependentOfViewportHeight() {
+    func testHistoricalDensePaginationAndCanvasEstimateStayIndependentOfViewportHeight() {
         var chart = makeChart(style: .rhythmSectionSheet, systemCount: 24)
         chart.setStaffSystemDensity(.dense)
         let short = pageLayout(chart, height: 1_100)
@@ -277,13 +280,14 @@ final class StaffSystemDensityTests: XCTestCase {
         XCTAssertEqual(short.systems.map(\.frame), tall.systems.map(\.frame))
         XCTAssertEqual(short.pages.map(\.systemIDs.count), tall.pages.map(\.systemIDs.count))
         XCTAssertEqual(
-            LeadSheetPageLayoutEngine.estimatedCanvasHeight(for: chart, pageSize: CGSize(width: 932, height: 1_100)),
+            LeadSheetPageLayoutEngine.estimatedCanvasHeight(for: chart,
+                pageSize: CGSize(width: 932, height: 1_100), systemSpacingResolution: .legacyPreset),
             short.pageBounds.height,
             accuracy: 0.001
         )
     }
 
-    func testDenseKeepsExplicitPageBreakAndMeasureOrder() {
+    func testHistoricalDenseKeepsExplicitPageBreakAndMeasureOrder() {
         var chart = makeChart(style: .rhythmSectionSheet)
         chart.systems[4].startsNewPage = true
         chart.setStaffSystemDensity(.dense)
@@ -297,7 +301,7 @@ final class StaffSystemDensityTests: XCTestCase {
         assertFixedSystemSpacingAndPaperContainment(layout, chart: chart)
     }
 
-    func testLegacyChartWithoutDensityKeepsSavedLayoutAndInkCoordinateSpaces() throws {
+    func testHistoricalLegacyChartWithoutDensityKeepsSavedLayoutAndInkCoordinateSpaces() throws {
         var chart = makeChart(style: .rhythmSectionSheet)
         chart.pageHandwrittenNotationData = Data([1, 2, 3])
         chart.pageHandwrittenNotationCoordinateSpace = PersistentInkCoordinateSpace(width: 932, height: 2_400)
@@ -311,7 +315,7 @@ final class StaffSystemDensityTests: XCTestCase {
         XCTAssertEqual(pageLayout(legacy).systems.map(\.frame), originalLayout.systems.map(\.frame))
     }
 
-    func testExplicitDensityPersistsWithoutMutatingPageInkMeasureInkOrAnchors() throws {
+    func testHistoricalExplicitDensityPersistsWithoutMutatingPageInkMeasureInkOrAnchors() throws {
         var chart = makeChart(style: .rhythmSectionSheet)
         let coordinateSpace = PersistentInkCoordinateSpace(width: 932, height: 2_400)
         chart.pageHandwrittenNotationData = Data([1, 2, 3])
@@ -345,7 +349,8 @@ final class StaffSystemDensityTests: XCTestCase {
     }
 
     private func pageLayout(_ chart: Chart, height: CGFloat = 1_100) -> LeadSheetPageLayout {
-        LeadSheetPageLayoutEngine.pageLayout(for: chart, pageSize: CGSize(width: 932, height: height))
+        LeadSheetPageLayoutEngine.pageLayout(for: chart,
+            pageSize: CGSize(width: 932, height: height), systemSpacingResolution: .legacyPreset)
     }
 
     private func assertSameStaffPlan(_ actual: LeadSheetPageLayout, _ expected: LeadSheetPageLayout,

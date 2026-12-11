@@ -307,6 +307,9 @@ final class PerformanceTracePrivacyTests: XCTestCase {
             writes.end()
             return true
         })
+        // Settle the asynchronous discovery probe before exercising grant
+        // semantics: admission intentionally drops work on lock contention.
+        recorder.flush()
         recorder.append(event(duration: 1), authorization: oldAuthorization)
         recorder.append(event(duration: 2))
         recorder.flush()

@@ -5,11 +5,37 @@ import UIKit
 import XCTest
 @testable import iChart
 
-/// Uses the ordinary chart-title entry and app-drawn menu rows. Hosted
+/// Uses the ordinary chart-title entry and dedicated settings screens. Hosted
 /// activation checks actions and hit-box geometry, not physical Pencil taps.
 @MainActor
 final class DocumentSettingsMenuWorkflowTests: XCTestCase {
-    func testTitleMenuNavigatesAndAppliesChartKeyInBothStylesAndWidths() async throws {
+    func testMeasureNumbersRowOpensDedicatedDraftAndCancelDoesNotToggleChart() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for width in [CGFloat(900), 420] {
+                let mounted = try await mountEditor(style: style, width: width)
+                let original = mounted.binding.wrappedValue
+                try activate(try await node("editor-document-settings", in: mounted.window))
+                try activate(try await settingsControl("document-settings-measure-numbers", in: mounted.window))
+                _ = try await settingsControl("chart-measure-numbers-instruction", in: mounted.window, buttonsOnly: false)
+                let interval = try await settingsControl("chart-measure-numbers-custom-input", in: mounted.window,
+                    buttonsOnly: false)
+                let input = try XCTUnwrap(interval.element as? UITextField)
+                XCTAssertEqual(input.text, "4")
+                XCTAssertEqual(input.keyboardType, .numbersAndPunctuation)
+                XCTAssertEqual(mounted.binding.wrappedValue, original,
+                    "The old immediate toggle must be replaced by a nonmutating draft screen")
+                input.text = "6"
+                input.sendActions(for: .editingChanged)
+                XCTAssertEqual(mounted.binding.wrappedValue, original)
+                try activate(try await node("chart-measure-numbers-cancel", in: mounted.window))
+                try await waitForMenuDismissal(in: mounted.window)
+                XCTAssertEqual(mounted.binding.wrappedValue, original)
+                await mounted.close()
+            }
+        }
+    }
+
+    func testTitleSettingsKeepsFullRowsAndClosesWithoutChangingTheChart() async throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             for width in [CGFloat(900), 420] {
                 let mounted = try await mountEditor(style: style, width: width)
@@ -20,97 +46,72 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
                     EditorCommandLayoutPolicy.navigationColumnWidth(for: width - 40), accuracy: 1)
                 XCTAssertGreaterThanOrEqual(trigger.frame(in: mounted.window).height, 44)
                 try activate(trigger)
-
-                let header = try await menuRow("document-settings-header", in: mounted.window)
-                XCTAssertGreaterThan(header.frame(in: mounted.window).width, 250,
-                    "The selectable row must include blank space beside its label")
-                try activate(header)
-                let typed = try await menuRow("document-settings-header-typed", in: mounted.window)
-                XCTAssertTrue(typed.element.accessibilityTraits.contains(.selected))
-                XCTAssertEqual(mounted.binding.wrappedValue, original)
-                try activate(try await menuRow("document-settings-back", in: mounted.window))
-                try activate(try await menuRow("document-settings-key", in: mounted.window))
-                let measureKey = try await menuRow("document-settings-measure-key", in: mounted.window)
-                XCTAssertEqual(measureKey.isEnabled, original.resolvedAuthoringMeasureID() != nil,
-                    "The menu must preserve the existing selected/open/last authoring-target gate")
-                try activate(try await menuRow("document-settings-chart-key", in: mounted.window))
-                let current = try await menuRow("document-settings-key-\(DocumentKey.cMajor.id)", in: mounted.window)
-                XCTAssertTrue(current.element.accessibilityTraits.contains(.selected))
+                let typedHeader = try await settingsControl("document-settings-header-typed", in: mounted.window)
+                XCTAssertGreaterThan(typedHeader.frame(in: mounted.window).width, 250,
+                    "The whole settings row includes the space beside its readable label")
+                XCTAssertTrue((typedHeader.element.accessibilityLabel ?? "").contains("Typed"))
+                _ = try await settingsControl("document-settings-header-handwritten", in: mounted.window)
+                _ = try await settingsControl("document-settings-key", in: mounted.window)
                 XCTAssertEqual(mounted.binding.wrappedValue, original,
-                    "Opening submenus cannot transpose or otherwise edit the chart")
-                try activate(try await menuRow("document-settings-key-\(DocumentKey.gMajor.id)", in: mounted.window))
-                try await wait(mounted.window) {
-                    mounted.binding.wrappedValue.displayedDocumentKey == .gMajor
-                        && !self.contains("editor-document-settings-popover", in: mounted.window)
-                }
-                let changed = mounted.binding.wrappedValue
-                XCTAssertEqual(changed.documentKey, .gMajor)
-                let expected = try ChordSymbolParser.parse("G7")
-                XCTAssertEqual(changed.measures[0].chordEvents[0].symbol, expected)
-                XCTAssertEqual(changed.measures[0].chordEvents[0].id, original.measures[0].chordEvents[0].id)
-                XCTAssertEqual(changed.measures[0].chordEvents[0].sourceInkData,
-                    original.measures[0].chordEvents[0].sourceInkData)
+                    "Opening Chart Settings and reading its values must not change any chart content")
+                try activate(try await node("chart-settings-close", in: mounted.window))
                 try await waitForMenuDismissal(in: mounted.window)
+                XCTAssertEqual(mounted.binding.wrappedValue, original)
                 try activate(try await node("editor-document-settings", in: mounted.window))
-                _ = try await menuRow("document-settings-header", in: mounted.window)
-                XCTAssertFalse(contains("document-settings-chart-key", in: mounted.window),
-                    "Reopening the title menu must start at its root, not the previous key page")
+                _ = try await settingsControl("document-settings-header-typed", in: mounted.window)
+                XCTAssertFalse(contains("document-settings-back", in: mounted.window),
+                    "The named settings screen must not reopen an old nested-menu page")
+                try activate(try await node("chart-settings-close", in: mounted.window))
                 await mounted.close()
             }
         }
     }
 
-    func testInstrumentAppearanceAndSpacingRowsRetainTheirActionsAndSelection() async throws {
+    func testDedicatedPitchAndPageStyleRowsRetainRealActionsAndSourceData() async throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             for width in [CGFloat(900), 420] {
                 let mounted = try await mountEditor(style: style, width: width)
                 let original = mounted.binding.wrappedValue
-                try await waitForMenuDismissal(in: mounted.window)
                 try activate(try await node("editor-document-settings", in: mounted.window))
-                try activate(try await menuRow("document-settings-instrument", in: mounted.window))
-                let concert = try await menuRow("document-settings-instrument-concert", in: mounted.window)
-                XCTAssertTrue(concert.element.accessibilityTraits.contains(.selected))
-                XCTAssertEqual(mounted.binding.wrappedValue, original)
-                try activate(try await menuRow("document-settings-instrument-bb", in: mounted.window))
+                try activate(try await settingsControl("document-settings-key", in: mounted.window))
+                let key = try await settingsControl("chart-pitch-chart-key", in: mounted.window)
+                XCTAssertTrue(key.isButton, "The identifier must belong to the native menu picker, not a static label")
+                XCTAssertEqual(key.element.accessibilityValue, original.displayedDocumentKey.titleDisplayText)
+                let instrument = try await settingsControl("chart-pitch-instrument", in: mounted.window, buttonsOnly: false)
+                XCTAssertTrue((instrument.element.accessibilityValue ?? "").contains(original.defaultTranspositionView.displayText))
+                XCTAssertEqual(mounted.binding.wrappedValue, original,
+                    "Entering the dedicated pitch Form cannot change a selected value")
+                try activate(try await settingsControl("chart-pitch-transpose-up", in: mounted.window))
                 try await wait(mounted.window) {
-                    mounted.binding.wrappedValue.defaultTranspositionView == .bb
-                        && !self.contains("editor-document-settings-popover", in: mounted.window)
+                    mounted.binding.wrappedValue.measures[0].chordEvents[0].symbol != original.measures[0].chordEvents[0].symbol
+                }
+                try activate(try await settingsControl("chart-pitch-transpose-down", in: mounted.window))
+                try await wait(mounted.window) {
+                    mounted.binding.wrappedValue.measures[0].chordEvents[0].symbol == original.measures[0].chordEvents[0].symbol
                 }
                 XCTAssertEqual(mounted.binding.wrappedValue.documentKey, original.documentKey)
-                XCTAssertEqual(mounted.binding.wrappedValue.measures[0].chordEvents, original.measures[0].chordEvents,
-                    "Choosing an instrument view preserves concert chord/source data")
+                XCTAssertEqual(mounted.binding.wrappedValue.measures[0].chordEvents[0].id, original.measures[0].chordEvents[0].id)
+                XCTAssertEqual(mounted.binding.wrappedValue.measures[0].chordEvents[0].sourceInkData,
+                    original.measures[0].chordEvents[0].sourceInkData)
+                try activate(try await node("chart-pitch-close", in: mounted.window))
+                try await waitForMenuDismissal(in: mounted.window)
 
                 let preset = try XCTUnwrap(StylePreset.sheetPresets(for: style).first {
                     $0 != mounted.binding.wrappedValue.stylePreset
                 })
-                try await waitForMenuDismissal(in: mounted.window)
                 try activate(try await node("editor-document-settings", in: mounted.window))
-                try activate(try await menuRow("document-settings-style", in: mounted.window))
-                let currentStyle = try await menuRow("document-settings-style-\(mounted.binding.wrappedValue.stylePreset.rawValue)",
-                    in: mounted.window)
+                try activate(try await settingsControl("document-settings-style", in: mounted.window))
+                let currentStyle = try await settingsControl("appearance-style-\(mounted.binding.wrappedValue.stylePreset.rawValue)", in: mounted.window)
                 XCTAssertTrue(currentStyle.element.accessibilityTraits.contains(.selected))
-                try activate(try await menuRow("document-settings-style-\(preset.rawValue)", in: mounted.window))
+                try activate(try await settingsControl("appearance-style-\(preset.rawValue)", in: mounted.window))
                 try await wait(mounted.window) {
                     mounted.binding.wrappedValue.stylePreset == preset
-                        && !self.contains("editor-document-settings-popover", in: mounted.window)
                         && !self.containsLabel("Updating page style...", in: mounted.window)
                 }
-                try await waitForMenuDismissal(in: mounted.window)
-                try activate(try await node("editor-document-settings", in: mounted.window))
-                try activate(try await menuRow("document-settings-spacing", in: mounted.window))
-                let density = StaffSystemDensity.allCases.first { $0 != mounted.binding.wrappedValue.staffSystemDensity }!
-                try activate(try await menuRow("document-settings-spacing-\(density.rawValue)", in: mounted.window))
-                try await wait(mounted.window) {
-                    mounted.binding.wrappedValue.staffSystemDensity == density
-                        && !self.contains("editor-document-settings-popover", in: mounted.window)
-                        && !self.containsLabel("Updating system spacing...", in: mounted.window)
-                }
-                try await waitForMenuDismissal(in: mounted.window)
-                try activate(try await node("editor-document-settings", in: mounted.window))
-                try activate(try await menuRow("document-settings-spacing", in: mounted.window))
-                let selectedDensity = try await menuRow("document-settings-spacing-\(density.rawValue)", in: mounted.window)
-                XCTAssertTrue(selectedDensity.element.accessibilityTraits.contains(.selected))
-                XCTAssertEqual(mounted.binding.wrappedValue.measures[0].chordEvents, original.measures[0].chordEvents)
+                XCTAssertEqual(mounted.binding.wrappedValue.measures[0].chordEvents[0].symbol,
+                    original.measures[0].chordEvents[0].symbol)
+                XCTAssertEqual(mounted.binding.wrappedValue.measures[0].chordEvents[0].sourceInkData,
+                    original.measures[0].chordEvents[0].sourceInkData)
                 await mounted.close()
             }
         }
@@ -121,9 +122,10 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
             let mounted = try await mountEditor(style: style, width: 420, mode: .chordEntry)
             let original = mounted.binding.wrappedValue
             try activate(try await node("editor-document-settings", in: mounted.window))
-            for identifier in ["document-settings-header", "document-settings-key", "document-settings-style"] {
-                let row = try await menuRow(identifier, in: mounted.window)
+            for identifier in ["document-settings-header-typed", "document-settings-header-handwritten", "document-settings-key", "document-settings-style"] {
+                let row = try await settingsControl(identifier, in: mounted.window)
                 XCTAssertFalse(row.isEnabled)
+                _ = row.element.accessibilityActivate()
             }
             _ = try await node(label: "Choose Done before changing other document settings.", in: mounted.window,
                 buttonsOnly: false)
@@ -206,7 +208,9 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previousKey = scene.windows.first(where: \.isKeyWindow)
-        let host = DocumentMenuHostingController(rootView: root.frame(width: width)
+        let host = DocumentMenuHostingController(rootView: root
+            .environment(\.accessibilityEnabled, true)
+            .frame(width: width)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading))
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds
@@ -232,14 +236,17 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
         return PKDrawing(strokes: [stroke]).dataRepresentation()
     }
 
-    private func node(_ identifier: String, in window: UIWindow) async throws -> NativeAccessibilityLookup.Node {
+    private func node(_ identifier: String, in window: UIWindow,
+                      buttonsOnly: Bool = true) async throws -> NativeAccessibilityLookup.Node {
         for _ in 0..<60 {
             window.layoutIfNeeded()
             if let found = try NativeAccessibilityLookup.nodes(in: window).first(where: {
-                $0.identifier == identifier && $0.isButton
+                $0.identifier == identifier && (!buttonsOnly || $0.isButton)
+                    && (buttonsOnly || !$0.frame(in: window).intersection(window.bounds).isEmpty)
             }) { return found }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
+        XCTFail("Missing native menu control \(identifier); see the retained view/accessibility tree")
         attach(window, name: "Missing menu control \(identifier)")
         throw MenuFailure.missingControl(identifier)
     }
@@ -252,6 +259,51 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         throw MenuFailure.missingControl(label)
+    }
+
+    /// Search and scroll only the presented settings Form/List. Keep the shared
+    /// popover helper below unchanged for its independent regression fixtures.
+    private func settingsControl(_ identifier: String, in window: UIWindow,
+        buttonsOnly: Bool = true) async throws -> NativeAccessibilityLookup.Node {
+        var resetScrolls = Set<ObjectIdentifier>()
+        for _ in 0..<60 {
+            window.layoutIfNeeded()
+            // Resolve the current Form after presentation, rather than
+            // resetting a previous panel before the new lazy rows exist.
+            let panel = presentedController(in: window.rootViewController)?.viewIfLoaded
+            let scrolls = panel.map { descendants($0).compactMap { $0 as? UIScrollView } }
+                .map { $0.filter { $0.window === window && !$0.bounds.isEmpty } } ?? []
+            var resetThisTurn = Set<ObjectIdentifier>()
+            for scroll in scrolls where !resetScrolls.contains(ObjectIdentifier(scroll)) {
+                let key = ObjectIdentifier(scroll)
+                resetScrolls.insert(key)
+                resetThisTurn.insert(key)
+                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: -scroll.adjustedContentInset.top), animated: false)
+            }
+            window.layoutIfNeeded()
+            if let found = try NativeAccessibilityLookup.nodes(in: window).first(where: {
+                $0.identifier == identifier && (!buttonsOnly || $0.isButton)
+                    && window.bounds.insetBy(dx: -1, dy: -1).contains($0.frame(in: window))
+                    && !$0.frame(in: window).isEmpty
+            }) {
+                assertVisible(found, in: window)
+                if found.isButton { XCTAssertGreaterThanOrEqual(found.frame(in: window).height, 44) }
+                return found
+            }
+            // Give each newly reset Form one polling turn at its top before
+            // advancing, so its first lazy rows can materialize.
+            for scroll in scrolls where !resetThisTurn.contains(ObjectIdentifier(scroll))
+                && scroll.contentSize.height > scroll.bounds.height + 1 {
+                let maximum = max(-scroll.adjustedContentInset.top,
+                    scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x,
+                    y: min(maximum, scroll.contentOffset.y + max(44, scroll.bounds.height * 0.3))), animated: false)
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        attach(window, name: "Missing settings control \(identifier)")
+        XCTFail("Missing reachable settings control \(identifier)")
+        throw MenuFailure.missingControl(identifier)
     }
 
     private func menuRow(_ identifier: String, in window: UIWindow) async throws -> NativeAccessibilityLookup.Node {
@@ -325,6 +377,47 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
     }
 
     private func attach(_ window: UIWindow, name: String) {
+        var viewLines = [String]()
+        func describeView(_ view: UIView, depth: Int = 0) {
+            guard viewLines.count < 1_000, depth < 32 else { return }
+            let scroll = (view as? UIScrollView).map {
+                " offset=\($0.contentOffset) content=\($0.contentSize) viewport=\($0.bounds)"
+            } ?? ""
+            let dynamicCount = view.accessibilityElementCount()
+            let staticCount = view.accessibilityElements?.count
+            let automationCount = dynamicCount >= 0 && dynamicCount <= 4_096
+                ? view.automationElements?.count : nil
+            viewLines.append("\(depth):\(type(of: view)) id=\(view.accessibilityIdentifier ?? "-") label=\(view.accessibilityLabel ?? "-") frame=\(view.convert(view.bounds, to: window)) hidden=\(view.isHidden) alpha=\(view.alpha) axElement=\(view.isAccessibilityElement) axHidden=\(view.accessibilityElementsHidden) dynamicCount=\(dynamicCount) staticCount=\(String(describing: staticCount)) automationCount=\(String(describing: automationCount))\(scroll)")
+            for child in view.subviews { describeView(child, depth: depth + 1) }
+        }
+        describeView(window)
+        var axLines = [String]()
+        do {
+            axLines = try NativeAccessibilityLookup.nodes(in: window).prefix(1_000).map { node in
+                "\(type(of: node.element)) id=\(node.identifier ?? "-") label=\(node.element.accessibilityLabel ?? "-") frame=\(node.frame(in: window)) button=\(node.isButton) enabled=\(node.isEnabled) owner=\(type(of: node.owner))"
+            }
+        } catch {
+            axLines = ["Accessibility traversal failed: \(error)"]
+        }
+        var controllerLines = [String]()
+        func describeController(_ controller: UIViewController?, depth: Int = 0) {
+            guard let controller, depth < 12 else { return }
+            controllerLines.append("\(depth):\(type(of: controller)) presenting=\(controller.isBeingPresented) dismissing=\(controller.isBeingDismissed) transition=\(controller.transitionCoordinator != nil)")
+            for child in controller.children { describeController(child, depth: depth + 1) }
+            describeController(controller.presentedViewController, depth: depth + 1)
+        }
+        describeController(window.rootViewController)
+        let windows = window.windowScene?.windows.map {
+            "\(type(of: $0)) key=\($0.isKeyWindow) hidden=\($0.isHidden) frame=\($0.frame) root=\(String(describing: $0.rootViewController.map { type(of: $0) }))"
+        } ?? []
+        let diagnostic = (["key=\(window.isKeyWindow) hidden=\(window.isHidden) bounds=\(window.bounds)", "WINDOWS"]
+            + windows + ["CONTROLLERS"] + controllerLines + ["VIEWS"] + viewLines
+            + ["ACCESSIBILITY"] + axLines).joined(separator: "\n")
+        let tree = XCTAttachment(string: diagnostic)
+        tree.name = name + " view and accessibility tree"
+        tree.lifetime = .keepAlways
+        add(tree)
+
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }

@@ -79,7 +79,9 @@ struct LeadSheetFreeInkChordAttachmentPolicy {
                   bounds.minX >= staff.minX - 6, bounds.maxX <= staff.maxX + 6 else { continue }
 
             let frame = chord.frame.rect
-            let horizontalReach = min(36, staff.height * 0.8)
+            // Vertical system compression keeps chord glyphs the same size.
+            // Keep the existing horizontal reach independent of staff height.
+            let horizontalReach: CGFloat = 36
             // An adjacent mark can belong to the measure without aligning
             // closely enough with the chord to follow an independent drag.
             guard bounds.minY >= frame.midY - 4, bounds.maxY >= frame.maxY - 2,

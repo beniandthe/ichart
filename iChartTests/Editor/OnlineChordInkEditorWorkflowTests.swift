@@ -125,6 +125,12 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
                 var originals = [[PKStroke]]()
                 var expected = [String]()
                 var inputMilliseconds = [Double]()
+                var callbackServiceMilliseconds = [Double]()
+                var inputPhaseMilliseconds = [[String: Double]]()
+                defer {
+                    print("ONLINE_CALLBACK_PHASES", "style", style.rawValue, "manual", manual,
+                        "samples", inputPhaseMilliseconds)
+                }
                 var acceptedInputWhileOnlinePending = false
                 var renderedBeforeWritingFinished = false
                 let writingBegan = Date()
@@ -139,8 +145,35 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
                     for addition in [[divider(boundary, geometry: geometry, seed: 7_010 + UInt32(index))], original] {
                         acceptedInputWhileOnlinePending = acceptedInputWhileOnlinePending || provider.pendingCount > 0
                         let began = Date()
-                        enter(host.ink.drawing.strokes + addition, host: host)
-                        inputMilliseconds.append(Date().timeIntervalSince(began) * 1_000)
+                        let beganUptime = DispatchTime.now().uptimeNanoseconds
+                        let strokes = host.ink.drawing.strokes + addition
+                        let residentReadAndConcatEnded = DispatchTime.now().uptimeNanoseconds
+                        let phases = enter(strokes, host: host)
+                        let wholeMilliseconds = Date().timeIntervalSince(began) * 1_000
+                        let endedUptime = DispatchTime.now().uptimeNanoseconds
+                        inputMilliseconds.append(wholeMilliseconds)
+                        let callbackNanoseconds = (
+                            (phases.afterBegin - phases.started) +
+                            (phases.afterSetter - phases.afterNormalization) +
+                            (phases.afterChange - phases.afterSetter) +
+                            (phases.afterEnd - phases.afterChange)
+                        )
+                        callbackServiceMilliseconds.append(Double(callbackNanoseconds) / 1_000_000)
+                        // Buffer only technical durations/counts, after the original
+                        // whole-call measurement; no logging enters the input loop.
+                        inputPhaseMilliseconds.append([
+                            "ordinal": Double(inputOrdinal + 1),
+                            "strokeCount": Double(strokes.count),
+                            "addedStrokeCount": Double(addition.count),
+                            "wholeWall": wholeMilliseconds,
+                            "wholeMonotonic": Double(endedUptime - beganUptime) / 1_000_000,
+                            "residentReadAndConcat": Double(residentReadAndConcatEnded - beganUptime) / 1_000_000,
+                            "begin": Double(phases.afterBegin - phases.started) / 1_000_000,
+                            "constructionAndNormalization": Double(phases.afterNormalization - phases.afterBegin) / 1_000_000,
+                            "drawingSetter": Double(phases.afterSetter - phases.afterNormalization) / 1_000_000,
+                            "drawingChange": Double(phases.afterChange - phases.afterSetter) / 1_000_000,
+                            "end": Double(phases.afterEnd - phases.afterChange) / 1_000_000
+                        ])
                         try await Task.sleep(nanoseconds: 220_000_000)
                         renderedBeforeWritingFinished = renderedBeforeWritingFinished || !events(host.model.chart).isEmpty
                         inputOrdinal += 1
@@ -165,10 +198,14 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
                     "The nine two-point barline paths must stay local")
                 // A generous freeze guard accompanies measured timings. This is
                 // controlled Simulator responsiveness, not an iPad FPS claim.
-                XCTAssertLessThan(inputMilliseconds.max() ?? 0, 500,
-                    "A callback must not synchronously wait for the 800ms provider")
+                // The fixture rebuilds/normalizes a full drawing before injection;
+                // keep that whole latency logged, and guard begin/delivery/change/end.
+                // Any production work called by those services stays inside the guard.
+                XCTAssertLessThan(callbackServiceMilliseconds.max() ?? 0, 500,
+                    "App-facing input services must not synchronously wait for the 800ms provider")
                 print("ONLINE_FLOW_MATRIX", style.rawValue, "manual", manual,
                       "scenario", "eight-chords-nine-barlines", "inputMilliseconds", inputMilliseconds,
+                      "callbackServiceMilliseconds", callbackServiceMilliseconds,
                       "renderedBeforeWritingFinished", renderedBeforeWritingFinished,
                       "maximumPending", provider.maximumPending)
             }
@@ -251,11 +288,23 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
         }
     }
 
-    private func enter(_ strokes: [PKStroke], host: Host) {
+    @discardableResult
+    private func enter(_ strokes: [PKStroke], host: Host) -> (
+        started: UInt64, afterBegin: UInt64, afterNormalization: UInt64,
+        afterSetter: UInt64, afterChange: UInt64, afterEnd: UInt64
+    ) {
+        let started = DispatchTime.now().uptimeNanoseconds
         host.view.canvasViewDidBeginUsingTool(host.ink)
-        host.ink.drawing = LeadSheetPersistentInkColorPolicy.normalizedDrawing(PKDrawing(strokes: strokes))
+        let afterBegin = DispatchTime.now().uptimeNanoseconds
+        let drawing = LeadSheetPersistentInkColorPolicy.normalizedDrawing(PKDrawing(strokes: strokes))
+        let afterNormalization = DispatchTime.now().uptimeNanoseconds
+        host.ink.drawing = drawing
+        let afterSetter = DispatchTime.now().uptimeNanoseconds
         host.view.canvasViewDrawingDidChange(host.ink)
+        let afterChange = DispatchTime.now().uptimeNanoseconds
         host.view.canvasViewDidEndUsingTool(host.ink)
+        let afterEnd = DispatchTime.now().uptimeNanoseconds
+        return (started, afterBegin, afterNormalization, afterSetter, afterChange, afterEnd)
     }
 
     private func matrixTimeline(_ host: Host, manual: Bool, ordinal: Int, began: Date, pending: Int) {
@@ -505,6 +554,7 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
                 chordInkUserCorrectionMemoryStore: .init(url: directory.appendingPathComponent("corrections.json")),
                 initialCanvasMode: .chordEntry)
         }
+        .environment(\.accessibilityEnabled, true)
         .environmentObject(ChartLibraryStore(charts: [chart], selectedChartID: chart.id))
         .environmentObject(IChartPDFLibraryStore(baseDirectory: directory.appendingPathComponent("PDF Library")))
         var activeScene: UIWindowScene?
@@ -599,14 +649,41 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
 
     private func activate(_ labels: [String], host: Host) async throws {
         var action: NativeAccessibilityLookup.Node?
-        assertTrue(await eventually(timeout: 5) {
+        var lastNodes = [NativeAccessibilityLookup.Node]()
+        var lastLookupError = "none"
+        let reached = await eventually(timeout: 5) {
             host.window.layoutIfNeeded()
-            let nodes = (try? NativeAccessibilityLookup.nodes(in: host.window)) ?? []
+            do {
+                lastNodes = try NativeAccessibilityLookup.nodes(in: host.window)
+                lastLookupError = "none"
+            } catch {
+                lastNodes = []
+                lastLookupError = String(describing: error)
+            }
             action = labels.lazy.compactMap { label in
-                nodes.first { $0.isButton && $0.isEnabled && $0.element.accessibilityLabel == label }
+                lastNodes.first { $0.isButton && $0.isEnabled && $0.element.accessibilityLabel == label }
             }.first
             return action != nil
-        }, "The normal render action must remain reachable: \(labels)")
+        }
+        if !reached {
+            let publicLabels = Set(labels + ["Render", "Review Chords", "Write & Render", "Quick Actions", "Tools"])
+            let controls = lastNodes.filter(\.isButton).map { node in
+                let label = node.element.accessibilityLabel ?? ""
+                return "label=\(publicLabels.contains(label) ? label : "<other control>"), enabled=\(node.isEnabled), frame=\(node.frame(in: host.window))"
+            }
+            let detail = XCTAttachment(string: "labels=\(labels), lookupError=\(lastLookupError), nodes=\(lastNodes.count), buttons=\(controls.count), window=\(host.window.bounds), key=\(host.window.isKeyWindow), hidden=\(host.window.isHidden)\n" + controls.joined(separator: "\n"))
+            detail.name = "Missing normal render action — accessibility controls"
+            detail.lifetime = .keepAlways
+            add(detail)
+            let image = UIGraphicsImageRenderer(bounds: host.window.bounds).image { _ in
+                _ = host.window.drawHierarchy(in: host.window.bounds, afterScreenUpdates: false)
+            }
+            let screenshot = XCTAttachment(image: image)
+            screenshot.name = "Missing normal render action — fixture window"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
+        assertTrue(reached, "The normal render action must remain reachable: \(labels)")
         guard let action else { throw NSError(domain: "OnlineChordInkEditorWorkflowTests", code: 2) }
         if let button = action.element as? UIButton { button.sendActions(for: .touchUpInside) }
         else { XCTAssertTrue(action.element.accessibilityActivate()) }

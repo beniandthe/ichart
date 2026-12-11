@@ -181,18 +181,50 @@ final class ChartAppearancePreviewTests: XCTestCase {
             XCTAssertTrue(viewport.contains(preview.frame(in: window)))
             XCTAssertTrue(viewport.contains(done.frame(in: window)))
             XCTAssertLessThanOrEqual(helperFrame.maxY, preview.frame(in: window).minY + 1)
-            let footer = try XCTUnwrap(nodes.first {
-                !$0.isButton && $0.element.accessibilityLabel ==
-                    "Changes apply to this chart now and to future PDF exports."
-            }, "The footer must not imply that a previously exported PDF changes")
-            XCTAssertTrue(viewport.contains(footer.frame(in: window)))
             let appearanceChoice = try XCTUnwrap(nodes.first {
                 $0.isButton && $0.element.accessibilityHint ==
                     "Updates this chart now; future PDF exports use the changes."
             }, "Appearance choices must explain when PDF changes take effect")
             XCTAssertTrue(viewport.contains(appearanceChoice.frame(in: window)))
+            attach(windowImage(window), name: "Notation preview and presets \(style.rawValue)")
+
+            // Presets precede readability now. Exercise the real Form scroll
+            // instead of requiring every setting and footer to fit at once.
+            func formScrolls(_ view: UIView) -> [UIScrollView] {
+                ((view as? UIScrollView).map { [$0] } ?? [])
+                    + view.subviews.flatMap { formScrolls($0) }
+            }
+            var visibleFooter: NativeAccessibilityLookup.Node?
+            for _ in 0..<60 {
+                window.layoutIfNeeded()
+                nodes = try NativeAccessibilityLookup.nodes(in: host.view)
+                visibleFooter = nodes.first {
+                    !$0.isButton && $0.element.accessibilityLabel ==
+                        "Changes apply to this chart now and to future PDF exports."
+                        && viewport.contains($0.frame(in: window)) && !$0.frame(in: window).isEmpty
+                }
+                if visibleFooter != nil { break }
+                for scroll in formScrolls(host.view) {
+                    // Navigation bars and safe areas can leave a legal scroll
+                    // range even when raw content is shorter than the bounds.
+                    let minimum = -scroll.adjustedContentInset.top
+                    let maximum = max(minimum,
+                        scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+                    guard maximum > minimum + 1 else { continue }
+                    scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x,
+                        y: min(maximum, scroll.contentOffset.y + max(44, scroll.bounds.height * 0.35))), animated: false)
+                }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            if visibleFooter == nil {
+                attach(windowImage(window), name: "Unreachable notation readability footer \(style.rawValue)")
+                attachMountDiagnostics(window: window, hostView: host.view, nodes: nodes, style: style)
+            }
+            let footer = try XCTUnwrap(visibleFooter,
+                "The future-PDF footer must remain reachable by scrolling the actual Form")
+            XCTAssertTrue(viewport.contains(footer.frame(in: window)))
             XCTAssertEqual(source, original)
-            attach(windowImage(window), name: "Engraving sheet \(style.rawValue)")
+            attach(windowImage(window), name: "Reachable notation readability footer \(style.rawValue)")
         }
     }
 

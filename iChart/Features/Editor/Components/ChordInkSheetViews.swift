@@ -127,9 +127,10 @@ struct ChordInkReviewSourceLocation: Equatable {
     var rowNumber: Int? = nil
     var fraction: Double? = nil
     var includesMeasureNumber = true
+    var displayReference: String? = nil
 
     var label: String {
-        let measure = "Measure \(measureNumber)"
+        let measure = displayReference ?? "Measure \(measureNumber)"
         return rowNumber.map { includesMeasureNumber ? "Row \($0) · \(measure)" : "Row \($0)" } ?? measure
     }
 
@@ -183,6 +184,7 @@ struct PendingChordInkConfirmation: Identifiable {
     let bestCandidateText: String?
     let sourceRowNumber: Int?
     let sourcePositionFraction: Double?
+    let displayReference: String?
 
     static func candidateTexts(for result: ChordInkRecognitionResult) -> [String] {
         ChordInkRenderResolutionPolicy.candidateTexts(for: result)
@@ -203,7 +205,8 @@ struct PendingChordInkConfirmation: Identifiable {
         initialEntryText: String? = nil,
         startsWithEmptyEntry: Bool = false,
         sourceRowNumber: Int? = nil,
-        sourcePositionFraction: Double? = nil
+        sourcePositionFraction: Double? = nil,
+        displayReference: String? = nil
     ) {
         self.id = id
         self.measureID = measureID
@@ -217,6 +220,7 @@ struct PendingChordInkConfirmation: Identifiable {
         self.decision = decision
         self.sourceRowNumber = sourceRowNumber
         self.sourcePositionFraction = sourcePositionFraction ?? targetFraction
+        self.displayReference = displayReference
 
         let userFacingCandidateTexts = ChordRecognitionCompendium.userFacingCandidateTexts(
             from: candidateTexts ?? Self.candidateTexts(for: result)
@@ -233,6 +237,8 @@ struct PendingChordInkConfirmation: Identifiable {
         measureIndex + 1
     }
 
+    var displayMeasureReference: String { displayReference ?? "Measure \(displayMeasureNumber)" }
+
     var requiresDirectEntry: Bool {
         bestCandidateText == nil
     }
@@ -247,7 +253,9 @@ struct PendingChordInkConfirmation: Identifiable {
 
     var sourceLocation: ChordInkReviewSourceLocation {
         .init(measureNumber: displayMeasureNumber, rowNumber: sourceRowNumber,
-            fraction: sourcePositionFraction, includesMeasureNumber: sourceRowNumber == nil)
+            fraction: sourcePositionFraction,
+            includesMeasureNumber: displayReference != nil || sourceRowNumber == nil,
+            displayReference: displayReference)
     }
 }
 
@@ -272,7 +280,7 @@ struct PendingChordInkBatchConfirmation: Identifiable {
         if requiresSeparatedChordInk {
             return "Separate the grouped chords before rendering."
         }
-        return "Check the guesses and enter any missing chords. Choose Keyboard to type, or choose Scribble and tap the field with Apple Pencil before writing. \(actionTitle) uses the chord shown in each row."
+        return "Check the guesses and type any missing chords with the keyboard. \(actionTitle) uses the chord shown in each row."
     }
 
     var actionTitle: String {
@@ -338,7 +346,8 @@ enum ChordInkDraftReviewRejection: String, Error {
 }
 
 enum ChordInkDraftReviewPolicy {
-    static func batch(for state: ChordPreviewState) -> PendingChordInkBatchConfirmation? {
+    static func batch(for state: ChordPreviewState,
+        displayReferences: [UUID: String] = [:]) -> PendingChordInkBatchConfirmation? {
         let drafts = state.draftChords
         let confirmations = drafts.compactMap { draft -> PendingChordInkConfirmation? in
             let result = draft.recognitionResult ?? ChordInkRecognitionResult(
@@ -377,7 +386,8 @@ enum ChordInkDraftReviewPolicy {
                 initialEntryText: draft.previewText,
                 startsWithEmptyEntry: !draft.isRenderable,
                 sourceRowNumber: draft.laneLocation.map { $0.systemIndex + 1 },
-                sourcePositionFraction: draft.laneLocation?.fraction
+                sourcePositionFraction: draft.laneLocation?.fraction,
+                displayReference: displayReferences[draft.measureID]
             )
         }
 
@@ -512,15 +522,18 @@ struct PendingChordCorrection: Identifiable {
     var sourceInkData: Data? = nil
     var sourceRowNumber: Int? = nil
     var sourcePositionFraction: Double? = nil
+    var displayReference: String? = nil
 
     var sourceLocation: ChordInkReviewSourceLocation {
         .init(measureNumber: displayMeasureNumber, rowNumber: sourceRowNumber,
-            fraction: sourcePositionFraction)
+            fraction: sourcePositionFraction, displayReference: displayReference)
     }
 
     var displayMeasureNumber: Int {
         measureIndex + 1
     }
+
+    var displayMeasureReference: String { displayReference ?? "Measure \(displayMeasureNumber)" }
 
     var currentDisplayText: String {
         Self.normalizedDisplayText(for: currentText) ?? currentText
@@ -846,6 +859,7 @@ struct ChordInkBatchConfirmationSheetView: View {
                     }
                 ),
                 font: .systemFont(ofSize: 20, weight: .semibold),
+                inputPolicy: .keyboardOnly,
                 usesEditorPictographs: true,
                 onKeyboardRequested: { requestKeyboard(for: confirmation.id) },
                 onNext: nextConfirmationID(after: confirmation.id).map { nextID in
@@ -853,9 +867,9 @@ struct ChordInkBatchConfirmationSheetView: View {
                 }
             )
             .frame(height: 52)
-            .accessibilityLabel("Chord entry for measure \(confirmation.displayMeasureNumber)")
+            .accessibilityLabel("Chord entry for \(confirmation.displayMeasureReference.lowercased())")
             .accessibilityIdentifier("Chord review entry \(confirmation.id.uuidString)")
-            .accessibilityHint("Choose Keyboard to type, or choose Scribble and tap the field with Apple Pencil before writing.")
+            .accessibilityHint("Tap the chord field to type with the keyboard.")
 
             if let feedback = ChordInkReviewEntryValidation(text: entryText(for: confirmation))
                 .feedbackText(hasMissingChordGuidance: confirmation.requiresDirectEntry && confirmation.reviewMessage != nil) {
@@ -863,7 +877,7 @@ struct ChordInkBatchConfirmationSheetView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("Chord entry feedback for measure \(confirmation.displayMeasureNumber)")
+                    .accessibilityIdentifier("Chord entry feedback for \(confirmation.displayMeasureReference.lowercased())")
             }
 
             if confirmation.requiresDirectEntry && entryText(for: confirmation).isEmpty {
@@ -901,7 +915,7 @@ struct ChordInkBatchConfirmationSheetView: View {
 
                 if let onRewriteChord {
                     ChordInkReviewButton(title: "Rewrite This Chord", style: .plain,
-                        accessibilityLabel: "Rewrite chord \(chordNumber(for: confirmation.id)) in measure \(confirmation.displayMeasureNumber)") {
+                        accessibilityLabel: "Rewrite chord \(chordNumber(for: confirmation.id)) in \(confirmation.displayMeasureReference.lowercased())") {
                         focusedConfirmationID = nil
                         onRewriteChord(confirmation)
                     }
@@ -1027,7 +1041,7 @@ struct ChordInkConfirmationSheetView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                Text("Choose Keyboard to type, or choose Scribble and tap the chord field with Apple Pencil before writing.")
+                Text("Tap the chord field to type with the keyboard.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
 
@@ -1038,6 +1052,7 @@ struct ChordInkConfirmationSheetView: View {
                     font: .preferredFont(forTextStyle: .title2),
                     textAlignment: .center,
                     borderStyle: .none,
+                    inputPolicy: .keyboardOnly,
                     usesEditorPictographs: true
                 )
                     .animation(nil, value: manualCandidateText)
@@ -1058,7 +1073,7 @@ struct ChordInkConfirmationSheetView: View {
                             .stroke(isManualEntryFocused ? IChartInterfaceStyle.selectionBorder : IChartInterfaceStyle.cardBorder, lineWidth: 1)
                     }
                     .accessibilityLabel("Manual chord entry")
-                    .accessibilityHint("Choose Keyboard to type, or choose Scribble and tap the field with Apple Pencil before writing.")
+                    .accessibilityHint("Tap the chord field to type with the keyboard.")
 
                 if let feedback = ChordInkReviewEntryValidation(text: manualCandidateText)
                     .feedbackText(hasMissingChordGuidance: confirmation.requiresDirectEntry && confirmation.reviewMessage != nil) {
@@ -1256,7 +1271,7 @@ struct ChordCorrectionSheetView: View {
                             .accessibilityHidden(true)
                     }
 
-                Text("Choose an alternative or change the quality. Choose Keyboard to type, or choose Scribble and tap the chord field with Apple Pencil before writing. Save applies the chord shown in Change to.")
+                Text("Choose an alternative or change the quality. Tap the chord field to type with the keyboard. Save applies the chord shown in Change to.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1291,6 +1306,7 @@ struct ChordCorrectionSheetView: View {
                     font: .preferredFont(forTextStyle: .title2),
                     textAlignment: .center,
                     borderStyle: .none,
+                    inputPolicy: .keyboardOnly,
                     usesEditorPictographs: true
                 )
                     .animation(nil, value: candidateText)
@@ -1304,7 +1320,7 @@ struct ChordCorrectionSheetView: View {
                             .stroke(isManualEntryFocused ? IChartInterfaceStyle.selectionBorder : IChartInterfaceStyle.cardBorder, lineWidth: 1)
                     }
                     .accessibilityLabel("Manual chord entry")
-                    .accessibilityHint("Choose Keyboard to type, or choose Scribble and tap the field with Apple Pencil before writing.")
+                    .accessibilityHint("Tap the chord field to type with the keyboard.")
                 }
 
                 if trimmedCandidateText.isEmpty {

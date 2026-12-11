@@ -97,7 +97,7 @@ extension EntitledFeature: Identifiable {
 }
 
 struct AppEntitlements: Codable, Hashable {
-    static let recommendedBasicChartLimit = 3
+    static let recommendedBasicChartLimit = 5
     static let recommendedFreeChartLimit = recommendedBasicChartLimit
     static let free = AppEntitlements(activePlan: .free)
 

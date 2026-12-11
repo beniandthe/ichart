@@ -84,13 +84,18 @@ final class FreeInkStaffGeometryPolicyTests: XCTestCase {
         }
     }
 
-    func testLegacyCurrentEngravingKeepsOriginalMetadata() throws {
+    func testLegacySamePresetRecoversAuthoredStaffWhenCompactDefaultChangesGeometry() throws {
         let chart = makeChart(preset: .wide)
         let legacy = try coordinateSpace(for: chart, width: 932, rich: false)
+        let expected = try coordinateSpace(for: chart, width: 932, rich: true)
+        let original = chart
 
         XCTAssertEqual(
-            LeadSheetFreeInkStaffGeometryPolicy.sourceCoordinateSpace(legacy, chart: chart), legacy
+            LeadSheetFreeInkStaffGeometryPolicy.sourceCoordinateSpace(legacy, chart: chart), expected
         )
+        XCTAssertEqual(chart, original)
+        XCTAssertNil(legacy.engravingPreset)
+        XCTAssertTrue(legacy.measureAnchors?.allSatisfy { $0.staffFrame == nil } == true)
     }
 
     func testOneNonmatchingSavedAnchorPreventsPartialLayoutRecovery() throws {
@@ -213,7 +218,8 @@ final class FreeInkStaffGeometryPolicyTests: XCTestCase {
     ) throws -> PersistentInkCoordinateSpace {
         let layout = LeadSheetPageLayoutEngine.pageLayout(
             for: chart,
-            pageSize: CGSize(width: width, height: LeadSheetFreeInkDocumentLayoutPolicy.portraitPageHeight)
+            pageSize: CGSize(width: width, height: LeadSheetFreeInkDocumentLayoutPolicy.portraitPageHeight),
+            systemSpacingResolution: .legacyPreset
         )
         XCTAssertEqual(layout.engravingPreset, chart.engravingPreset)
         let inset = LeadSheetPageLayoutEngine.pageInkWritingInset

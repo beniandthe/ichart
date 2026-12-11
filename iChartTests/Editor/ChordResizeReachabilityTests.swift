@@ -11,7 +11,7 @@ final class ChordResizeReachabilityTests: XCTestCase {
     private let pageSize = CGSize(width: 900, height: 1_200)
     private let styles: [ChartLayoutStyle] = [.simpleChordSheet, .rhythmSectionSheet]
 
-    func testSelectedSideHandlesRemainReachableWhenAnotherMeasureChordCoversTheirUsualPosition() throws {
+    func testAttachedSidePillsRemainReachableWhenAnotherMeasureChordCoversThem() throws {
         for style in styles {
             for coveredEdge in [ActiveChordResizeDrag.Edge.leading, .trailing] {
                 let fixture = try fixture(style: style)
@@ -34,12 +34,21 @@ final class ChordResizeReachabilityTests: XCTestCase {
                         selection: .init(selectedObjectID: .chord(fixture.chordID)),
                         screenPointsPerDisplayedPoint: screenScale, allowsUnselectedChordMove: true)
                     let router = RenderedEditRouter(providers: [ChordRenderedEditHitTargetProvider()])
-                    for (frame, action) in [(controls.leadingResize, RenderedEditAction.resizeLeading),
-                        (controls.trailingResize, .resizeTrailing)] {
+                    let box = LeadSheetChordEditOverlayGeometry.editFrame(for: selected)
+                    for (frame, edgeX, action, edge) in [
+                        (controls.leadingResize, box.minX, RenderedEditAction.resizeLeading, ActiveChordResizeDrag.Edge.leading),
+                        (controls.trailingResize, box.maxX, .resizeTrailing, .trailing)
+                    ] {
                         let point = CGPoint(x: frame.midX, y: frame.midY)
                         XCTAssertTrue(page.pageBounds.contains(frame))
-                        XCTAssertFalse(neighborFrame.contains(point),
-                            "A visible resize handle must have its own usable location outside the neighbor glyph")
+                        XCTAssertEqual(frame.midX, edgeX, accuracy: 0.000_001)
+                        XCTAssertEqual(frame.midY, box.midY, accuracy: 0.000_001)
+                        XCTAssertEqual(frame.width, min(8 / screenScale, box.width / 3), accuracy: 0.000_001)
+                        XCTAssertEqual(frame.height * screenScale, 18, accuracy: 0.001)
+                        if edge == coveredEdge {
+                            XCTAssertTrue(neighborFrame.contains(point),
+                                "The covered painted pill must resize without relocating around its neighbor")
+                        }
                         let target = try XCTUnwrap(router.dragTarget(at: point, in: context))
                         XCTAssertEqual(target.objectID, .chord(fixture.chordID))
                         XCTAssertEqual(target.action, action)
@@ -56,6 +65,11 @@ final class ChordResizeReachabilityTests: XCTestCase {
                     let neighborMove = try XCTUnwrap(router.dragTarget(at: neighborPoint, in: context))
                     XCTAssertEqual(neighborMove.objectID, .chord(fixture.neighborID))
                     XCTAssertEqual(neighborMove.action, .move)
+                    let center = CGPoint(x: box.midX, y: box.midY)
+                    XCTAssertEqual(router.tapTarget(at: center, in: context)?.objectID, .chord(fixture.chordID))
+                    XCTAssertEqual(router.tapTarget(at: center, in: context)?.action, .select)
+                    XCTAssertEqual(router.dragTarget(at: center, in: context)?.objectID, .chord(fixture.chordID))
+                    XCTAssertEqual(router.dragTarget(at: center, in: context)?.action, .move)
                 }
             }
         }
@@ -77,9 +91,15 @@ final class ChordResizeReachabilityTests: XCTestCase {
                         selection: .init(selectedObjectID: .chord(fixture.chordID)),
                         allowsUnselectedChordMove: true)
                     let router = RenderedEditRouter(providers: [ChordRenderedEditHitTargetProvider()])
-                    for (handle, action) in [(controls.leadingResize, RenderedEditAction.resizeLeading),
-                        (controls.trailingResize, .resizeTrailing)] {
-                        XCTAssertTrue(page.pageBounds.contains(handle))
+                    let box = LeadSheetChordEditOverlayGeometry.editFrame(for: selected)
+                    for (handle, edgeX, action) in [
+                        (controls.leadingResize, box.minX, RenderedEditAction.resizeLeading),
+                        (controls.trailingResize, box.maxX, .resizeTrailing)
+                    ] {
+                        XCTAssertEqual(handle.midX, edgeX, accuracy: 0.000_001)
+                        XCTAssertEqual(handle.midY, box.midY, accuracy: 0.000_001)
+                        XCTAssertEqual(handle.width, min(8, box.width / 3), accuracy: 0.000_001)
+                        XCTAssertEqual(handle.height, 18, accuracy: 0.001)
                         let point = CGPoint(x: handle.midX, y: handle.midY)
                         XCTAssertFalse(frame.contains(point))
                         XCTAssertEqual(router.dragTarget(at: point, in: context)?.objectID, .chord(fixture.chordID))

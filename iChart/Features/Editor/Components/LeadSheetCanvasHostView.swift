@@ -319,6 +319,7 @@ struct LeadSheetCanvasHostView: UIViewRepresentable {
     var rhythmicNotationPreviewConfirmationRequestID: UUID? = nil
     var onRhythmicNotationPreviewChanged: ((LeadSheetRhythmicNotationPreviewState?) -> Void)? = nil
     var onRhythmicNotationDiagnostic: ((RhythmRecognitionDiagnosticEvent) -> Void)? = nil
+    var unusedPageCanvasCoordinator: UnusedPageCanvasCoordinator? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -377,6 +378,9 @@ struct LeadSheetCanvasHostView: UIViewRepresentable {
     }
 
     private func configure(_ view: LeadSheetCanvasUIKitView, context: Context) {
+        unusedPageCanvasCoordinator?.preparer = { [weak view] latestChart in
+            view?.prepareForUnusedPageRemoval(latestChart: latestChart) ?? .blocked(.unavailable)
+        }
         chordDraftRenderCoordinator?.renderer = { [weak view] chart, state in
             view?.renderChordDraftAtomically(chart: chart, state: state)
         }
@@ -738,6 +742,7 @@ enum LeadSheetCanvasChartUpdateReason {
     case resizeEndingSpan
     case adjustAnnotationPosition
     case persistActiveInk
+    case prepareUnusedPageReview
     case convertFreeInkArticulation
     case moveFreeInkArticulation
     case deleteFreeInkArticulation
@@ -767,6 +772,7 @@ enum LeadSheetCanvasChartUpdateReason {
              .moveEndingSpan,
              .resizeEndingSpan,
              .adjustAnnotationPosition,
+             .prepareUnusedPageReview,
              .convertFreeInkArticulation,
              .moveFreeInkArticulation,
              .deleteFreeInkArticulation,
@@ -953,6 +959,12 @@ private final class LeadSheetRhythmicNotationAnalysisSession {
     )
     private let operationLock = NSLock()
     private var activeOperationID: UUID?
+
+    var hasPendingWork: Bool {
+        operationLock.lock()
+        defer { operationLock.unlock() }
+        return activeOperationID != nil
+    }
 
     func start(
         request: LeadSheetRhythmicNotationAnalysisRequest,
@@ -1618,18 +1630,24 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                       chart.chordEvent(id: admittedID) == nil {
                 cancelRenderedObjectGesture()
             }
-            let resizedMeasureWasRemoved = activeMeasureResizeDrag.map {
+            let resizingMeasure = activeMeasureResizeDrag ?? admittedMeasureResizeDrag
+            let resizedMeasureWasRemoved = resizingMeasure.map {
                 chart.id != oldValue.id || chart.measure(id: $0.measureID) == nil
             } ?? false
             // A surviving owner can still have stale captured row geometry
             // after a neighbor, meter or layout edit. Ink/timestamp echoes do
             // not change that geometry and must leave the active resize alone.
-            let resizedMeasureGeometryChanged = activeMeasureResizeDrag != nil && layoutChanged
+            let resizedMeasureGeometryChanged = resizingMeasure != nil && layoutChanged
+            // Resize captures the chord's owner, width and page geometry at
+            // contact. A surviving ID does not make that snapshot safe after a
+            // layout/ownership edit. Ink and timestamp echoes stay compatible.
+            let resizingChord = activeChordResizeDrag ?? admittedChordResizeDrag
+            let resizedChordGeometryChanged = resizingChord != nil && layoutChanged
             let movedMarkerWasRemoved = activeRoadmapMarkerEditDrag.map {
                 chart.id != oldValue.id || chart.roadmapObject(id: $0.markerID) == nil
             } ?? false
             if chart.id != oldValue.id || resizedMeasureWasRemoved
-                || resizedMeasureGeometryChanged || movedMarkerWasRemoved {
+                || resizedMeasureGeometryChanged || resizedChordGeometryChanged || movedMarkerWasRemoved {
                 cancelRenderedObjectGesture()
             }
             if !endingEditInteraction.isCompatible(chart: chart, pageLayout: pageLayout,
@@ -2115,6 +2133,11 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     private var renderedObjectMoveTouchStart: CGPoint?
     private var renderedObjectMoveAdmittedDrag: RenderedEditDragState?
     private var admittedChordResizeDrag: ActiveChordResizeDrag?
+    private var admittedMeasureResizeDrag: ActiveMeasureResizeDrag?
+    private var measureResizeTouchStart: CGPoint?
+    private var legacyPaperMeasureResizeRows: (
+        rows: [[UUID: ClosedRange<Double>]], trailingInsetsByRow: [Int: Double]
+    )?
     private var admittedCueTextMoveDrag: ActiveCueTextMoveDrag?
     private var admittedCueTextPressDrag: ActiveCueTextMoveDrag?
     private var cueTextPressIsActive = false
@@ -2383,6 +2406,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     private var activeMeasureResizeDrag: ActiveMeasureResizeDrag? {
         didSet {
             if activeMeasureResizeDrag == nil {
+                clearMeasureResizeTouch()
                 paperMeasureResizeSourcePositions.removeAll(keepingCapacity: true)
                 measureResizePreviewLayer.removeFromSuperlayer()
             }
@@ -2410,13 +2434,13 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             if activeChordResizeDrag == nil {
                 chordResizePreview.end()
                 chordResizeGrip.removeFromSuperlayer()
-                chordResizeGripInitialFrame = nil
+                chordResizeGripImageSize = nil
             }
         }
     }
     private let chordResizePreview = LeadSheetCachedDragPreview(name: "chordResize.preview")
     private let chordResizeGrip = CALayer()
-    private var chordResizeGripInitialFrame: CGRect?
+    private var chordResizeGripImageSize: CGSize?
     private let roadmapMovePreview = LeadSheetCachedDragPreview(name: "roadmapMove.preview")
     private var roadmapMovePreviewSourceFrame: CGRect?
     private let annotationMovePreview = LeadSheetCachedDragPreview(name: "annotationMove.preview")
@@ -2769,6 +2793,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 }
             }
         }
+        drawSelectedChordEditOverlay(in: pageLayout, using: renderer)
     }
 
     private func prepareFreeInkArticulationDragOverlay(for drag: FreeInkArticulationDrag) {
@@ -2915,6 +2940,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         backgroundColor = .clear
         selectionTapRecognizer.delegate = self
         addGestureRecognizer(selectionTapRecognizer)
+        measureResizePanRecognizer.name = "measure-resize"
         measureResizePanRecognizer.delegate = self
         selectionTapRecognizer.require(toFail: measureResizePanRecognizer)
         addGestureRecognizer(measureResizePanRecognizer)
@@ -3490,7 +3516,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 renderer.drawChord(chordLayoutForDisplay)
                 if interactionMode.allowsChordObjectEditing,
                    measure.sourceMeasureID != nil,
-                   shouldDrawChordEditOverlay(for: chordLayoutForDisplay) {
+                   shouldDrawChordEditOverlay(for: chordLayoutForDisplay),
+                   chordLayoutForDisplay.id != selectedChordID {
                     drawChordEditOverlay(for: chordLayoutForDisplay, using: renderer)
                 }
             }
@@ -3743,8 +3770,22 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         using renderer: LeadSheetNotationRenderer
     ) {
         let handleRects = LeadSheetMeasureResizeGeometry.handleFrames(for: measure)
-        drawMeasureResizeHandle(handleRects.left, symbol: "⇠", using: renderer)
-        drawMeasureResizeHandle(handleRects.right, symbol: "⇢", using: renderer)
+        if showsLeadingMeasureResizeHandle(for: measure) {
+            drawMeasureResizeHandle(handleRects.left, symbol: "⇠", using: renderer)
+        }
+        if showsTrailingMeasureResizeHandle(for: measure) {
+            drawMeasureResizeHandle(handleRects.right, symbol: "⇢", using: renderer)
+        }
+    }
+
+    private func showsLeadingMeasureResizeHandle(for measure: LeadSheetMeasureLayout) -> Bool {
+        guard let id = measure.sourceMeasureID, let located = measureAndSystemLayout(for: id) else { return false }
+        return LeadSheetMeasureResizeGeometry.showsLeadingResizeHandle(for: measure, in: located.system)
+    }
+
+    private func showsTrailingMeasureResizeHandle(for measure: LeadSheetMeasureLayout) -> Bool {
+        guard let id = measure.sourceMeasureID, let located = measureAndSystemLayout(for: id) else { return false }
+        return LeadSheetMeasureResizeGeometry.showsTrailingResizeHandle(for: measure, in: located.system)
     }
 
     private func drawMeasureResizeHandle(
@@ -4304,6 +4345,22 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         return preview
     }
 
+    private func drawSelectedChordEditOverlay(in pageLayout: LeadSheetPageLayout,
+        using renderer: LeadSheetNotationRenderer) {
+        guard interactionMode.allowsChordObjectEditing, let selectedChordID,
+              !(chordMoveOverlayView.isActive && activeChordMoveDrag?.chordID == selectedChordID),
+              !(chordResizePreview.isActive && activeChordResizeDrag?.chordID == selectedChordID) else { return }
+        for measure in pageLayout.systems.flatMap(\.measures) where measure.sourceMeasureID != nil {
+            guard let glyph = renderer.fittedChordLayouts(measure.chordLayouts).first(where: {
+                $0.id == selectedChordID
+            }) else { continue }
+            // Local crowded grips must remain visible above later chords and
+            // saved staff ink, matching their explicit painted-grip hit target.
+            drawChordEditOverlay(for: displayChordLayout(for: glyph), using: renderer)
+            return
+        }
+    }
+
     private func drawChordEditOverlay(
         for chordLayout: LeadSheetChordLayout,
         using renderer: LeadSheetNotationRenderer
@@ -4338,10 +4395,12 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             return
         }
 
+        let screenScale = canvasScreenPointsPerDisplayedPoint()
         let controlFrames = pageLayout.map {
             LeadSheetChordEditOverlayGeometry.controlFrames(for: chordLayout, in: $0,
-                screenPointsPerDisplayedPoint: canvasScreenPointsPerDisplayedPoint())
-        } ?? LeadSheetChordEditOverlayGeometry.controlFrames(for: chordLayout, within: bounds)
+                screenPointsPerDisplayedPoint: screenScale)
+        } ?? LeadSheetChordEditOverlayGeometry.controlFrames(for: chordLayout, within: bounds,
+            screenPointsPerDisplayedPoint: screenScale)
 
         let deletePath = UIBezierPath(ovalIn: controlFrames.delete)
         UIColor.white.withAlphaComponent(0.96).setFill()
@@ -4360,28 +4419,19 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         for (frame, edge): (CGRect, ActiveChordResizeDrag.Edge) in [
             (controlFrames.leadingResize, .leading), (controlFrames.trailingResize, .trailing)
         ] {
-            let anchor = CGPoint(x: edge == .leading ? editFrame.minX : editFrame.maxX, y: editFrame.midY)
-            let innerPoint = CGPoint(x: edge == .leading ? frame.maxX : frame.minX, y: frame.midY)
-            if abs(innerPoint.y - anchor.y) > 1 || abs(innerPoint.x - anchor.x) > 6 {
-                let connector = UIBezierPath()
-                connector.move(to: anchor)
-                connector.addLine(to: CGPoint(x: anchor.x, y: innerPoint.y))
-                connector.addLine(to: innerPoint)
-                UIColor(red: 0.16, green: 0.38, blue: 0.86, alpha: 0.55).setStroke()
-                connector.lineWidth = 1 / max(0.05, canvasScreenPointsPerDisplayedPoint())
-                connector.stroke()
-            }
             drawChordResizeHandle(frame,
-                isActive: activeChordResizeDrag?.chordID == chordLayout.id && activeChordResizeDrag?.edge == edge)
+                isActive: activeChordResizeDrag?.chordID == chordLayout.id && activeChordResizeDrag?.edge == edge,
+                screenPointsPerDisplayedPoint: screenScale)
         }
     }
 
-    private func drawChordResizeHandle(_ frame: CGRect, isActive: Bool) {
-        let handlePath = UIBezierPath(roundedRect: frame, cornerRadius: 5)
+    private func drawChordResizeHandle(_ frame: CGRect, isActive: Bool,
+        screenPointsPerDisplayedPoint: CGFloat) {
+        let handlePath = UIBezierPath(roundedRect: frame, cornerRadius: min(frame.width, frame.height) / 2)
         UIColor.white.withAlphaComponent(0.96).setFill()
         handlePath.fill()
         UIColor(red: 0.16, green: 0.38, blue: 0.86, alpha: isActive ? 0.95 : 0.72).setStroke()
-        handlePath.lineWidth = isActive ? 1.3 : 1
+        handlePath.lineWidth = (isActive ? 1.3 : 1) / max(0.05, screenPointsPerDisplayedPoint)
         handlePath.stroke()
 
         let barInset = frame.insetBy(dx: frame.width * 0.38, dy: frame.height * 0.22)
@@ -4682,63 +4732,88 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         )
     }
 
+    @discardableResult
+    func beginMeasureResizeTouch(at location: CGPoint, touchType: UITouch.TouchType) -> Bool {
+        guard activeMeasureResizeDrag == nil else { return false }
+        clearMeasureResizeTouch()
+        guard !isInteractionSuspended,
+              LeadSheetLiveInkInputPolicy.allowsCanvasGestureTouch(touchType: touchType,
+                interactionMode: interactionMode, environment: inputEnvironment),
+              allowsRenderedEditTouch(touchType),
+              let drag = measureResizeHandleHitTarget(at: location) else { return false }
+        if drag.paperRowFrame != nil, !chart.usesPaperMeasureLayout {
+            guard let pageLayout, let rows = paperMeasureAdoptionRows(in: pageLayout) else { return false }
+            legacyPaperMeasureResizeRows = rows
+        }
+        // Preserve the contacted measure and edge while UIKit waits for its
+        // pan threshold. The current Pencil point may have left this grip.
+        admittedMeasureResizeDrag = drag
+        measureResizeTouchStart = location
+        return true
+    }
+
+    private var hasValidMeasureResizeAdmission: Bool {
+        guard !isInteractionSuspended, showsSelectedMeasureResizeHandles,
+              let drag = admittedMeasureResizeDrag, measureResizeTouchStart != nil else { return false }
+        // A deliberate selection change cancels a pending grip. Do not route
+        // the old contact to the newly selected measure or reopen selection UI.
+        return selectedMeasureID == drag.measureID && chart.measure(id: drag.measureID) != nil
+    }
+
+    private func clearMeasureResizeTouch() {
+        admittedMeasureResizeDrag = nil
+        measureResizeTouchStart = nil
+        legacyPaperMeasureResizeRows = nil
+    }
+
+    private func measureResizeTranslationX(for recognizer: UIPanGestureRecognizer) -> CGFloat {
+        guard let start = measureResizeTouchStart else { return 0 }
+        return recognizer.location(in: self).x - start.x
+    }
+
     private func measureResizeHandleHitTarget(at location: CGPoint) -> ActiveMeasureResizeDrag? {
         guard showsSelectedMeasureResizeHandles,
               let hitTarget = renderedEditDragTarget(at: location),
               case .measure(let measureID) = hitTarget.objectID,
-              let measureAndSystem = measureAndSystemLayout(for: measureID) else {
-            return nil
+              let measureAndSystem = measureAndSystemLayout(for: measureID),
+              let pageLayout else { return nil }
+        let edge: ActiveMeasureResizeDrag.Edge
+        switch hitTarget.action {
+        case .resizeLeft: edge = .left
+        case .resizeRight: edge = .right
+        default: return nil
         }
-
         let measure = measureAndSystem.measure
         let system = measureAndSystem.system
+        let rendered = LeadSheetSimpleChordTerminalBarlineGeometry.displayMeasure(measure,
+            in: system, paperFrame: pageLayout.paperFrame(for: system), layoutStyle: chart.layoutStyle)
+        let displayed = LeadSheetMeasureResizeGeometry.editableMeasureLayout(rendered, layoutStyle: chart.layoutStyle)
         if measure.usesPaperMeasureLayout, let rowFrame = system.paperWritingFrame {
-            let edge: ActiveMeasureResizeDrag.Edge
-            switch hitTarget.action {
-            case .resizeLeft: edge = .left
-            case .resizeRight: edge = .right
-            default: return nil
-            }
             return ActiveMeasureResizeDrag(measureID: measureID, edge: edge,
-                initialWidth: measure.frame.width, initialFrame: measure.frame,
-                currentFrame: measure.frame, paperRowFrame: rowFrame)
+                initialWidth: displayed.frame.width, initialFrame: displayed.frame,
+                currentFrame: displayed.frame, paperRowFrame: rowFrame)
         }
-        switch hitTarget.action {
-        case .resizeLeft:
-            let displayMeasure = selectedDisplayMeasureLayout() ?? measure
-            let transaction = measureResizeTransaction(
-                for: measureID,
-                edge: .left,
-                in: system
-            )
-            return ActiveMeasureResizeDrag(
-                measureID: measureID,
-                edge: .left,
-                initialWidth: displayMeasure.frame.width,
-                initialFrame: displayMeasure.frame,
-                currentFrame: displayMeasure.frame,
-                transaction: transaction,
-                currentPreview: transaction?.preview(for: 0)
-            )
-        case .resizeRight:
-            let displayMeasure = selectedDisplayMeasureLayout() ?? measure
-            let transaction = measureResizeTransaction(
-                for: measureID,
-                edge: .right,
-                in: system
-            )
-            return ActiveMeasureResizeDrag(
-                measureID: measureID,
-                edge: .right,
-                initialWidth: displayMeasure.frame.width,
-                initialFrame: displayMeasure.frame,
-                currentFrame: displayMeasure.frame,
-                transaction: transaction,
-                currentPreview: transaction?.preview(for: 0)
-            )
-        default:
-            return nil
+        let transaction = measureResizeTransaction(for: measureID, edge: edge, in: system)
+        if chart.layoutStyle == .simpleChordSheet || chart.layoutStyle == .rhythmSectionSheet,
+           let rowFrame = paperMeasureResizeAdoptionFrame(for: system, in: pageLayout) {
+            let visible = system.measures.compactMap { source -> LeadSheetMeasureResizeMeasureSnapshot? in
+                guard let id = source.sourceMeasureID else { return nil }
+                let rendered = LeadSheetSimpleChordTerminalBarlineGeometry.displayMeasure(source,
+                    in: system, paperFrame: pageLayout.paperFrame(for: system), layoutStyle: chart.layoutStyle)
+                let editable = LeadSheetMeasureResizeGeometry.editableMeasureLayout(rendered, layoutStyle: chart.layoutStyle)
+                return LeadSheetMeasureResizeMeasureSnapshot(measureID: id, frame: editable.frame)
+            }
+            if LeadSheetMeasureResizeGeometry.requiresPaperLayoutForResize(of: measureID,
+                edge: edge, displayedRowMeasures: visible, transaction: transaction, availableRowFrame: rowFrame) {
+                return ActiveMeasureResizeDrag(measureID: measureID, edge: edge,
+                    initialWidth: displayed.frame.width, initialFrame: displayed.frame,
+                    currentFrame: displayed.frame, paperRowFrame: rowFrame)
+            }
         }
+        return ActiveMeasureResizeDrag(measureID: measureID, edge: edge,
+            initialWidth: displayed.frame.width, initialFrame: displayed.frame,
+            currentFrame: displayed.frame, transaction: transaction,
+            currentPreview: transaction?.preview(for: 0))
     }
 
     private func shouldDrawChordEditOverlay(for chordLayout: LeadSheetChordLayout) -> Bool {
@@ -4766,7 +4841,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         }
 
         return LeadSheetChordObjectInteractionPolicy.resolvedTapTarget(
-            LeadSheetChordEditOverlayGeometry.hitTarget(at: location, in: pageLayout),
+            LeadSheetChordEditOverlayGeometry.hitTarget(at: location, in: pageLayout,
+                screenPointsPerDisplayedPoint: canvasScreenPointsPerDisplayedPoint()),
             selectedChordID: selectedChordID,
             requiresSelectionBeforeAction: interactionMode.requiresChordSelectionBeforeObjectActions
         )
@@ -4892,7 +4968,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         }
 
         return LeadSheetChordObjectInteractionPolicy.resolvedMoveTarget(
-            LeadSheetChordEditOverlayGeometry.moveHitTarget(at: location, in: pageLayout),
+            LeadSheetChordEditOverlayGeometry.moveHitTarget(at: location, in: pageLayout,
+                screenPointsPerDisplayedPoint: canvasScreenPointsPerDisplayedPoint()),
             selectedChordID: selectedChordID,
             requiresSelectionBeforeMove: false
         )
@@ -4907,7 +4984,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         return LeadSheetChordEditOverlayGeometry.resizeHitTarget(
             at: location,
             in: pageLayout,
-            selectedChordID: selectedChordID
+            selectedChordID: selectedChordID,
+            screenPointsPerDisplayedPoint: canvasScreenPointsPerDisplayedPoint()
         )
     }
 
@@ -5215,6 +5293,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         cancelPaperMeasureMove()
         activeChordResizeDrag = nil
         activeMeasureResizeDrag = nil
+        clearMeasureResizeTouch()
         activeCueTextMoveDrag = nil
         activeRoadmapMarkerEditDrag = nil
         cancelAnnotationPositionDrag()
@@ -6274,6 +6353,58 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         setNeedsDisplay()
     }
 
+    private func paperMeasureResizeAdoptionFrame(
+        for system: LeadSheetSystemLayout, in pageLayout: LeadSheetPageLayout
+    ) -> CGRect? {
+        let paper = pageLayout.paperFrame(for: system)
+        guard var row = system.paperMeasurePositioningFrame(in: paper) else { return nil }
+        if chart.layoutStyle == .simpleChordSheet && !chart.usesPaperMeasureLayout {
+            let visibleRight = system.measures.filter { $0.sourceMeasureID != nil }.reduce(row.maxX) { right, measure in
+                let rendered = LeadSheetSimpleChordTerminalBarlineGeometry.displayMeasure(measure,
+                    in: system, paperFrame: paper, layoutStyle: chart.layoutStyle)
+                return max(right, LeadSheetMeasureResizeGeometry.editableMeasureLayout(rendered,
+                    layoutStyle: chart.layoutStyle).frame.maxX)
+            }
+            row.size.width = min(paper.maxX - 14, visibleRight) - row.minX
+        }
+        return row.width > 0 ? row : nil
+    }
+
+    private func paperMeasureAdoptionRows(in pageLayout: LeadSheetPageLayout) -> (
+        rows: [[UUID: ClosedRange<Double>]], trailingInsetsByRow: [Int: Double]
+    )? {
+        var rows: [[UUID: ClosedRange<Double>]] = []
+        var trailingInsetsByRow: [Int: Double] = [:]
+        for system in pageLayout.systems {
+            guard system.measures.contains(where: { $0.sourceMeasureID != nil }) else { continue }
+            guard let row = paperMeasureResizeAdoptionFrame(for: system, in: pageLayout),
+                  row.width > 0 else { return nil }
+            let positions: [UUID: ClosedRange<Double>] = Dictionary(uniqueKeysWithValues: system.measures.compactMap { measure in
+                guard let id = measure.sourceMeasureID else { return nil }
+                let rendered = LeadSheetSimpleChordTerminalBarlineGeometry.displayMeasure(measure,
+                    in: system, paperFrame: pageLayout.paperFrame(for: system), layoutStyle: chart.layoutStyle)
+                let editable = LeadSheetMeasureResizeGeometry.editableMeasureLayout(rendered, layoutStyle: chart.layoutStyle)
+                let left = max(0, min(1, Double((editable.frame.minX - row.minX) / row.width)))
+                let right = max(left, min(1, Double((editable.frame.maxX - row.minX) / row.width)))
+                return (id, left...right)
+            })
+            guard !positions.isEmpty else { return nil }
+            if chart.layoutStyle == .simpleChordSheet {
+                let inset = Double(pageLayout.paperFrame(for: system).maxX - row.maxX)
+                if inset < 40 - 0.0001 { trailingInsetsByRow[rows.count] = inset }
+            }
+            rows.append(positions)
+        }
+        let capturedIDs = rows.flatMap { $0.keys }
+        guard !rows.isEmpty, capturedIDs.count == chart.measures.count,
+              Set(capturedIDs).count == capturedIDs.count,
+              Set(capturedIDs) == Set(chart.measures.map(\.id)),
+              rows.allSatisfy({ $0.values.allSatisfy { $0.upperBound - $0.lowerBound >= 0.0001 } }) else {
+            return nil
+        }
+        return (rows, trailingInsetsByRow)
+    }
+
     private func paperMeasureRequestedResizeFrame(
         _ drag: ActiveMeasureResizeDrag, translationX: CGFloat, rowFrame: CGRect
     ) -> CGRect {
@@ -6546,12 +6677,26 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     private func handleMeasureResizePan(_ recognizer: UIPanGestureRecognizer) {
         switch recognizer.state {
         case .began:
-            let location = recognizer.location(in: self)
-            activeMeasureResizeDrag = measureResizeHandleHitTarget(at: location)
-            if let drag = activeMeasureResizeDrag, drag.paperRowFrame != nil {
+            guard hasValidMeasureResizeAdmission, let drag = admittedMeasureResizeDrag else {
+                clearMeasureResizeTouch()
+                return
+            }
+            admittedMeasureResizeDrag = nil
+            activeMeasureResizeDrag = drag
+            renderedEditTapIntent.cancelForDrag()
+            if drag.paperRowFrame != nil {
                 // Capture once: Pencil samples must not scan/decode saved ink
                 // or build a modified Chart to preview a shared boundary.
-                paperMeasureResizeSourcePositions = chart.paperMeasureMovePositions(for: drag.measureID) ?? [:]
+                if let rows = legacyPaperMeasureResizeRows {
+                    var paperChart = chart
+                    guard paperChart.adoptPaperMeasureLayout(rows.rows, trailingInsetsByRow: rows.trailingInsetsByRow) else {
+                        activeMeasureResizeDrag = nil
+                        return
+                    }
+                    paperMeasureResizeSourcePositions = paperChart.paperMeasureResizePositions(for: drag.measureID) ?? [:]
+                } else {
+                    paperMeasureResizeSourcePositions = chart.paperMeasureResizePositions(for: drag.measureID) ?? [:]
+                }
                 guard !paperMeasureResizeSourcePositions.isEmpty else {
                     activeMeasureResizeDrag = nil
                     return
@@ -6561,41 +6706,23 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 editorPerformanceMetrics.recordDragState(kind: .measureResize, state: recognizer.state)
                 beginMeasureResizePreview()
                 lockParentScrollForChordMove()
+                updateMeasureResizeDrag(translationX: measureResizeTranslationX(for: recognizer))
             }
             setNeedsDisplay()
         case .changed:
-            guard var activeMeasureResizeDrag else {
-                return
-            }
-
+            guard activeMeasureResizeDrag != nil else { return }
             editorPerformanceMetrics.recordDragState(kind: .measureResize, state: recognizer.state)
-            let translationX = recognizer.translation(in: self).x
-            if let rowFrame = activeMeasureResizeDrag.paperRowFrame {
-                activeMeasureResizeDrag.currentFrame = paperMeasureResizeFrame(
-                    activeMeasureResizeDrag, translationX: translationX, rowFrame: rowFrame)
-            } else if let transaction = activeMeasureResizeDrag.transaction {
-                let preview = transaction.preview(for: translationX)
-                activeMeasureResizeDrag.currentPreview = preview
-                activeMeasureResizeDrag.currentFrame = preview.frame(for: activeMeasureResizeDrag.measureID)
-                    ?? activeMeasureResizeDrag.currentFrame
-            } else {
-                activeMeasureResizeDrag.currentFrame = LeadSheetMeasureResizePreviewPolicy.previewFrame(
-                    initialFrame: activeMeasureResizeDrag.initialFrame,
-                    edge: activeMeasureResizeDrag.edge,
-                    translationX: translationX
-                )
-            }
-            self.activeMeasureResizeDrag = activeMeasureResizeDrag
-            updateMeasureResizePreview()
+            updateMeasureResizeDrag(translationX: measureResizeTranslationX(for: recognizer))
         case .ended:
             guard let activeMeasureResizeDrag else {
+                clearMeasureResizeTouch()
                 return
             }
             defer { unlockParentScrollForChordMove() }
 
             editorPerformanceMetrics.recordDragState(kind: .measureResize, state: recognizer.state)
             var updatedChart = chart
-            let translationX = recognizer.translation(in: self).x
+            let translationX = measureResizeTranslationX(for: recognizer)
             guard LeadSheetMeasureResizePreviewPolicy.hasMeaningfulTranslation(
                 translationX,
                 screenPointsPerDisplayedPoint: activeMeasureResizeDrag.transaction?.screenPointsPerDisplayedPoint
@@ -6610,6 +6737,22 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 // the shared proposal once to the same captured row geometry.
                 let frame = paperMeasureRequestedResizeFrame(activeMeasureResizeDrag,
                     translationX: translationX, rowFrame: rowFrame)
+                if let rows = legacyPaperMeasureResizeRows {
+                    guard let proposal = PaperMeasureResizeProposal.positions(resizing: activeMeasureResizeDrag.measureID,
+                        startFraction: Double((frame.minX - rowFrame.minX) / rowFrame.width),
+                        endFraction: Double((frame.maxX - rowFrame.minX) / rowFrame.width),
+                        among: paperMeasureResizeSourcePositions),
+                          proposal.contains(where: { id, position in
+                              guard let source = paperMeasureResizeSourcePositions[id] else { return true }
+                              return abs(position.startFraction - source.startFraction) > 0.000_000_1
+                                  || abs(position.endFraction - source.endFraction) > 0.000_000_1
+                          }),
+                          updatedChart.adoptPaperMeasureLayout(rows.rows, trailingInsetsByRow: rows.trailingInsetsByRow) else {
+                        self.activeMeasureResizeDrag = nil
+                        setNeedsDisplay()
+                        return
+                    }
+                }
                 let changed = updatedChart.resizePaperMeasure(activeMeasureResizeDrag.measureID,
                     startFraction: Double((frame.minX - rowFrame.minX) / rowFrame.width),
                     endFraction: Double((frame.maxX - rowFrame.minX) / rowFrame.width))
@@ -6620,7 +6763,17 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             }
             let committedWidths: [UUID: CGFloat]
             if let transaction = activeMeasureResizeDrag.transaction {
-                committedWidths = transaction.preview(for: translationX).committedManualWidths
+                let preview = transaction.preview(for: translationX)
+                guard transaction.rowMeasures.contains(where: { snapshot in
+                    preview.frame(for: snapshot.measureID) != snapshot.frame
+                }) else {
+                    // A genuine limit can block the requested Pencil motion.
+                    // Do not freeze or normalize unchanged display widths.
+                    self.activeMeasureResizeDrag = nil
+                    setNeedsDisplay()
+                    return
+                }
+                committedWidths = preview.committedManualWidths
             } else {
                 committedWidths = [:]
             }
@@ -6660,6 +6813,22 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         }
     }
 
+    private func updateMeasureResizeDrag(translationX: CGFloat) {
+        guard var drag = activeMeasureResizeDrag else { return }
+        if let rowFrame = drag.paperRowFrame {
+            drag.currentFrame = paperMeasureResizeFrame(drag, translationX: translationX, rowFrame: rowFrame)
+        } else if let transaction = drag.transaction {
+            let preview = transaction.preview(for: translationX)
+            drag.currentPreview = preview
+            drag.currentFrame = preview.frame(for: drag.measureID) ?? drag.currentFrame
+        } else {
+            drag.currentFrame = LeadSheetMeasureResizePreviewPolicy.previewFrame(
+                initialFrame: drag.initialFrame, edge: drag.edge, translationX: translationX)
+        }
+        activeMeasureResizeDrag = drag
+        updateMeasureResizePreview()
+    }
+
     private func beginMeasureResizePreview() {
         guard let measure = selectedDisplayMeasureLayout() else { return }
         CATransaction.begin()
@@ -6679,6 +6848,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             measureResizePreviewLayer.addSublayer(shape)
         }
         let frames = LeadSheetMeasureResizeGeometry.handleFrames(for: measure)
+        measureResizeLeftHandle.isHidden = !showsLeadingMeasureResizeHandle(for: measure)
+        measureResizeRightHandle.isHidden = !showsTrailingMeasureResizeHandle(for: measure)
         for (handle, frame, symbol) in [
             (measureResizeLeftHandle, frames.left, "⇠"),
             (measureResizeRightHandle, frames.right, "⇢")
@@ -7372,34 +7543,37 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         applyTapSelection(ending.startMeasureID)
     }
 
-    private func beginChordResizeGripPreview(for drag: ActiveChordResizeDrag, glyph: LeadSheetChordLayout) {
-        let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: glyph,
-            in: drag.sourcePageLayout, screenPointsPerDisplayedPoint: drag.screenPointsPerDisplayedPoint)
-        let frame = drag.edge == .leading ? controls.leadingResize : controls.trailingResize
-        chordResizeGripInitialFrame = frame
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = window?.screen.scale ?? UIScreen.main.scale
-        let image = UIGraphicsImageRenderer(size: frame.size, format: format).image { context in
-            context.cgContext.translateBy(x: -frame.minX, y: -frame.minY)
-            drawChordResizeHandle(frame, isActive: true)
-        }
+    private func beginChordResizeGripPreview(for drag: ActiveChordResizeDrag) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         chordResizeGrip.name = "chordResize.activeGrip"
-        chordResizeGrip.contents = image.cgImage
-        chordResizeGrip.contentsScale = image.scale
         layer.addSublayer(chordResizeGrip)
         CATransaction.commit()
+        updateChordResizeGripPreview(for: drag)
     }
 
     private func updateChordResizeGripPreview(for drag: ActiveChordResizeDrag) {
-        guard let initial = chordResizeGripInitialFrame else { return }
-        let dx = drag.edge == .leading
-            ? drag.currentFrame.minX - drag.initialFrame.minX
-            : drag.currentFrame.maxX - drag.initialFrame.maxX
+        guard chordResizeGrip.superlayer != nil else { return }
+        let frame = LeadSheetChordEditOverlayGeometry.resizeControlFrame(forChordFrame: drag.currentFrame,
+            edge: drag.edge, screenPointsPerDisplayedPoint: drag.screenPointsPerDisplayedPoint)
+        var image: UIImage?
+        if chordResizeGripImageSize != frame.size || chordResizeGrip.contents == nil {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = (window?.screen.scale ?? UIScreen.main.scale) * max(0.05, drag.screenPointsPerDisplayedPoint)
+            image = UIGraphicsImageRenderer(size: frame.size, format: format).image { context in
+                context.cgContext.translateBy(x: -frame.minX, y: -frame.minY)
+                drawChordResizeHandle(frame, isActive: true,
+                    screenPointsPerDisplayedPoint: drag.screenPointsPerDisplayedPoint)
+            }
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        chordResizeGrip.frame = initial.offsetBy(dx: dx, dy: 0)
+        if let image {
+            chordResizeGrip.contents = image.cgImage
+            chordResizeGrip.contentsScale = image.scale
+            chordResizeGripImageSize = frame.size
+        }
+        chordResizeGrip.frame = frame
         CATransaction.commit()
     }
 
@@ -7429,7 +7603,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                     scale: (window?.screen.scale ?? UIScreen.main.scale) * canvasScreenPointsPerDisplayedPoint()) {
                     renderer.drawChord(glyph)
                 }
-                beginChordResizeGripPreview(for: drag, glyph: glyph)
+                beginChordResizeGripPreview(for: drag)
                 chordResizePreview.update(contentFrame: drag.currentFrame)
                 updateChordResizeGripPreview(for: drag)
             }
@@ -8441,6 +8615,47 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         )
     }
 
+    /// Only explicit page review/removal calls this barrier. No recognition
+    /// request is started or cancelled, and canonical ink is never consumed.
+    func prepareForUnusedPageRemoval(latestChart: Chart) -> UnusedPageCanvasCoordinator.Preparation {
+        guard latestChart.id == chart.id, pageLayout != nil, window != nil else {
+            return .blocked(.unavailable)
+        }
+        guard !isUsingInkTool else { return .blocked(.activeInput) }
+        let scope = activeCanvasScope ?? activeInkScope()
+        let role = scope.flatMap(LeadSheetInkAuthoringSessionRole.resolve(activeInkScope:))
+        guard !hasDeferredActiveInkGeometrySync,
+              pendingInkRenderingAcknowledgementRevision == nil,
+              chordInkRecognitionRequestState.activeRequestID == nil,
+              automaticFreeInkArticulationTask == nil,
+              !rhythmicNotationAnalysisSession.hasPendingWork,
+              !inkSerializationSession.hasPendingWork,
+              rhythmicNotationPreviewState == nil,
+              !(role == .chord && recognizesChordInk && inkSchedulingCoordinator.hasScheduledWork),
+              activePaperMeasureMove == nil, activeMeasureResizeDrag == nil,
+              activeChordResizeDrag == nil, activeChordMoveDrag == nil,
+              activeCueTextMoveDrag == nil, activeRoadmapMarkerEditDrag == nil,
+              activeAnnotationPositionDrag == nil,
+              !LeadSheetCanvasChartUpdatePolicy.requiresLayoutRefresh(previousChart: chart, nextChart: latestChart) else {
+            return .blocked(.pendingInk)
+        }
+        var prepared = chartByApplyingPendingPersistedInk(to: latestChart)
+        if let scope, let role, inkAuthoringSessionState.isDirty(role) {
+            // Concurrent parent ink cannot be ranked against dirty resident ink.
+            // Wait for ordinary synchronization rather than overwrite either.
+            guard scope.drawingData(in: prepared) == scope.drawingData(in: chart),
+                  scope.drawingCoordinateSpace(in: prepared) == scope.drawingCoordinateSpace(in: chart) else {
+                return .blocked(.pendingInk)
+            }
+            persistActiveInkIfNeeded(cancelPendingRecognition: false, activeInkScope: scope,
+                persistenceBaseChart: prepared, writebackReason: .prepareUnusedPageReview)
+            guard !inkAuthoringSessionState.isDirty(role) else { return .blocked(.pendingInk) }
+            prepared = chartByApplyingPendingPersistedInk(to: prepared)
+        }
+        if chart != prepared { applyUpdatedChart(prepared, reason: .prepareUnusedPageReview) }
+        return .ready(prepared)
+    }
+
     fileprivate func chartByApplyingPendingPersistedInk(to incomingChart: Chart) -> Chart {
         inkPersistenceCoordinator.chartByApplyingPendingPersistedInk(to: incomingChart)
     }
@@ -8918,7 +9133,9 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         activeInkScope explicitActiveInkScope: LeadSheetActiveInkScope? = nil,
         clearsDirtyAuthoringRole: Bool = true,
         knownInkSnapshot: LeadSheetInkDrawingSnapshot? = nil,
-        knownSerialization: LeadSheetPersistentInkSerialization? = nil
+        knownSerialization: LeadSheetPersistentInkSerialization? = nil,
+        persistenceBaseChart: Chart? = nil,
+        writebackReason: LeadSheetCanvasChartUpdateReason = .persistActiveInk
     ) {
         inkSchedulingCoordinator.cancelInputCoalescing()
 
@@ -8966,7 +9183,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         guard let updatedChart = activeInkScope.chartByPersistingDrawingData(
             drawingData,
             coordinateSpace: coordinateSpace,
-            in: chart,
+            in: persistenceBaseChart ?? chart,
             assumesNormalizedPersistentInk: true
         ) else {
             recordInkPersistenceWriteback(
@@ -9011,7 +9228,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 coordinateSpace: coordinateSpace
             )
         }
-        applyUpdatedChart(updatedChart, reason: .persistActiveInk)
+        applyUpdatedChart(updatedChart, reason: writebackReason)
         recordInkPersistenceWriteback(
             durationMilliseconds: (ProcessInfo.processInfo.systemUptime - writebackStartedAt) * 1_000,
             activeInkScope: activeInkScope,
@@ -11191,8 +11408,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === measureResizePanRecognizer {
-            let location = gestureRecognizer.location(in: self)
-            return measureResizeHandleHitTarget(at: location) != nil
+            return hasValidMeasureResizeAdmission
         }
 
         if gestureRecognizer === selectionTapRecognizer,
@@ -11267,13 +11483,17 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             let location = touch.location(in: self)
             return beginRenderedObjectMoveTouch(at: location, touchType: touch.type)
         }
+        if gestureRecognizer === measureResizePanRecognizer {
+            guard gestureRecognizer.numberOfTouches == 0 else { return false }
+            return beginMeasureResizeTouch(at: touch.location(in: self), touchType: touch.type)
+        }
         let allowed = LeadSheetLiveInkInputPolicy.allowsCanvasGestureTouch(
             touchType: touch.type,
             interactionMode: interactionMode,
             environment: inputEnvironment
         )
         guard allowed else { return false }
-        if gestureRecognizer === measureResizePanRecognizer || gestureRecognizer === renderedEditTapRecognizer {
+        if gestureRecognizer === renderedEditTapRecognizer {
             guard isRenderedEditTouch else { return false }
         }
         if gestureRecognizer === selectionTapRecognizer {

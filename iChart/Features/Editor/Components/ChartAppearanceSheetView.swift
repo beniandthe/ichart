@@ -15,7 +15,7 @@ enum ChartAppearancePanel: String, Identifiable {
         case .notationFont:
             return "Notation Fonts"
         case .engraving:
-            return "Engraving"
+            return "Notation Size & Weight"
         }
     }
 
@@ -26,7 +26,7 @@ enum ChartAppearancePanel: String, Identifiable {
         case .notationFont:
             return "Choose the notation symbol style used in the chart."
         case .engraving:
-            return "Control spacing and stroke weight for the page."
+            return "Choose notation size, line weight and spacing."
         }
     }
 
@@ -45,7 +45,7 @@ enum ChartAppearancePanel: String, Identifiable {
         case .notationFont:
             return "Compare the symbol samples, then tap a font."
         case .engraving:
-            return "Compare the \(layoutStyle.displayText) preview, then choose readability, repeat wings, or an engraving preset."
+            return "Compare the \(layoutStyle.displayText) preview, then choose a notation preset. Adjust repeat visibility below."
         }
     }
 }
@@ -79,8 +79,9 @@ struct ChartAppearanceSheetView: View {
                 case .notationFont:
                     notationFontRows
                 case .engraving:
-                    notationReadabilityRows
+                    notationPreviewSection
                     engravingRows
+                    notationReadabilityRows
                 }
             }
             .navigationTitle(panel.title)
@@ -122,6 +123,7 @@ struct ChartAppearanceSheetView: View {
                         chart.setStylePreset(preset)
                     }
                 }
+                .accessibilityIdentifier("appearance-style-\(preset.rawValue)")
             }
         }
     }
@@ -158,29 +160,34 @@ struct ChartAppearanceSheetView: View {
     }
 
     private var engravingRows: some View {
-        Section("Preset") {
+        Section("Notation Preset") {
             ForEach(EngravingPreset.allCases) { preset in
                 AppearanceChoiceRow(
                     title: preset.displayText,
                     detail: preset.detailText,
                     isSelected: chart.engravingPreset == preset
                 ) {
-                    applyAppearanceChange("Updating engraving...") {
+                    applyAppearanceChange("Updating notation...") {
                         chart.setEngravingPreset(preset)
                     }
                 }
+                .accessibilityIdentifier("appearance-engraving-\(preset.rawValue)")
             }
         }
     }
 
-    private var notationReadabilityRows: some View {
-        Section {
+    private var notationPreviewSection: some View {
+        Section("Fitted Preview") {
             NotationReadabilityPreview(chart: chart)
                 .frame(height: 118)
                 .background(Color.white)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(ChartAppearancePreviewPolicy.accessibilityLabel(for: chart))
+        }
+    }
 
+    private var notationReadabilityRows: some View {
+        Section {
             ForEach(NotationReadabilityPreset.allCases) { preset in
                 AppearanceChoiceRow(
                     title: preset.displayText,
@@ -197,6 +204,7 @@ struct ChartAppearanceSheetView: View {
                 get: { chart.repeatWings },
                 set: { chart.setRepeatWings($0) }
             ))
+            .accessibilityHint("Add angled tips to repeat barlines.")
         } header: {
             Text("Notation Readability")
         } footer: {
@@ -343,7 +351,7 @@ enum ChartAppearancePreviewPolicy {
             ? "chords, a repeat, a first ending and a fermata"
             : "chords, staff rhythms, a repeat and a first ending"
                 + (chart.layoutStyle == .rhythmSectionSheet ? " and a fermata" : "")
-        return "\(chart.layoutStyle.displayText) preview with \(content). \(chart.notationReadability.displayText) readability. Angled repeat wings \(chart.repeatWings ? "on" : "off")."
+        return "\(chart.layoutStyle.displayText) preview with \(content). \(chart.engravingPreset.displayText) notation preset. \(chart.notationReadability.displayText) readability. Angled repeat wings \(chart.repeatWings ? "on" : "off")."
     }
 
     static func sampleChart(for source: Chart) -> Chart {
@@ -355,6 +363,7 @@ enum ChartAppearancePreviewPolicy {
         sample.typography = source.typography
         sample.engravingPreset = source.engravingPreset
         sample.staffSystemDensity = source.staffSystemDensity
+        sample.customSystemSpacingScale = source.customSystemSpacingScale
         sample.staffStyle = source.staffStyle
         sample.defaultClef = source.defaultClef
         for (index, text) in ["Cmaj7", "G7"].enumerated() {

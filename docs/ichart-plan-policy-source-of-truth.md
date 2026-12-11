@@ -1,18 +1,26 @@
 # iChart Plan Policy Source Of Truth
 
-Status: Approved paid-launch policy for FIX-036 implementation
-Last updated: 2026-11-20
+Status: Approved plan policy with unreleased 2.1 / FIX-076 capacity changes
+Last updated: 2026-12-08
 
 This document is the hard source of truth for iChart account, Basic, Pro, cloud sync, Forums, downgrade, and subscription policy. If another planning document conflicts with this file, this file wins for plan and entitlement behavior.
 
-The current release operates under the free beta policy. `IChartProductAccessPolicy.current`
-is `.freeAllFeatures`, with all shipped features available without a purchase,
-trial, expiry, or automatic conversion to a paid subscription. Users can choose
-Beta Basic and rejoin free Pro without changing their Apple billing history.
-Account authentication, ownership, and moderation checks continue to apply.
-The paid-launch rules below are the approved implementation target. Enabling
-paid access gates, hosted service policy, and an App Store release remain
-separate rollout steps.
+The five-chart Basic capacity below is the approved **unreleased 2.1 source
+policy** for FIX-076. It takes effect for users when 2.1 ships. The candidate
+raises only the local creation and duplication cap; every saved chart remains
+openable, editable, saveable, and exportable above that cap. Combined verification
+and release remain pending. This source change does not modify public Build 230,
+hosted product-access policy, billing, or backend behavior, and is not a claim
+that any of those live systems has changed.
+
+Historical FIX-036 context (2026-11-20): the then-current release used the free
+beta policy, with `IChartProductAccessPolicy.current` set to `.freeAllFeatures`
+for that build. All shipped features were available without a purchase, trial,
+expiry, or automatic conversion to a paid subscription; users could choose Beta
+Basic and rejoin free Pro without changing Apple billing history. This historical
+description does not establish current public release or hosted-service state.
+Account authentication, ownership, and moderation checks still apply. App
+release, hosted service activation, and verified Apple billing remain separate.
 
 ## 1. Product Principle
 
@@ -56,7 +64,7 @@ Basic includes
 - standard fonts and readability controls in both chart styles
 - signed-in Forum browsing, search, chart details, discussion reading, contributor badges, reporting, and blocking
 - account/profile/password recovery
-- creation of up to 3 active local chart documents
+- creation of up to 5 active local chart documents when 2.1 ships
 - opening, editing, renaming, deleting, and exporting all saved charts, including converted charts and charts above the creation cap after downgrade
 
 At paid rollout, new Basic chart PDFs include a small **Made with iChart** credit
@@ -138,11 +146,11 @@ Pro gates
 
 ## 5. Chart Limit Policy
 
-- Basic users can create a new chart while fewer than 3 active local chart documents are saved.
+- Under the 2.1 source policy, Basic users can create a new chart while fewer than 5 active local chart documents are saved.
 - Pro users can create unlimited local charts.
 - The chart cap applies to active local chart documents in the local library.
 - Creating and duplicating charts must respect the cap. Opening, editing, renaming, deleting, saving, and exporting existing local charts stay available at every library size.
-- A downgraded account keeps every saved chart. New creation and duplication resume after Pro is restored or the library contains fewer than 3 active chart documents.
+- A downgraded account keeps every saved chart. Under the 2.1 source policy, new creation and duplication resume after Pro is restored or the library contains fewer than 5 active chart documents.
 - Original PDFs, saved Forum PDFs, and local setlists do not consume editable chart slots.
 
 ## 6. Downgrade And Expiration Policy
@@ -280,7 +288,7 @@ Before production cloud rollout:
 
 - Rename user-facing `Free` wording to `Basic`.
 - Keep legacy enum names only where needed for backward compatibility.
-- Set Basic local chart cap to 3.
+- Set the Basic local creation cap to 5 for the 2.1 candidate; this policy takes effect for users when 2.1 ships.
 - Treat subscription authority as a first-class state separate from legacy plan names: Basic, active Pro, grace, expired, and unavailable.
 - Map active Pro to full cloud-service entitlement. Apple billing grace keeps local chart capacity available while cloud backup and Pro Forum actions pause. Basic Forum read access, reporting, and blocking remain available. Expired and unavailable states use the Basic creation cap while preserving saved-content access and retention messaging.
 - Wire StoreKit as an entitlement source, not a feature gate scattered through UI surfaces.
@@ -330,8 +338,8 @@ verified current paid entitlement on the server.
 
 Minimum acceptance before calling the plan implementation ready:
 
-- Basic account can create exactly 3 local charts.
-- Basic account cannot create a 4th chart.
+- A Basic account on the 2.1 candidate can create exactly 5 local charts; a sixth creation or duplicate is refused without altering saved content.
+- Basic account cannot create a 6th chart; the fourth and fifth remain available under the 2.1 source policy.
 - Basic account can edit, rename, delete, and export its charts.
 - Basic account can use all essential local chart tools.
 - Basic account sees cloud backup/sync as Pro-required.
@@ -342,13 +350,13 @@ Minimum acceptance before calling the plan implementation ready:
 - Basic account needs Pro for a new full Forum PDF download, chart submission, voting, or commenting.
 - Basic account needs Pro for new PDF-to-editable conversion, including the on-device converter.
 - Basic account needs Pro to select Petaluma, MuseJazz, or Finale Jazz for a chart. Existing applied fonts survive downgrade, editing, and export.
-- Pro account can create more than 3 charts.
+- Pro account can create more than 5 charts.
 - Pro account can sync/backup/restore charts.
 - Pro account can use new full Forum PDF downloads, chart submission, voting, and commenting.
 - Pro account can convert PDFs into editable charts and select the Pro font collection in both styles.
 - Pro account can create and organize Projects and duplicate instrument variants within them.
 - Pro account can back up, restore, and sync PDF setlists and their PDFs when those services are available.
-- Expired/downgraded Pro with more than 3 local charts can open, edit, save, rename, delete, and export every saved chart. New creation and duplication use the Basic creation cap.
+- Expired/downgraded Pro with more than 5 local charts can open, edit, save, rename, delete, and export every saved chart. New creation and duplication use the Basic creation cap.
 - Saved converted charts remain editable and exportable after downgrade.
 - Existing Projects remain read-only groups after downgrade, with member charts editable and exportable from both the group and the Charts library.
 - Downloaded Forum PDFs remain playable offline from the PDF Library and local setlists after downgrade.
@@ -379,7 +387,8 @@ These are intentionally not blockers for the immediate entitlement pass:
 
 Basic includes both chart styles, saved-chart editing and export, standard fonts,
 individual instrument views, original PDFs, unlimited local PDF setlists, and
-signed-in Forum reading. Its three-chart limit applies to new creation.
+signed-in Forum reading. Its five-chart limit in the unreleased 2.1 source
+policy applies to new creation and duplication when 2.1 ships.
 
 Pro adds unlimited chart creation, PDF conversion, Project organization and
 variants, the expressive font collection, cloud backup/restore/sync, and new

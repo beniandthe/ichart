@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Header presentation choices share one clearly selected, full-box control.
-/// The callbacks retain the editor's existing Typed sheet and handwriting flow.
+/// Existing Typed/Handwritten actions retain their behavior.
 struct HeaderToolControls<Done: View>: View {
     @Binding var inkToolMode: EditorInkToolMode
     let selectedMode: ChartHeaderInputMode

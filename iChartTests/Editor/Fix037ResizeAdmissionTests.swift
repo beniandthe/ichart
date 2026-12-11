@@ -28,7 +28,13 @@ final class Fix037ResizeAdmissionTests: XCTestCase {
 
             let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: glyph, in: page)
             let start = CGPoint(x: controls.trailingResize.midX, y: controls.trailingResize.midY)
-            XCTAssertFalse(LeadSheetChordEditOverlayGeometry.bodySelectionFrame(for: neighborGlyph).contains(start))
+            let box = LeadSheetChordEditOverlayGeometry.editFrame(for: glyph)
+            XCTAssertEqual(start.x, box.maxX, accuracy: 0.000_001)
+            XCTAssertEqual(start.y, box.midY, accuracy: 0.000_001)
+            XCTAssertEqual(controls.trailingResize.width, min(8, box.width / 3), accuracy: 0.000_001)
+            XCTAssertEqual(controls.trailingResize.height, 18, accuracy: 0.001)
+            XCTAssertTrue(LeadSheetChordEditOverlayGeometry.bodySelectionFrame(for: neighborGlyph).contains(start),
+                "The covered attached pill must retain its selected-chord contact without relocating")
             XCTAssertTrue(host.canvas.bounds.contains(controls.trailingResize))
             let pan = try XCTUnwrap(host.canvas.gestureRecognizers?.compactMap { $0 as? UIPanGestureRecognizer }
                 .first { $0.maximumNumberOfTouches == 1 })

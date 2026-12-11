@@ -237,11 +237,11 @@ final class PDFChartExporterTests: XCTestCase {
         XCTAssertFalse(secondPageText.contains("third page export marker"))
     }
 
-    func testThirtyTwoMeasureRhythmExportUsesMultipleFixedPages() async throws {
+    func testThirtyTwoMeasureRhythmExportUsesMultipleFixedPagesAtExplicitRoomySpacing() async throws {
         let exportDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let exporter = PDFChartExporter(exportDirectory: exportDirectory)
-        let chart = Chart.blank(
+        var chart = Chart.blank(
             title: "Thirty Two Measure Rhythm Export",
             measureCount: 32,
             layoutStyle: .rhythmSectionSheet
@@ -251,6 +251,24 @@ final class PDFChartExporterTests: XCTestCase {
             try? FileManager.default.removeItem(at: exportDirectory)
         }
 
+        // The shipped nil-spacing default is compact (0.55), and these eight
+        // automatically packed Rhythm rows correctly fit one fixed paper.
+        XCTAssertNil(chart.customSystemSpacingScale)
+        XCTAssertEqual(chart.resolvedSystemSpacingScale, 0.55)
+        let defaultEditor = LeadSheetPageLayoutEngine.pageLayout(for: chart,
+            pageSize: CGSize(width: 932, height: 1_100))
+        let compactDefaultPDF = try await exporter.exportPDF(for: chart)
+        let compactDocument = try XCTUnwrap(PDFDocument(url: compactDefaultPDF.url))
+        XCTAssertEqual(defaultEditor.pages.count, 1)
+        XCTAssertEqual(compactDefaultPDF.pageCount, 1)
+        XCTAssertEqual(compactDocument.pageCount, defaultEditor.pages.count)
+
+        // Pin an explicit current System Spacing setting so this fixture
+        // necessarily exercises several fixed PDF pages without changing defaults.
+        chart.setCustomSystemSpacingScale(1.5)
+        XCTAssertEqual(chart.resolvedSystemSpacingScale, 1.5)
+        let editor = LeadSheetPageLayoutEngine.pageLayout(for: chart,
+            pageSize: CGSize(width: 932, height: 1_100))
         let exportedPDF = try await exporter.exportPDF(for: chart)
         let document = try XCTUnwrap(PDFDocument(url: exportedPDF.url))
         let pageBounds = try (0..<document.pageCount).map { pageIndex in
@@ -258,6 +276,7 @@ final class PDFChartExporterTests: XCTestCase {
         }
 
         XCTAssertGreaterThan(document.pageCount, 1)
+        XCTAssertEqual(document.pageCount, editor.pages.count)
         XCTAssertEqual(exportedPDF.pageCount, document.pageCount)
         XCTAssertTrue(pageBounds.allSatisfy { $0.height > $0.width })
         for bounds in pageBounds.dropFirst() {
@@ -268,7 +287,7 @@ final class PDFChartExporterTests: XCTestCase {
         XCTAssertFalse(document.page(at: 1)?.string?.contains("THIRTY TWO MEASURE RHYTHM EXPORT") == true)
     }
 
-    func testDenseSystemSpacingPDFUsesSamePaginationAndRowsAsEditorLayout() async throws {
+    func testCustomSystemSpacingPDFUsesSamePaginationAndRowsAsEditorLayout() async throws {
         let exportDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let exporter = PDFChartExporter(exportDirectory: exportDirectory)
@@ -277,25 +296,33 @@ final class PDFChartExporterTests: XCTestCase {
         }
 
         for layoutStyle in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
-            var chart = Chart.blank(title: "Dense Spacing Export", measureCount: 12, layoutStyle: layoutStyle)
+            var chart = Chart.blank(title: "Custom Spacing Export", measureCount: 12, layoutStyle: layoutStyle)
             chart.engravingPreset = .compact
+            chart.setCustomSystemSpacingScale(1.5)
             chart.systems = chart.measures.enumerated().map { index, measure in
                 ChartSystem(id: UUID(), index: index, spacingMode: .automatic, lineBreakRule: .forced, measures: [measure])
             }
             for (index, measure) in chart.measures.enumerated() {
                 _ = try XCTUnwrap(chart.addCueText("spacing row \(index + 1)", anchorMeasureID: measure.id, position: .above))
             }
-            let standardPDF = try await exporter.exportPDF(for: chart)
-            XCTAssertEqual(standardPDF.pageCount, 3)
+            // Compact engraving at explicit roomy spacing has 186pt rows
+            // and 27pt gaps: four fit on the first fixed page, so 12 need three.
+            let roomyPDF = try await exporter.exportPDF(for: chart)
+            XCTAssertEqual(chart.resolvedSystemSpacingScale, 1.5)
+            XCTAssertEqual(roomyPDF.pageCount, 3)
 
-            chart.setStaffSystemDensity(.dense)
+            // Current custom spacing 0.85 has 105.4pt rows and 14pt gaps:
+            // seven fit the 830pt first-page body, retaining the original oracle.
+            chart.setCustomSystemSpacingScale(0.85)
+            XCTAssertEqual(chart.resolvedSystemSpacingScale, 0.85)
             let editorLayout = LeadSheetPageLayoutEngine.pageLayout(
                 for: chart,
                 pageSize: CGSize(width: 932, height: 1_100)
             )
-            let densePDF = try await exporter.exportPDF(for: chart)
-            let document = try XCTUnwrap(PDFDocument(url: densePDF.url))
-            XCTAssertEqual(densePDF.pageCount, 2)
+            let compactPDF = try await exporter.exportPDF(for: chart)
+            let document = try XCTUnwrap(PDFDocument(url: compactPDF.url))
+            XCTAssertEqual(compactPDF.pageCount, 2)
+            XCTAssertGreaterThan(roomyPDF.pageCount, compactPDF.pageCount)
             XCTAssertEqual(document.pageCount, editorLayout.pages.count)
             XCTAssertEqual(editorLayout.pages.first?.systemIDs.count, 7)
             for (index, page) in editorLayout.pages.enumerated() {

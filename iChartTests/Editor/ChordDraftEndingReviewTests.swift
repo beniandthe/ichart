@@ -415,6 +415,39 @@ final class ChordDraftEndingReviewTests: XCTestCase {
             label: "On cue", endStyle: .open, measureRange: 2...3))
     }
 
+    func testProjectedNumberReferencesUseTheSameSplitPlanWithoutChangingSelectionTags() throws {
+        var (chart, state) = try unsnappedFixture()
+        let source = try PKDrawing(data: XCTUnwrap(chart.pageHandwrittenChordData))
+        let divider = stroke([CGPoint(x: 430, y: 30), CGPoint(x: 430, y: 68)], seed: 31)
+        let measureIndex = 2
+        let mark = DraftBarline(measureID: chart.measures[measureIndex].id, measureIndex: measureIndex,
+            fraction: 0.5, layoutPageSize: state.layoutPageSize, sourceStrokeIndex: source.strokes.count,
+            metrics: .init(height: 38, width: 1, angleDegreesFromVertical: 0, straightness: 1, laneCoverage: 0.8),
+            sourceStrokeGeometry: PencilKitInkAdapter.inkStrokes(from: PKDrawing(strokes: [divider])))
+        _ = chart.setPageHandwrittenChordDrawing(PKDrawing(strokes: source.strokes + [divider]).dataRepresentation())
+        state.replaceDraftBarlines(with: [mark])
+        let legacy = try XCTUnwrap(ChordDraftEndingReviewPolicy.request(for: chart, state: state))
+        XCTAssertNil(legacy.measureReferenceTitles)
+        XCTAssertTrue(legacy.sourceMeasureReferences.isEmpty)
+        XCTAssertEqual(legacy.availableMeasureCount, 5)
+        chart.setShowsMeasureNumbers(true)
+        let before = chart
+        let request = try XCTUnwrap(ChordDraftEndingReviewPolicy.request(for: chart, state: state))
+        XCTAssertEqual(request.availableMeasureCount, 5)
+        XCTAssertEqual(request.measureReferenceTitles, (1...5).map { "Measure \($0)" })
+        XCTAssertEqual(request.measureReferenceTitles?.count, request.availableMeasureCount,
+            "Titles and range count must be captured from one post-barline temporary chart")
+        XCTAssertEqual(request.measureIDs, before.measures.map(\.id),
+            "Original blocker ownership IDs must remain pre-split IDs")
+        XCTAssertEqual(request.sourceMeasureReferences[before.measures[2].id], "Measure 3")
+        let reviewed = try XCTUnwrap(ChordDraftEndingReviewPolicy.reviewedState(for: request,
+            chart: chart, currentState: state, label: "On cue", endStyle: .closed, measureRange: 2...4))
+        XCTAssertEqual(reviewed.draftEndings[0].reviewedMeasureRange, 2...4,
+            "Presentation must not parse displayed ordinals back into source selection tags")
+        XCTAssertEqual(chart, before)
+        XCTAssertEqual(chart.pageHandwrittenChordData, before.pageHandwrittenChordData)
+    }
+
     private func unsnappedFixture() throws -> (Chart, ChordPreviewState) {
         let (base, baseState) = try fixture()
         var chart = base

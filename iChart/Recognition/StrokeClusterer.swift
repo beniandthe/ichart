@@ -1652,7 +1652,15 @@ struct StrokeClusterer {
         let minimumHeight = max(min(ordered.left.bounds.height, ordered.right.bounds.height), 1)
         let combinedBounds = InkBounds.enclosing([ordered.left.bounds, ordered.right.bounds])
 
-        return horizontalGap <= 8
+        // A written 13 advances from the one into a separate three. A D's
+        // vertical stem can resemble a one inside its curved body, especially
+        // after compact layout brings the pair under the suffix-height limit.
+        let leftWidth = max(ordered.left.bounds.width, 1)
+        let rightStartsAfterLeftBody = ordered.right.bounds.minX
+            >= ordered.left.bounds.maxX - max(1, leftWidth * 0.08)
+
+        return rightStartsAfterLeftBody
+            && horizontalGap <= 8
             && combinedBounds.height <= 24
             && ordered.left.bounds.verticalOverlap(with: ordered.right.bounds) >= minimumHeight * 0.35
     }

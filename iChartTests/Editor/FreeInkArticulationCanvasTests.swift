@@ -385,18 +385,26 @@ final class FreeInkArticulationCanvasTests: XCTestCase {
         let chordPoint = CGPoint(x: chord.frame.midX, y: chord.frame.minY - 4)
         let inkMeasure = try XCTUnwrap(layout.systems.first?.measures.dropFirst().first)
         let staff = inkMeasure.staffFrame
-        let staffPoint = CGPoint(x: staff.midX, y: staff.minY + 4)
+        let staffLines = try XCTUnwrap(layout.systems.first?.staffLineYPositions)
+        let firstStaffLine = try XCTUnwrap(staffLines.first)
+        let nextStaffLine = try XCTUnwrap(staffLines.dropFirst().first)
+        let staffSpace = nextStaffLine - firstStaffLine
+        XCTAssertGreaterThan(staffSpace, 0)
+        // Keep the fixture's staff ink and caret near one another at the
+        // actual spacing. Fixed 20/29-point offsets cease to be nearby at
+        // the compact staff's 6-point line spacing.
+        let staffPoint = CGPoint(x: staff.midX, y: staff.minY + staffSpace * 0.4)
         let staffInk = stroke([
-            CGPoint(x: staff.midX - pageFrame.minX, y: staff.minY + 20 - pageFrame.minY),
-            CGPoint(x: staff.midX - pageFrame.minX, y: staff.minY + 29 - pageFrame.minY)
+            CGPoint(x: staff.midX - pageFrame.minX, y: staff.minY + staffSpace * 2 - pageFrame.minY),
+            CGPoint(x: staff.midX - pageFrame.minX, y: staff.minY + staffSpace * 3 - pageFrame.minY)
         ], seed: 20)
 
-        func marcato(near center: CGPoint, seed: UInt32) -> PKStroke {
+        func marcato(near center: CGPoint, seed: UInt32, scale: CGFloat = 1) -> PKStroke {
             let x = center.x - pageFrame.minX
             let y = center.y - pageFrame.minY
-            return stroke([CGPoint(x: x - 12, y: y + 7), CGPoint(x: x - 6, y: y),
-                CGPoint(x: x, y: y - 7), CGPoint(x: x + 6, y: y), CGPoint(x: x + 12, y: y + 7)],
-                seed: seed)
+            return stroke([CGPoint(x: x - 12 * scale, y: y + 7 * scale), CGPoint(x: x - 6 * scale, y: y),
+                CGPoint(x: x, y: y - 7 * scale), CGPoint(x: x + 6 * scale, y: y),
+                CGPoint(x: x + 12 * scale, y: y + 7 * scale)], seed: seed)
         }
         let floating = marcato(near: floatingPoint, seed: 21)
         // Start at the tip, retrace the left leg, then draw the longer right leg.
@@ -407,7 +415,53 @@ final class FreeInkArticulationCanvasTests: XCTestCase {
         let anchored = stroke(retracedCaret.map { x, y in
             CGPoint(x: chordPoint.x - pageFrame.minX + x, y: chordPoint.y - pageFrame.minY + y)
         }, seed: 22)
-        let aboveStaffInk = marcato(near: staffPoint, seed: 23)
+        // The staff-only gesture keeps its nominal 2.4-by-1.4 staff-space
+        // shape. Floating and chord gestures retain their original raw paths.
+        let aboveStaffInk = marcato(near: staffPoint, seed: 23, scale: staffSpace / 10)
+        let staffCaretBounds = PKDrawing(strokes: [aboveStaffInk]).bounds
+            .offsetBy(dx: pageFrame.minX, dy: pageFrame.minY)
+        let fullStaffInput = PKDrawing(strokes: [staffInk, floating, aboveStaffInk])
+        let staffCandidate = FreeInkArticulationSourceInk.automaticCandidate(
+            in: fullStaffInput, firstNewStrokeIndex: 2)
+        let centerline = InkBounds.enclosing(PencilKitInkAdapter.inkStroke(
+            from: aboveStaffInk, timelineOrigin: nil).points)
+        let isolationClearance = CGFloat(max(centerline.width, centerline.height) * 0.22)
+        // The real SourceInk adapter passes old/noneligible renderBounds to
+        // the isolation guard. Both witnesses therefore use the same bounds.
+        let stemBounds = staffInk.renderBounds
+        let isolationMargin = stemBounds.minY - CGFloat(centerline.maxY) - isolationClearance
+        let localCaretBounds = PKDrawing(strokes: [aboveStaffInk]).bounds
+        let attachmentReach = staffSpace + min(staffSpace, localCaretBounds.height / 2)
+        let attachmentMargin = localCaretBounds.midY + attachmentReach - stemBounds.minY
+
+        let margins: [String: Any] = [
+            "staffSpace": Double(staffSpace),
+            "isolationMargin": Double(isolationMargin),
+            "attachmentMargin": Double(attachmentMargin),
+            "candidateIsMarcato": staffCandidate?.kind == .marcato
+        ]
+        let admissionEvidence = XCTAttachment(data: try JSONSerialization.data(withJSONObject: margins,
+            options: [.prettyPrinted, .sortedKeys]), uniformTypeIdentifier: "public.json")
+        admissionEvidence.name = "compact-marcato-admission-margins"
+        admissionEvidence.lifetime = .keepAlways
+        add(admissionEvidence)
+        XCTAssertGreaterThan(isolationMargin, 0.5, "Fixture must visibly clear the existing-ink isolation guard")
+        XCTAssertGreaterThan(attachmentMargin, 0.5, "Fixture must remain visibly inside the concrete-ink attachment reach")
+        let concreteStaffCandidate = try XCTUnwrap(staffCandidate,
+            "The complete current drawing must offer one fresh isolated marcato before mounted conversion")
+        XCTAssertEqual(concreteStaffCandidate.kind, .marcato)
+        assertStrokes(concreteStaffCandidate.source, equalTo: [aboveStaffInk])
+        assertStrokes(concreteStaffCandidate.remaining, equalTo: [staffInk, floating])
+        let concreteStaffAnchor = try XCTUnwrap(FreeInkArticulationPlacement.attachment(
+            near: CGPoint(x: staffCaretBounds.midX, y: staffCaretBounds.midY),
+            chart: chart, pageLayout: layout,
+            staffInkBounds: [staffInk.renderBounds.offsetBy(dx: pageFrame.minX, dy: pageFrame.minY)],
+            allowsBareStaff: false, staffInkVerticalAllowance: staffCaretBounds.height / 2
+        ), "The staff-anchor fixture must establish a real nearby ink anchor before testing conversion")
+        XCTAssertEqual(concreteStaffAnchor.measureID, inkMeasure.sourceMeasureID)
+        guard case .staff = concreteStaffAnchor.attachment else {
+            return XCTFail("The staff-anchor fixture must not use a chord or note anchor")
+        }
         XCTAssertEqual(FreeInkArticulationSourceInk.automaticCandidate(
             in: PKDrawing(strokes: [floating]), firstNewStrokeIndex: 0)?.kind, .marcato)
 

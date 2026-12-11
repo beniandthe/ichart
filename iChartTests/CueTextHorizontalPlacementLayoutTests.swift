@@ -254,6 +254,9 @@ final class CueTextHorizontalPlacementLayoutTests: XCTestCase {
         for style in styles {
             for region in regions {
                 var source = try compactFixture(style: style)
+                // Legacy nudges obey local row clearance. Establish the clear
+                // space this case exercises instead of inheriting the default.
+                source.setCustomSystemSpacingScale(1)
                 let measureID = source.measures[1].id
                 let cueID = try XCTUnwrap(source.addCueText("Cached cue", anchorMeasureID: measureID,
                     position: .below, atFraction: 0.625))
@@ -295,6 +298,62 @@ final class CueTextHorizontalPlacementLayoutTests: XCTestCase {
                 }
                 XCTAssertNil(source.cueText(id: cueID)?.horizontalPlacement,
                     "Projecting cached samples must leave the source chart untouched")
+                XCTAssertEqual(try cue(cueID, in: sourcePlan), sourceCue)
+            }
+        }
+    }
+
+    func testCachedHorizontalPreviewAtCompactDefaultMatchesFreeVerticalPlacementForEveryRegion() throws {
+        for style in styles {
+            for region in regions {
+                var source = try compactFixture(style: style)
+                XCTAssertNil(source.customSystemSpacingScale)
+                XCTAssertEqual(source.resolvedSystemSpacingScale, ChartCustomSystemSpacing.defaultScale)
+                let measureID = source.measures[1].id
+                let cueID = try XCTUnwrap(source.addCueText("Cached cue", anchorMeasureID: measureID,
+                    position: .below, atFraction: 0.625))
+                let sourcePlan = documentPlan(source)
+                let sourceCue = try cue(cueID, in: sourcePlan)
+                let sourceOwner = try measure(measureID, in: sourcePlan)
+                let wrapWidth = Double(max(1, sourceOwner.staffFrame.width - 12))
+                let templatePlacement = CueTextHorizontalPlacement(region: region, fraction: 0.5,
+                    wrapWidth: wrapWidth)
+                let template = try XCTUnwrap(LeadSheetPageLayoutEngine.cueTextMovePreviewTemplate(chart: source,
+                    sourcePageLayout: sourcePlan, cueID: cueID, targetMeasureID: measureID,
+                    fraction: 0.625, horizontalPlacement: templatePlacement))
+                assertSize(template.frame.size, equals: sourceCue.frame.size)
+                let authoredOffset = Double(sourceCue.frame.minY + 6
+                    - (template.frame.minY - template.verticalOffsetFromDefault))
+
+                for fraction in [0.12345, 0.414, 0.731] {
+                    let placement = CueTextHorizontalPlacement(region: region, fraction: fraction,
+                        wrapWidth: wrapWidth)
+                    let preview = try XCTUnwrap(LeadSheetPageLayoutEngine.cueTextMovePreview(chart: source,
+                        sourcePageLayout: sourcePlan, cueID: cueID, targetMeasureID: measureID,
+                        fraction: 0.625, verticalOffset: authoredOffset, horizontalPlacement: placement,
+                        template: template, usesFreeVerticalPlacement: true))
+                    var committed = source
+                    XCTAssertTrue(committed.moveCueText(cueID, to: measureID, atFraction: 0.625,
+                        verticalOffset: authoredOffset, horizontalPlacement: placement, manualVerticalOffset: authoredOffset))
+                    let committedPlan = documentPlan(committed)
+                    let final = try cue(cueID, in: committedPlan)
+
+                    assertFrame(preview.frame, equals: final.frame)
+                    assertFrame(preview.hitFrame, equals: final.hitFrame)
+                    XCTAssertEqual(preview.verticalOffsetFromDefault, final.verticalOffsetFromDefault, accuracy: 0.0001)
+                    XCTAssertEqual(preview.text, final.text)
+                    XCTAssertEqual(preview.scale, final.scale)
+                    XCTAssertEqual(preview.emphasis, final.emphasis)
+                    XCTAssertEqual(preview.position, final.position)
+                    XCTAssertEqual(preview.beatFraction, final.beatFraction)
+                    XCTAssertEqual(final.frame.minY - sourceCue.frame.minY, 6, accuracy: 0.0001)
+                    XCTAssertEqual(committed.cueText(id: cueID)?.manualVerticalOffset, authoredOffset)
+                    try assertHorizontalPlacement(cueID, placement: placement, owner: measureID, in: committedPlan)
+                    assertSameStaffPlan(committedPlan, sourcePlan)
+                    try assertOnOwningPaper(cueID, in: committedPlan)
+                }
+                XCTAssertNil(source.cueText(id: cueID)?.horizontalPlacement)
+                XCTAssertNil(source.cueText(id: cueID)?.manualVerticalOffset)
                 XCTAssertEqual(try cue(cueID, in: sourcePlan), sourceCue)
             }
         }

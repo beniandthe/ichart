@@ -26,6 +26,20 @@ struct ChordEditHitTarget {
 enum LeadSheetChordEditOverlayGeometry {
     static let controlSize: CGFloat = 18
     static let controlHitOutset: CGFloat = 12
+    static let resizeControlWidth: CGFloat = 8
+    static let resizeControlHeight: CGFloat = 18
+
+    static func resizeControlFrame(forChordFrame chordFrame: CGRect, edge: ActiveChordResizeDrag.Edge,
+        screenPointsPerDisplayedPoint: CGFloat = 1) -> CGRect {
+        let box = chordFrame.insetBy(dx: -2, dy: -2)
+        let scale = max(0.05, screenPointsPerDisplayedPoint)
+        // The grips belong to the selection outline, including for crowded or
+        // off-paper glyphs. A narrow box retains an unobstructed move center.
+        let width = min(resizeControlWidth / scale, box.width / 3)
+        let height = resizeControlHeight / scale
+        let x = edge == .leading ? box.minX : box.maxX
+        return CGRect(x: x - width / 2, y: box.midY - height / 2, width: width, height: height)
+    }
 
     static func editFrame(for chordLayout: LeadSheetChordLayout) -> CGRect {
         chordLayout.frame.insetBy(dx: -2, dy: -2)
@@ -42,25 +56,28 @@ enum LeadSheetChordEditOverlayGeometry {
     static func controlFrames(for chordLayout: LeadSheetChordLayout,
         in pageLayout: LeadSheetPageLayout,
         screenPointsPerDisplayedPoint: CGFloat = 1) -> LeadSheetChordEditControlFrames {
-        controlFrames(for: chordLayout, within: pageLayout.pageBounds,
-            avoiding: pageLayout.systems.flatMap(\.measures).flatMap(\.chordLayouts)
-                .filter { $0.id != chordLayout.id }.map { bodySelectionFrame(for: $0) },
+        let owner = pageLayout.systems.first { system in
+            system.measures.contains { $0.chordLayouts.contains { $0.id == chordLayout.id } }
+        }
+        let center = CGPoint(x: chordLayout.frame.midX, y: chordLayout.frame.midY)
+        let paper = owner.map { pageLayout.paperFrame(for: $0) }
+            ?? pageLayout.paperFrame(containing: center) ?? pageLayout.paperFrame
+        return controlFrames(for: chordLayout, within: paper,
             screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint)
     }
 
     static func resizeHitFrame(for control: CGRect, edge: ActiveChordResizeDrag.Edge,
         screenPointsPerDisplayedPoint: CGFloat = 1) -> CGRect {
-        let outset = controlHitOutset / max(0.05, screenPointsPerDisplayedPoint)
-        // Keep the generous target on the outside of the glyph instead of
-        // padding back across its move/select body. The visible grip stays
-        // directly beside the rendered edge.
-        return CGRect(x: edge == .leading ? control.minX - 2 * outset : control.minX,
-            y: control.minY - outset, width: control.width + 2 * outset,
-            height: control.height + 2 * outset)
+        let scale = max(0.05, screenPointsPerDisplayedPoint)
+        let hitSize = (controlSize + 2 * controlHitOutset) / scale
+        // The comfortable invisible target extends outward from its attached
+        // grip. Its inward portion is exactly the painted half of that grip.
+        return CGRect(x: edge == .leading ? control.maxX - hitSize : control.minX,
+            y: control.midY - hitSize / 2, width: hitSize, height: hitSize)
     }
 
     static func controlFrames(for chordLayout: LeadSheetChordLayout,
-        within canvasBounds: CGRect? = nil, avoiding otherBodies: [CGRect] = [],
+        within canvasBounds: CGRect? = nil, avoiding _: [CGRect] = [],
         screenPointsPerDisplayedPoint: CGFloat = 1) -> LeadSheetChordEditControlFrames {
         let editFrame = editFrame(for: chordLayout)
         let scale = max(0.05, screenPointsPerDisplayedPoint)
@@ -75,72 +92,78 @@ enum LeadSheetChordEditOverlayGeometry {
             delete.origin.y = min(max(delete.minY, canvasBounds.minY + outset),
                 canvasBounds.maxY - size - outset)
         }
-        let deleteHit = delete.insetBy(dx: -outset, dy: -outset)
-        let protected = [editFrame] + otherBodies + [deleteHit]
-
-        func placedHandle(edge: ActiveChordResizeDrag.Edge, avoiding occupied: [CGRect]) -> CGRect {
-            var preferred = CGRect(x: edge == .leading ? editFrame.minX - gap - size : editFrame.maxX + gap,
-                y: editFrame.midY - size / 2, width: size, height: size)
-            if let canvasBounds, canvasBounds.width >= size + 2 * outset {
-                // An edge grip may need to lift above the glyph, but its full
-                // touch target must remain on the page even at a paper edge.
-                let minimumX = canvasBounds.minX + (edge == .leading ? 2 * outset : 0)
-                let maximumX = canvasBounds.maxX - size - (edge == .trailing ? 2 * outset : 0)
-                preferred.origin.x = min(max(preferred.minX, minimumX), maximumX)
+        if delete.insetBy(dx: -outset, dy: -outset).intersects(editFrame) {
+            // At the top of a later paper, keeping the full touch target on
+            // paper can push an above-glyph X back across the selected body.
+            // Move it to the nearest clear side or below the glyph instead.
+            let preferred = delete
+            let options = [
+                CGRect(x: editFrame.minX - gap - size - outset, y: delete.minY, width: size, height: size),
+                CGRect(x: editFrame.maxX + gap + outset, y: delete.minY, width: size, height: size),
+                CGRect(x: delete.minX, y: editFrame.minY - gap - size - outset, width: size, height: size),
+                CGRect(x: delete.minX, y: editFrame.maxY + gap + outset, width: size, height: size)
+            ].map { frame -> CGRect in
+                guard let canvasBounds else { return frame }
+                var frame = frame
+                frame.origin.x = min(max(frame.minX, canvasBounds.minX + outset),
+                    canvasBounds.maxX - size - outset)
+                frame.origin.y = min(max(frame.minY, canvasBounds.minY + outset),
+                    canvasBounds.maxY - size - outset)
+                return frame
+            }.filter { frame in
+                let target = frame.insetBy(dx: -outset, dy: -outset)
+                return (canvasBounds?.contains(target) ?? true) && !target.intersects(editFrame)
             }
-            let hit = resizeHitFrame(for: preferred, edge: edge, screenPointsPerDisplayedPoint: scale)
-            let obstacles = occupied.filter { $0.minX < hit.maxX && $0.maxX > hit.minX }
-            var ys = [preferred.minY]
-            for obstacle in obstacles {
-                ys.append(obstacle.minY - size - outset - gap)
-                ys.append(obstacle.maxY + outset + gap)
+            func distance(_ frame: CGRect) -> CGFloat {
+                let dx = frame.midX - preferred.midX
+                let dy = frame.midY - preferred.midY
+                return dx * dx + dy * dy
             }
-            if let canvasBounds {
-                ys.append(canvasBounds.minY + outset)
-                ys.append(canvasBounds.maxY - size - outset)
+            if let nearest = options.min(by: { lhs, rhs in
+                let leftDistance = distance(lhs)
+                let rightDistance = distance(rhs)
+                if leftDistance != rightDistance { return leftDistance < rightDistance }
+                if lhs.minY != rhs.minY { return lhs.minY < rhs.minY }
+                return lhs.minX < rhs.minX
+            }) {
+                delete = nearest
             }
-            ys.sort { lhs, rhs in
-                let leftDistance = abs(lhs - preferred.minY)
-                let rightDistance = abs(rhs - preferred.minY)
-                return leftDistance == rightDistance ? lhs < rhs : leftDistance < rightDistance
-            }
-            for y in ys {
-                let candidate = CGRect(x: preferred.minX, y: y, width: size, height: size)
-                let target = resizeHitFrame(for: candidate, edge: edge, screenPointsPerDisplayedPoint: scale)
-                if let canvasBounds, !canvasBounds.contains(target) { continue }
-                if !obstacles.contains(where: { $0.intersects(target) }) { return candidate }
-            }
-            return preferred
         }
-        let leading = placedHandle(edge: .leading, avoiding: protected)
-        let leadingHit = resizeHitFrame(for: leading, edge: .leading, screenPointsPerDisplayedPoint: scale)
-        let trailing = placedHandle(edge: .trailing, avoiding: protected + [leadingHit])
         return LeadSheetChordEditControlFrames(delete: delete,
-            leadingResize: leading, trailingResize: trailing)
+            leadingResize: resizeControlFrame(forChordFrame: chordLayout.frame, edge: .leading,
+                screenPointsPerDisplayedPoint: scale),
+            trailingResize: resizeControlFrame(forChordFrame: chordLayout.frame, edge: .trailing,
+                screenPointsPerDisplayedPoint: scale))
     }
 
     static func resizeHitTarget(
         at location: CGPoint,
         in pageLayout: LeadSheetPageLayout,
-        selectedChordID: UUID?
+        selectedChordID: UUID?,
+        screenPointsPerDisplayedPoint: CGFloat = 1
     ) -> ChordEditHitTarget? {
         guard let selectedChordID else {
             return nil
         }
 
         let measures = pageLayout.systems.flatMap(\.measures)
+        let bodies = measures.flatMap(\.chordLayouts).map { bodySelectionFrame(for: $0) }
         for measure in measures.reversed() {
             guard let measureID = measure.sourceMeasureID else {
                 continue
             }
 
             for chordLayout in measure.chordLayouts.reversed() where chordLayout.id == selectedChordID {
-                let controls = controlFrames(for: chordLayout, in: pageLayout)
+                let controls = controlFrames(for: chordLayout, in: pageLayout,
+                    screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint)
                 let handles: [(CGRect, ActiveChordResizeDrag.Edge, ChordEditHitTarget.Action)] = [
                     (controls.leadingResize, .leading, .resizeLeading),
                     (controls.trailingResize, .trailing, .resizeTrailing)
                 ]
-                for (frame, edge, action) in handles where resizeHitFrame(for: frame, edge: edge).contains(location) {
+                for (frame, edge, action) in handles where frame.contains(location)
+                    || (resizeHitFrame(for: frame, edge: edge,
+                        screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint).contains(location)
+                        && !bodies.contains(where: { $0.contains(location) })) {
                     return ChordEditHitTarget(
                         measureID: measureID,
                         chordID: chordLayout.id,
@@ -155,21 +178,31 @@ enum LeadSheetChordEditOverlayGeometry {
 
     static func moveHitTarget(
         at location: CGPoint,
-        in pageLayout: LeadSheetPageLayout
+        in pageLayout: LeadSheetPageLayout,
+        screenPointsPerDisplayedPoint: CGFloat = 1
     ) -> ChordEditHitTarget? {
+        if paintedResizeHitTarget(at: location, in: pageLayout,
+            screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint) != nil { return nil }
         let measures = pageLayout.systems.flatMap(\.measures)
+        let bodies = measures.flatMap(\.chordLayouts).map { bodySelectionFrame(for: $0) }
         for measure in measures.reversed() {
             guard let measureID = measure.sourceMeasureID else {
                 continue
             }
 
             for chordLayout in measure.chordLayouts.reversed() {
-                let controls = controlFrames(for: chordLayout, in: pageLayout)
-                if controls.delete.insetBy(dx: -controlHitOutset, dy: -controlHitOutset).contains(location) {
+                let controls = controlFrames(for: chordLayout, in: pageLayout,
+                    screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint)
+                if controls.delete.insetBy(dx: -controlHitOutset / max(0.05, screenPointsPerDisplayedPoint),
+                    dy: -controlHitOutset / max(0.05, screenPointsPerDisplayedPoint)).contains(location)
+                    && !bodies.contains(where: { $0.contains(location) }) {
                     continue
                 }
-                if resizeHitFrame(for: controls.leadingResize, edge: .leading).contains(location)
-                    || resizeHitFrame(for: controls.trailingResize, edge: .trailing).contains(location) {
+                if !bodies.contains(where: { $0.contains(location) }),
+                   resizeHitFrame(for: controls.leadingResize, edge: .leading,
+                    screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint).contains(location)
+                    || resizeHitFrame(for: controls.trailingResize, edge: .trailing,
+                        screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint).contains(location) {
                     continue
                 }
 
@@ -190,27 +223,38 @@ enum LeadSheetChordEditOverlayGeometry {
 
     static func hitTarget(
         at location: CGPoint,
-        in pageLayout: LeadSheetPageLayout
+        in pageLayout: LeadSheetPageLayout,
+        screenPointsPerDisplayedPoint: CGFloat = 1
     ) -> ChordEditHitTarget? {
+        if let painted = paintedResizeHitTarget(at: location, in: pageLayout,
+            screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint) { return painted }
         let measures = pageLayout.systems.flatMap(\.measures)
+        let bodies = measures.flatMap(\.chordLayouts).map { bodySelectionFrame(for: $0) }
         for measure in measures.reversed() {
             guard let measureID = measure.sourceMeasureID else {
                 continue
             }
 
             for chordLayout in measure.chordLayouts.reversed() {
-                let controlFrames = controlFrames(for: chordLayout, in: pageLayout)
-                if controlFrames.delete.insetBy(dx: -controlHitOutset, dy: -controlHitOutset).contains(location) {
+                let controlFrames = controlFrames(for: chordLayout, in: pageLayout,
+                    screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint)
+                if controlFrames.delete.insetBy(dx: -controlHitOutset / max(0.05, screenPointsPerDisplayedPoint),
+                    dy: -controlHitOutset / max(0.05, screenPointsPerDisplayedPoint)).contains(location)
+                    && !bodies.contains(where: { $0.contains(location) }) {
                     return ChordEditHitTarget(
                         measureID: measureID,
                         chordID: chordLayout.id,
                         action: .delete
                     )
                 }
-                if resizeHitFrame(for: controlFrames.leadingResize, edge: .leading).contains(location) {
+                if !bodies.contains(where: { $0.contains(location) }),
+                   resizeHitFrame(for: controlFrames.leadingResize, edge: .leading,
+                    screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint).contains(location) {
                     return ChordEditHitTarget(measureID: measureID, chordID: chordLayout.id, action: .resizeLeading)
                 }
-                if resizeHitFrame(for: controlFrames.trailingResize, edge: .trailing).contains(location) {
+                if !bodies.contains(where: { $0.contains(location) }),
+                   resizeHitFrame(for: controlFrames.trailingResize, edge: .trailing,
+                    screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint).contains(location) {
                     return ChordEditHitTarget(
                         measureID: measureID,
                         chordID: chordLayout.id,
@@ -230,6 +274,23 @@ enum LeadSheetChordEditOverlayGeometry {
 
         return nil
     }
+
+    private static func paintedResizeHitTarget(at location: CGPoint, in pageLayout: LeadSheetPageLayout,
+        screenPointsPerDisplayedPoint: CGFloat) -> ChordEditHitTarget? {
+        for measure in pageLayout.systems.flatMap(\.measures).reversed() {
+            guard let measureID = measure.sourceMeasureID else { continue }
+            for chord in measure.chordLayouts.reversed() {
+                let controls = controlFrames(for: chord, in: pageLayout,
+                    screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint)
+                for (frame, action) in [(controls.leadingResize, ChordEditHitTarget.Action.resizeLeading),
+                    (controls.trailingResize, .resizeTrailing)] where frame.contains(location) {
+                    return ChordEditHitTarget(measureID: measureID, chordID: chord.id, action: action)
+                }
+            }
+        }
+        return nil
+    }
+
 }
 
 enum LeadSheetChordObjectInteractionPolicy {

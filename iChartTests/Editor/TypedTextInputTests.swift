@@ -6,9 +6,251 @@ import XCTest
 
 @MainActor
 final class TypedTextInputTests: XCTestCase {
-    func testStandaloneSearchAcceptsFirstKeyboardActionAndKeepsFocusWhileResultsChange() async throws {
+    func testKeyboardOnlyCompactFieldUsesNativeTextWidthAndAcceptsDirectKeyboardEditing() async throws {
+        for width in [CGFloat(280), 820] {
+            for textSize in [DynamicTypeSize.large, .accessibility3] {
+                let model = TextFieldModel()
+                model.inputPolicy = .keyboardOnly
+                model.text = "Cmaj7"
+                let host = UIHostingController(rootView: PolicyTextFieldHarness(model: model)
+                    .environment(\.dynamicTypeSize, textSize).frame(width: width))
+                let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 600))
+                window.rootViewController = host
+                window.makeKeyAndVisible()
+                defer { window.endEditing(true); window.isHidden = true }
+                var actual: IChartTypedUITextField?
+                try await waitForInputUpdate {
+                    host.view.layoutIfNeeded()
+                    actual = self.descendants(host.view).compactMap { $0 as? IChartTypedUITextField }.first
+                    return actual?.bounds.isEmpty == false
+                }
+                let field = try XCTUnwrap(actual)
+                XCTAssertEqual(field.inputPolicy, .keyboardOnly)
+                XCTAssertNil(field.rightView)
+                XCTAssertEqual(field.rightViewMode, .never)
+                XCTAssertFalse(field.inputModeControls.isDescendant(of: field))
+                XCTAssertTrue(field.inputModeControls.isHidden)
+                XCTAssertTrue(field.inputModeControls.accessibilityElementsHidden)
+                XCTAssertEqual(field.bounds.width, width, accuracy: 1)
+                XCTAssertGreaterThanOrEqual(field.bounds.height, 44)
+                let font = try XCTUnwrap(field.font)
+                XCTAssertLessThanOrEqual(field.bounds.height, max(44, ceil(font.lineHeight) + 17),
+                    "Keyboard-only compact input keeps its single native line at larger text sizes")
+                let native = UITextField(frame: field.bounds)
+                native.font = field.font
+                native.borderStyle = field.borderStyle
+                native.clearButtonMode = .never
+                XCTAssertEqual(field.editingRect(forBounds: field.bounds), native.editingRect(forBounds: native.bounds),
+                    "Removing Scribble must reclaim the complete native editing rectangle")
+                XCTAssertTrue(field.isEnabled)
+                XCTAssertTrue(field.isUserInteractionEnabled)
+
+                let scribble = try XCTUnwrap(field.interactions.compactMap { $0 as? UIScribbleInteraction }.first)
+                let point = CGPoint(x: field.bounds.maxX - 10, y: field.bounds.midY)
+                field.scribbleModeButton.sendActions(for: .touchUpInside)
+                field.prepareScribble(at: point)
+                XCTAssertFalse(field.isFirstResponder, "A disallowed mode request must not open or arm input")
+                XCTAssertFalse(field.isScribbleEnabled)
+                XCTAssertFalse(field.isScribblePrepared)
+                XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: point), false)
+                try assertBodyTapEligible(in: field, at: point, touchType: .direct)
+                try assertBodyTapEligible(in: field, at: point, touchType: .pencil)
+                try dispatchDirectTap(to: field, at: point)
+                try await waitForFocus(field)
+                XCTAssertTrue(field.isFirstResponder)
+                XCTAssertNil(field.inputView)
+                XCTAssertEqual(model.keyboardRequests, 1)
+                XCTAssertEqual(model.text, "Cmaj7", "The initiating tap cannot insert punctuation or replace the draft")
+                try setSelection(1..<5, in: field)
+                field.insertText("7")
+                try await waitForInputUpdate { model.text == "C7" }
+                XCTAssertEqual(field.text, "C7", "Native selection replacement remains available to keyboard input")
+                XCTAssertEqual(field.returnKeyType, .search)
+                XCTAssertEqual(field.delegate?.textFieldShouldReturn?(field), false)
+                XCTAssertEqual(model.submitted, "C7")
+                XCTAssertTrue(field.isFirstResponder, "The submit callback keeps its established focus behavior")
+                XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: point), false)
+            }
+        }
+    }
+
+    func testFieldPolicyChangeDuringScribbleKeepsTheDraftSelectionAndEditingSession() async throws {
+        let context = try XCTUnwrap(UITextInputContext.current())
+        let priorExpectation = context.isPencilInputExpected
         let model = TextFieldModel()
-        let host = UIHostingController(rootView: SearchFieldHarness(model: model))
+        model.text = "Cmaj7 / E"
+        let host = UIHostingController(rootView: PolicyTextFieldHarness(model: model).frame(width: 360))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 820, height: 600))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.endEditing(true); window.isHidden = true; context.isPencilInputExpected = priorExpectation }
+        var actual: IChartTypedUITextField?
+        try await waitForInputUpdate {
+            host.view.layoutIfNeeded()
+            actual = self.descendants(host.view).compactMap { $0 as? IChartTypedUITextField }.first
+            return actual?.bounds.isEmpty == false
+        }
+        let field = try XCTUnwrap(actual)
+        XCTAssertEqual(field.inputPolicy, .keyboardAndScribble, "Existing Header/cue inputs retain their default policy")
+        let typingAccessory = try XCTUnwrap(field.inputAccessoryView)
+        let scribble = try XCTUnwrap(field.interactions.compactMap { $0 as? UIScribbleInteraction }.first)
+        let point = CGPoint(x: 12, y: field.bounds.midY)
+        field.scribbleModeButton.sendActions(for: .touchUpInside)
+        field.prepareScribble(at: point)
+        try await waitForFocus(field)
+        XCTAssertTrue(field.isScribblePrepared)
+        XCTAssertNotNil(field.inputView)
+        XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: point), true)
+        try setSelection(1..<5, in: field)
+        let session = TypedEditingSessionProbe(input: field)
+
+        model.inputPolicy = .keyboardOnly
+        try await waitForInputUpdate { field.inputPolicy == .keyboardOnly }
+        XCTAssertTrue(field.isFirstResponder)
+        XCTAssertEqual(session.began, 0)
+        XCTAssertEqual(session.ended, 0)
+        XCTAssertEqual(field.text, "Cmaj7 / E")
+        XCTAssertEqual(model.text, "Cmaj7 / E")
+        try assertSelection(1..<5, in: field)
+        XCTAssertNil(field.inputView)
+        XCTAssertTrue(field.inputAccessoryView === typingAccessory)
+        XCTAssertNil(field.rightView)
+        XCTAssertFalse(field.inputModeControls.isDescendant(of: field))
+        XCTAssertFalse(field.isScribbleEnabled)
+        XCTAssertFalse(field.isScribblePrepared)
+        XCTAssertFalse(context.isPencilInputExpected)
+        scribble.delegate?.scribbleInteractionWillBeginWriting?(scribble)
+        field.scribbleModeButton.sendActions(for: .touchUpInside)
+        field.prepareScribble(at: point)
+        XCTAssertFalse(context.isPencilInputExpected, "Rejected callbacks cannot restore handwriting intent")
+        XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: point), false)
+        try assertSelection(1..<5, in: field)
+
+        model.inputPolicy = .keyboardAndScribble
+        try await waitForInputUpdate { field.inputPolicy == .keyboardAndScribble && field.rightView != nil }
+        XCTAssertTrue(field.isFirstResponder)
+        XCTAssertFalse(field.isScribbleEnabled, "Re-enabling the choice must keep Keyboard selected until requested")
+        XCTAssertTrue(field.rightView === field.inputModeControls)
+        XCTAssertFalse(field.inputModeControls.isHidden)
+        XCTAssertFalse(field.inputModeControls.accessibilityElementsHidden)
+        try assertSelection(1..<5, in: field)
+        field.scribbleModeButton.sendActions(for: .touchUpInside)
+        XCTAssertTrue(field.isScribbleEnabled)
+        XCTAssertNotNil(field.inputView)
+        XCTAssertEqual(session.began, 0)
+        XCTAssertEqual(session.ended, 0)
+    }
+
+    func testTextViewPolicyChangeDuringScribbleRestoresWidthAndKeepsNativeSelectionAndReturn() async throws {
+        let context = try XCTUnwrap(UITextInputContext.current())
+        let priorExpectation = context.isPencilInputExpected
+        let model = TextViewModel()
+        model.text = "Verse\nKeep this text"
+        let host = UIHostingController(rootView: TextViewHarness(model: model).frame(width: 360))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 820, height: 600))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.endEditing(true); window.isHidden = true; context.isPencilInputExpected = priorExpectation }
+        var actual: IChartTypedUITextView?
+        try await waitForInputUpdate {
+            host.view.layoutIfNeeded()
+            actual = self.descendants(host.view).compactMap { $0 as? IChartTypedUITextView }.first
+            return actual?.bounds.isEmpty == false
+        }
+        let view = try XCTUnwrap(actual)
+        XCTAssertEqual(view.inputPolicy, .keyboardAndScribble)
+        let originalFrame = view.frame
+        let typingAccessory = try XCTUnwrap(view.inputAccessoryView)
+        let scribble = try XCTUnwrap(view.interactions.compactMap { $0 as? UIScribbleInteraction }.first)
+        let point = CGPoint(x: 12, y: 12)
+        view.scribbleModeButton.sendActions(for: .touchUpInside)
+        view.prepareScribble(at: point)
+        try await waitForInputUpdate { view.isFirstResponder }
+        XCTAssertTrue(view.isScribblePrepared)
+        try setSelection(0..<5, in: view)
+        let session = TypedEditingSessionProbe(input: view)
+
+        model.inputPolicy = .keyboardOnly
+        try await waitForInputUpdate { view.inputPolicy == .keyboardOnly }
+        view.layoutIfNeeded()
+        XCTAssertEqual(view.frame, originalFrame)
+        XCTAssertEqual(view.textContainerInset.right, 5)
+        XCTAssertFalse(view.inputModeControls.isDescendant(of: view))
+        XCTAssertTrue(view.inputModeControls.isHidden)
+        XCTAssertNil(view.inputView)
+        XCTAssertTrue(view.inputAccessoryView === typingAccessory)
+        XCTAssertTrue(view.isFirstResponder)
+        XCTAssertTrue(view.isEditable)
+        XCTAssertTrue(view.isSelectable)
+        XCTAssertTrue(view.isUserInteractionEnabled)
+        XCTAssertEqual(session.began, 0)
+        XCTAssertEqual(session.ended, 0)
+        XCTAssertEqual(model.text, "Verse\nKeep this text")
+        try assertSelection(0..<5, in: view)
+        view.prepareScribble(at: point)
+        view.scribbleModeButton.sendActions(for: .touchUpInside)
+        scribble.delegate?.scribbleInteractionWillBeginWriting?(scribble)
+        XCTAssertFalse(view.isScribbleEnabled)
+        XCTAssertFalse(context.isPencilInputExpected)
+        XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: point), false)
+        view.insertText("Bridge")
+        view.insertText("\n")
+        try await waitForInputUpdate { model.text == "Bridge\n\nKeep this text" }
+        XCTAssertTrue(view.isFirstResponder)
+        XCTAssertEqual(session.began, 0)
+        XCTAssertEqual(session.ended, 0)
+
+        model.inputPolicy = .keyboardAndScribble
+        try await waitForInputUpdate { view.inputPolicy == .keyboardAndScribble }
+        view.layoutIfNeeded()
+        XCTAssertTrue(view.inputModeControls.isDescendant(of: view))
+        XCTAssertEqual(view.textContainerInset.right, view.inputModeControls.intrinsicContentSize.width + 5)
+        XCTAssertFalse(view.isScribbleEnabled)
+        XCTAssertEqual(model.text, "Bridge\n\nKeep this text")
+
+        model.inputPolicy = .keyboardOnly
+        try await waitForInputUpdate { view.inputPolicy == .keyboardOnly }
+        XCTAssertTrue(view.resignFirstResponder())
+        let trailingPoint = CGPoint(x: view.bounds.maxX - 10, y: 12)
+        try assertBodyTapEligible(in: view, at: trailingPoint, touchType: .direct)
+        try assertBodyTapEligible(in: view, at: trailingPoint, touchType: .pencil)
+        try dispatchDirectTap(to: view, at: trailingPoint)
+        try await waitForInputUpdate { view.isFirstResponder }
+        XCTAssertNil(view.inputView)
+        XCTAssertFalse(view.isScribbleEnabled)
+        XCTAssertEqual(view.text, "Bridge\n\nKeep this text")
+    }
+
+    func testKeyboardOnlyPolicyCannotArmOrFocusAnInactiveNativeInput() throws {
+        let field = IChartTypedUITextField(frame: CGRect(x: 0, y: 0, width: 280, height: 44))
+        let view = IChartTypedUITextView(frame: CGRect(x: 0, y: 0, width: 280, height: 100), textContainer: nil)
+        field.text = "Keep field"
+        view.text = "Keep view"
+        field.scribbleModeButton.sendActions(for: .touchUpInside)
+        XCTAssertTrue(field.isScribbleEnabled)
+        field.inputPolicy = .keyboardOnly
+        view.inputPolicy = .keyboardOnly
+        for input in [field as UIView, view as UIView] {
+            XCTAssertFalse(input.isFirstResponder)
+            XCTAssertTrue(input.isUserInteractionEnabled)
+        }
+        field.prepareScribble(at: CGPoint(x: 8, y: 8))
+        view.prepareScribble(at: CGPoint(x: 8, y: 8))
+        field.scribbleModeButton.sendActions(for: .touchUpInside)
+        view.scribbleModeButton.sendActions(for: .touchUpInside)
+        XCTAssertFalse(field.isScribbleEnabled)
+        XCTAssertFalse(view.isScribbleEnabled)
+        XCTAssertFalse(field.isFirstResponder)
+        XCTAssertFalse(view.isFirstResponder)
+        XCTAssertNil(field.inputView)
+        XCTAssertNil(view.inputView)
+        XCTAssertEqual(field.text, "Keep field")
+        XCTAssertEqual(view.text, "Keep view")
+    }
+
+    func testDefaultDualModeFieldAcceptsFirstKeyboardActionAndKeepsFocusWhileSiblingChanges() async throws {
+        let model = TextFieldModel()
+        let host = UIHostingController(rootView: DualModeFieldHarness(model: model))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 820, height: 1180))
         window.rootViewController = host
         window.makeKeyAndVisible()
@@ -22,11 +264,11 @@ final class TypedTextInputTests: XCTestCase {
         XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: writePoint), false)
         field.requestKeyboard()
         try await waitForFocus(field)
-        XCTAssertTrue((field.text ?? "").isEmpty, "Focusing the search field must leave the query empty")
+        XCTAssertTrue((field.text ?? "").isEmpty, "Focusing the generic dual-mode field must leave its text empty")
         field.insertText("Autumn.")
         try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertTrue(field.isFirstResponder)
-        XCTAssertEqual(model.text, "Autumn.", "Intentional keyboard punctuation must reach the query")
+        XCTAssertEqual(model.text, "Autumn.", "Intentional keyboard punctuation must reach the native text binding")
         XCTAssertEqual(field.returnKeyType, .search)
         XCTAssertEqual(field.delegate?.textFieldShouldReturn?(field), false)
         XCTAssertEqual(model.submitted, "Autumn.")
@@ -42,7 +284,7 @@ final class TypedTextInputTests: XCTestCase {
         try await waitForFocus(field)
         XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: writePoint), true)
         XCTAssertNotNil(field.inputView, "Scribble must keep the software keyboard closed")
-        XCTAssertEqual(model.text, "Autumn.", "The first Pencil tap prepares the field without editing the query")
+        XCTAssertEqual(model.text, "Autumn.", "The first Pencil tap prepares the field without editing its text")
         XCTAssertEqual(field.bounds.size, originalSize)
 
         field.keyboardModeButton.sendActions(for: .touchUpInside)
@@ -52,8 +294,8 @@ final class TypedTextInputTests: XCTestCase {
         XCTAssertEqual(model.text, "Autumn.")
     }
 
-    func testCompactSearchFitsOneLineInPortraitAndLandscapeAtDynamicTypeSizes() async throws {
-        let draft = String(repeating: "A very long search query ", count: 20)
+    func testCompactDualModeFieldFitsOneLineInPortraitAndLandscapeAtDynamicTypeSizes() async throws {
+        let draft = String(repeating: "A very long editable value ", count: 20)
         let portrait = CGSize(width: 260, height: 450)
         let landscape = CGSize(width: 450, height: 260)
         for viewport in [portrait, landscape] {
@@ -67,7 +309,7 @@ final class TypedTextInputTests: XCTestCase {
     private func compactFieldSize(viewport: CGSize, textSize: DynamicTypeSize, draft: String) async throws -> CGSize {
         let model = TextFieldModel()
         model.text = draft
-        let host = UIHostingController(rootView: SearchFieldHarness(model: model)
+        let host = UIHostingController(rootView: DualModeFieldHarness(model: model)
             .dynamicTypeSize(textSize)
             .frame(width: viewport.width, height: viewport.height, alignment: .top))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 820, height: 1_180))
@@ -86,11 +328,11 @@ final class TypedTextInputTests: XCTestCase {
         field.layoutIfNeeded()
         let frame = field.convert(field.bounds, to: host.view)
         XCTAssertEqual(frame.width, viewport.width, accuracy: 1,
-            "A long query must use the parent's width instead of expanding the field")
+            "Long text must use the parent's width instead of expanding the field")
         XCTAssertEqual(field.text, draft)
         let font = try XCTUnwrap(field.font)
         XCTAssertLessThanOrEqual(frame.height, max(44, ceil(font.lineHeight) + 17),
-            "The field's height must fit one editable line, not the parent height or the length of the query")
+            "The field's height must fit one editable line, not the parent height or the length of its text")
         assertModeButtons(keyboard: field.keyboardModeButton, scribble: field.scribbleModeButton,
             in: field, scribbleSelected: false)
         let editable = field.editingRect(forBounds: field.bounds)
@@ -293,6 +535,7 @@ final class TypedTextInputTests: XCTestCase {
     }
 
     func testHeaderTapsAndNextFocusTypedFieldsWithoutApplyingDraft() async throws {
+        let keyboardTransition = HeaderKeyboardTransitionProbe()
         let context = try XCTUnwrap(UITextInputContext.current())
         let originalExpectation = context.isPencilInputExpected
         var chart = Chart.draft(title: "Original title")
@@ -302,7 +545,10 @@ final class TypedTextInputTests: XCTestCase {
             .first { $0.activationState == .foregroundActive })
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 820, height: 1180)
+        // A scene-owned input window must use its actual scene geometry.
+        // Shrinking UIWindow's frame alone does not simulate a smaller scene:
+        // UIKit still places its keyboard and adaptive sheet in that scene.
+        window.frame = scene.coordinateSpace.bounds
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer {
@@ -328,6 +574,10 @@ final class TypedTextInputTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertTrue(window.isKeyWindow, "The header's owning scene window must be key for real input presentation")
+        XCTAssertEqual(window.frame, scene.coordinateSpace.bounds,
+            "The Header input window and native keyboard must share one scene coordinate space")
+        XCTAssertEqual(window.bounds.size, scene.coordinateSpace.bounds.size,
+            "Constrain Header content separately when testing a narrow viewport")
         let presented = try XCTUnwrap(host.presentedViewController,
             "Exercise Header in a sheet, matching its editor presentation")
         XCTAssertTrue(presented.view.window === window, "The header sheet must belong to its focused test window")
@@ -386,6 +636,8 @@ final class TypedTextInputTests: XCTestCase {
         captureHeaderDiagnostics(window)
         let titleScribble = try XCTUnwrap(title.interactions.compactMap { $0 as? UIScribbleInteraction }.first)
         let composerScribble = try XCTUnwrap(composer.interactions.compactMap { $0 as? UIScribbleInteraction }.first)
+        try await waitForHeaderGeometryToSettle(window, presented: presented, fields: fields, keyboard: keyboardTransition)
+        captureHeaderGeometry(window, presented: presented, fields: fields, name: "Header settled baseline")
         let titleFrame = title.convert(title.bounds, to: window)
         let writePoint = CGPoint(x: 10, y: 10)
         try assertPencilTapIsEligible(in: title, at: writePoint)
@@ -405,6 +657,7 @@ final class TypedTextInputTests: XCTestCase {
         XCTAssertNotNil(title.inputView, "Scribble focus must suppress the software keyboard")
         XCTAssertNil(title.inputAccessoryView, "Scribble focus must also hide the typing toolbar")
         XCTAssertEqual(title.text, "Typed draft", "Preparation must not insert a stray mark")
+        captureHeaderGeometry(window, presented: presented, fields: fields, name: "Header prepared Scribble")
         let preparedFrame = title.convert(title.bounds, to: window)
         XCTAssertEqual(preparedFrame, titleFrame, "Getting ready for Pencil writing must not move the header")
         XCTAssertEqual(titleScribble.delegate?.scribbleInteraction?(titleScribble, shouldBeginAt: writePoint), true)
@@ -515,13 +768,48 @@ final class TypedTextInputTests: XCTestCase {
     }
 
     private func assertPencilTapIsEligible(in input: UIView, at point: CGPoint) throws {
-        let tap = try XCTUnwrap(input.gestureRecognizers?.first { $0 is UITapGestureRecognizer && $0.delegate === input })
-        let pencil = NSNumber(value: UITouch.TouchType.pencil.rawValue)
-        let touch = TextInputPencilTouch(point: point, input: input)
-        let acceptsPencil = tap.allowedTouchTypes.contains(pencil)
-            && tap.delegate?.gestureRecognizer?(tap, shouldReceive: touch) != false
-        XCTAssertTrue(acceptsPencil, "The field body must accept Pencil taps in either input mode")
+        try assertBodyTapEligible(in: input, at: point, touchType: .pencil)
     }
+
+    private func assertBodyTapEligible(in input: UIView, at point: CGPoint, touchType: UITouch.TouchType) throws {
+        let tap = try XCTUnwrap(input.gestureRecognizers?.first { $0 is UITapGestureRecognizer && $0.delegate === input })
+        let inputType = NSNumber(value: touchType.rawValue)
+        let touch = TextInputPencilTouch(point: point, input: input, touchType: touchType)
+        let acceptsTap = tap.allowedTouchTypes.contains(inputType)
+            && tap.delegate?.gestureRecognizer?(tap, shouldReceive: touch) != false
+        XCTAssertTrue(acceptsTap, "The field body must accept \(touchType) taps in the selected input policy")
+    }
+
+    private func dispatchDirectTap(to input: UIView, at point: CGPoint) throws {
+        let tap = TypedTextDirectTap(point: point, input: input)
+        XCTAssertTrue(UIApplication.shared.sendAction(NSSelectorFromString("directTap:"), to: input, from: tap, for: nil),
+            "Dispatch the native control's installed tap action without injecting text")
+    }
+
+    private func waitForInputUpdate(_ condition: () -> Bool) async throws {
+        for _ in 0..<40 {
+            await Task.yield()
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTFail("Native text input did not apply its policy update")
+        throw InputPolicyFailure.didNotSettle
+    }
+
+    private func setSelection(_ range: Range<Int>, in input: any UITextInput) throws {
+        let start = try XCTUnwrap(input.position(from: input.beginningOfDocument, offset: range.lowerBound))
+        let end = try XCTUnwrap(input.position(from: input.beginningOfDocument, offset: range.upperBound))
+        input.selectedTextRange = input.textRange(from: start, to: end)
+    }
+
+    private func assertSelection(_ range: Range<Int>, in input: any UITextInput,
+        file: StaticString = #filePath, line: UInt = #line) throws {
+        let selection = try XCTUnwrap(input.selectedTextRange, file: file, line: line)
+        XCTAssertEqual(input.offset(from: input.beginningOfDocument, to: selection.start), range.lowerBound, file: file, line: line)
+        XCTAssertEqual(input.offset(from: input.beginningOfDocument, to: selection.end), range.upperBound, file: file, line: line)
+    }
+
+    private enum InputPolicyFailure: Error { case didNotSettle }
 
     private func assertModeButtons(keyboard: UIButton, scribble: UIButton, in field: UIView,
         scribbleSelected: Bool, file: StaticString = #filePath, line: UInt = #line) {
@@ -542,6 +830,49 @@ final class TypedTextInputTests: XCTestCase {
     private func waitForFocus(_ field: UITextField) async throws {
         for _ in 0..<20 where !field.isFirstResponder { try await Task.sleep(nanoseconds: 50_000_000) }
         try await Task.sleep(nanoseconds: 100_000_000)
+    }
+    private func headerGeometry(_ window: UIWindow, presented: UIViewController,
+        fields: [IChartTypedUITextField]) -> HeaderGeometrySample {
+        let scrolls = descendants(presented.view).compactMap { $0 as? UIScrollView }
+        return HeaderGeometrySample(isKey: window.isKeyWindow,
+            windowBounds: window.bounds,
+            sceneBounds: window.windowScene?.coordinateSpace.bounds,
+            sheetFrame: presented.view.convert(presented.view.bounds, to: window),
+            fieldFrames: fields.map { $0.convert($0.bounds, to: window) },
+            scrollInsets: scrolls.map(\.adjustedContentInset),
+            scrollMetrics: scrolls.flatMap { scroll in
+                [scroll.convert(scroll.bounds, to: window),
+                 CGRect(origin: scroll.contentOffset, size: scroll.contentSize),
+                 scroll.layer.presentation()?.bounds ?? scroll.bounds]
+            }, keyboardFrame: window.keyboardLayoutGuide.layoutFrame)
+    }
+    private func waitForHeaderGeometryToSettle(_ window: UIWindow, presented: UIViewController,
+        fields: [IChartTypedUITextField], keyboard: HeaderKeyboardTransitionProbe) async throws {
+        var previous: HeaderGeometrySample?
+        var stable = 0
+        for _ in 0..<40 {
+            window.layoutIfNeeded()
+            let sample = headerGeometry(window, presented: presented, fields: fields)
+            let ready = sample.isKey && !fields.contains(where: \.isFirstResponder)
+                && !keyboard.transitionInFlight && !presented.isBeingPresented
+                && !presented.isBeingDismissed && presented.transitionCoordinator == nil
+            stable = ready && sample == previous ? stable + 1 : 0
+            if stable >= 3 { return }
+            previous = sample
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        captureHeaderGeometry(window, presented: presented, fields: fields, name: "Header unsettled baseline")
+        XCTFail("Keyboard dismissal and sheet/Form geometry must settle before the Header baseline is recorded")
+        throw InputPolicyFailure.didNotSettle
+    }
+    private func captureHeaderGeometry(_ window: UIWindow, presented: UIViewController,
+        fields: [IChartTypedUITextField], name: String) {
+        let policy = "pageSizing=\(String(describing: presented.sheetPresentationController?.prefersPageSizing)); preferredContentSize=\(presented.preferredContentSize)"
+        let attachment = XCTAttachment(string: String(describing: headerGeometry(window, presented: presented, fields: fields))
+            + "\n" + policy)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
     private func captureHeaderDiagnostics(_ window: UIWindow) {
         let hierarchy = XCTAttachment(string: viewHierarchy(window))
@@ -567,18 +898,60 @@ final class TypedTextInputTests: XCTestCase {
     private func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
 }
 
+private struct HeaderGeometrySample: Equatable {
+    let isKey: Bool
+    let windowBounds: CGRect
+    let sceneBounds: CGRect?
+    let sheetFrame: CGRect
+    let fieldFrames: [CGRect]
+    let scrollInsets: [UIEdgeInsets]
+    let scrollMetrics: [CGRect]
+    let keyboardFrame: CGRect
+}
+
+@MainActor
+private final class HeaderKeyboardTransitionProbe: NSObject {
+    private(set) var transitionInFlight = false
+
+    override init() {
+        super.init()
+        for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillTransition), name: name, object: nil)
+        }
+        for name in [UIResponder.keyboardDidChangeFrameNotification, UIResponder.keyboardDidHideNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardDidTransition), name: name, object: nil)
+        }
+    }
+    deinit { NotificationCenter.default.removeObserver(self) }
+    @objc private func keyboardWillTransition() { transitionInFlight = true }
+    @objc private func keyboardDidTransition() { transitionInFlight = false }
+}
+
 @MainActor
 private final class TextInputPencilTouch: UITouch {
     let point: CGPoint
     let input: UIView
+    let touchType: UITouch.TouchType
 
-    init(point: CGPoint, input: UIView) {
+    init(point: CGPoint, input: UIView, touchType: UITouch.TouchType = .pencil) {
         self.point = point
         self.input = input
+        self.touchType = touchType
         super.init()
     }
 
-    override var type: UITouch.TouchType { .pencil }
+    override var type: UITouch.TouchType { touchType }
+    override func location(in view: UIView?) -> CGPoint { input.convert(point, to: view) }
+}
+
+@MainActor
+private final class TypedTextDirectTap: UITapGestureRecognizer {
+    let point: CGPoint
+    let input: UIView
+    init(point: CGPoint, input: UIView) {
+        self.point = point; self.input = input
+        super.init(target: nil, action: nil)
+    }
     override func location(in view: UIView?) -> CGPoint { input.convert(point, to: view) }
 }
 
@@ -615,12 +988,13 @@ private struct HeaderPresentationHarness: View {
 @MainActor
 private final class TextViewModel: ObservableObject {
     @Published var text = ""
+    @Published var inputPolicy: IChartTextInputPolicy = .keyboardAndScribble
 }
 
 private struct TextViewHarness: View {
     @ObservedObject var model: TextViewModel
     var body: some View {
-        IChartTypedTextView(text: $model.text).frame(height: 100)
+        IChartTypedTextView(text: $model.text, inputPolicy: model.inputPolicy).frame(height: 100)
     }
 }
 
@@ -629,13 +1003,26 @@ private final class TextFieldModel: ObservableObject {
     @Published var text = ""
     @Published var focused = false
     @Published var submitted = ""
+    @Published var inputPolicy: IChartTextInputPolicy = .keyboardAndScribble
+    var keyboardRequests = 0
 }
 
-private struct SearchFieldHarness: View {
+private struct PolicyTextFieldHarness: View {
+    @ObservedObject var model: TextFieldModel
+    var body: some View {
+        IChartTypedTextField(placeholder: "Search", text: $model.text, isFocused: $model.focused,
+            returnKeyType: .search, inputPolicy: model.inputPolicy, compact: true,
+            onKeyboardRequested: { model.keyboardRequests += 1 },
+            onSubmit: { model.submitted = model.text })
+    }
+}
+
+/// Reusable dual-mode input fixture; app search fields use keyboardOnly.
+private struct DualModeFieldHarness: View {
     @ObservedObject var model: TextFieldModel
     var body: some View {
         VStack {
-            IChartTypedTextField(placeholder: "Search charts", text: $model.text,
+            IChartTypedTextField(placeholder: "Typed filter", text: $model.text,
                 returnKeyType: .search, compact: true, onSubmit: { model.submitted = model.text })
             if !model.text.isEmpty { Text("Results for \(model.text)").lineLimit(1) }
         }

@@ -118,11 +118,20 @@ extension Chart {
     }
 
     mutating func setStaffSystemDensity(_ density: StaffSystemDensity) {
-        guard staffSystemDensity != density else {
+        guard staffSystemDensity != density || customSystemSpacingScale != nil else {
             return
         }
 
         staffSystemDensity = density
+        customSystemSpacingScale = nil
+        updatedAt = .now
+    }
+
+    mutating func setCustomSystemSpacingScale(_ scale: Double) {
+        guard scale.isFinite else { return }
+        let normalized = ChartCustomSystemSpacing.clamp(scale)
+        guard customSystemSpacingScale != normalized else { return }
+        customSystemSpacingScale = normalized
         updatedAt = .now
     }
 
@@ -4344,12 +4353,52 @@ extension Chart {
             .min()
     }
 
+    /// Capture provenance before a structural rebuild. Positional templates
+    /// cannot carry this intent: an inserted/deleted row can shift their index.
+    private struct ImportedFullRowWidthInheritance {
+        var sourceRowByMeasureID: [UUID: UUID] = [:]
+        var importedSourceRowIDs: Set<UUID> = []
+        var paperTrailingInsetBySourceRowID: [UUID: Double] = [:]
+
+        init(systems: [ChartSystem]) {
+            for system in systems {
+                if system.usesImportedFullRowWidth == true { importedSourceRowIDs.insert(system.id) }
+                if let inset = system.paperTrailingInset { paperTrailingInsetBySourceRowID[system.id] = inset }
+                for measure in system.measures { sourceRowByMeasureID[measure.id] = system.id }
+            }
+        }
+
+        func paperTrailingInset(for measures: [Measure]) -> Double? {
+            let owners = Set(measures.compactMap { sourceRowByMeasureID[$0.id] })
+            guard !owners.isEmpty else { return nil }
+            let values = Set(owners.compactMap { paperTrailingInsetBySourceRowID[$0] })
+            guard values.count == 1, owners.allSatisfy({ paperTrailingInsetBySourceRowID[$0] != nil }) else {
+                return nil
+            }
+            return values.first
+        }
+
+        func intent(for measures: [Measure]) -> Bool? {
+            var sourceRowID: UUID?
+            for measure in measures {
+                // Newly inserted measures can join their existing imported row.
+                // A wholly new row has no known owner and remains unmarked.
+                guard let owner = sourceRowByMeasureID[measure.id] else { continue }
+                guard importedSourceRowIDs.contains(owner),
+                      sourceRowID == nil || sourceRowID == owner else { return nil }
+                sourceRowID = owner
+            }
+            return sourceRowID == nil ? nil : true
+        }
+    }
+
     private mutating func rebuildSystems(
         using flattenedMeasures: [Measure],
         forcedBreakStartIDsOverride: Set<UUID>? = nil,
         pageBreakStartIDsOverride: Set<UUID>? = nil
     ) {
         ensureInitialSystem()
+        let importedRowWidthInheritance = ImportedFullRowWidthInheritance(systems: systems)
 
         let systemTemplates = systems.map {
             (
@@ -4384,7 +4433,8 @@ extension Chart {
                 systemTemplates: systemTemplates,
                 forcedBreakStartIDs: forcedBreakStartIDs,
                 pageBreakStartIDs: pageBreakStartIDs,
-                measureCap: layoutStyle == .simpleChordSheet ? simpleSystemMeasureCap : nil
+                measureCap: layoutStyle == .simpleChordSheet ? simpleSystemMeasureCap : nil,
+                importedRowWidthInheritance: importedRowWidthInheritance
             )
             return
         }
@@ -4450,7 +4500,9 @@ extension Chart {
                     spacingMode: template.1,
                     lineBreakRule: lineBreakRule,
                     startsNewPage: startsNewPage,
-                    measures: measuresChunk
+                    measures: measuresChunk,
+                    usesImportedFullRowWidth: importedRowWidthInheritance.intent(for: measuresChunk),
+                    paperTrailingInset: importedRowWidthInheritance.paperTrailingInset(for: measuresChunk)
                 )
             )
             cursor = chunkEnd
@@ -4498,7 +4550,8 @@ extension Chart {
         ],
         forcedBreakStartIDs: Set<UUID>,
         pageBreakStartIDs: Set<UUID>,
-        measureCap: Int?
+        measureCap: Int?,
+        importedRowWidthInheritance: ImportedFullRowWidthInheritance
     ) {
         let defaultSpacingMode = layoutStyle.profile.measureDefaults.systemSpacingMode
         var rebuiltSystems: [ChartSystem] = []
@@ -4524,7 +4577,9 @@ extension Chart {
                     spacingMode: template.1,
                     lineBreakRule: systemIndex == 0 ? .automatic : currentLineBreakRule,
                     startsNewPage: startsNewPage,
-                    measures: currentMeasures
+                    measures: currentMeasures,
+                    usesImportedFullRowWidth: importedRowWidthInheritance.intent(for: currentMeasures),
+                    paperTrailingInset: importedRowWidthInheritance.paperTrailingInset(for: currentMeasures)
                 )
             )
             currentMeasures = []

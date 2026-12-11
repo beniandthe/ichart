@@ -217,7 +217,7 @@ final class ChordInkReviewInputTests: XCTestCase {
             let scribble = try XCTUnwrap(field.interactions.compactMap { $0 as? UIScribbleInteraction }.first)
             XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: CGPoint(x: 10, y: 10)), false,
                            "Review opens with the field ready for tap-to-type")
-            assertKeyboardAndScribbleControls(in: field)
+            assertKeyboardOnlyField(in: field)
         }
         let reviewScroll = try XCTUnwrap(ancestorScrollView(of: first))
         let pencil = NSNumber(value: UITouch.TouchType.pencil.rawValue)
@@ -306,7 +306,7 @@ final class ChordInkReviewInputTests: XCTestCase {
         XCTAssertFalse(accepted)
     }
 
-    func testReviewScribbleFirstTapKeepsTheFieldStableAndRetainsItsDraft() async throws {
+    func testReviewKeyboardEntryKeepsTheFieldStableAndRetainsItsDraft() async throws {
         let batch = stationaryReviewBatch()
         let row = batch.confirmations[0]
         var drafts: [UUID: String] = [:]
@@ -314,23 +314,34 @@ final class ChordInkReviewInputTests: XCTestCase {
         let sheet = ChordInkBatchConfirmationSheetView(batch: batch,
             onAcceptAll: { acceptedTexts = $0 }, onClearAndRewrite: {},
             onEditedTextsChanged: { drafts = $0 })
-        try await assertStableScribbleEntry(sheet, placeholder: "Chord", initialText: "C", editedText: "Cmaj7")
-        XCTAssertEqual(drafts, [row.id: "Cmaj7"], "Scribble should change only the focused row")
+        try await assertStableKeyboardEntry(sheet, placeholder: "Chord", initialText: "C", editedText: "Cmaj7")
+        XCTAssertEqual(drafts, [row.id: "Cmaj7"], "Keyboard editing must change only the focused row")
         XCTAssertNil(acceptedTexts)
     }
 
-    func testChordEditScribbleFirstTapKeepsTheFieldStableWithoutSaving() async throws {
-        let chord = PendingChordCorrection(chordEventID: UUID(), measureID: UUID(), measureIndex: 0,
-            currentText: "C", rawInput: nil, candidateTexts: [], enharmonicChoiceTexts: [])
-        var acceptedText: String?
-        let sheet = ChordCorrectionSheetView(correction: chord,
-            onAcceptCandidate: { text, _ in acceptedText = text }, onCancel: {})
-        try await assertStableScribbleEntry(sheet, placeholder: "Type chord", initialText: "C", editedText: "G7")
-        XCTAssertNil(acceptedText)
+    func testChordEditKeyboardEntryKeepsDraftUntilExplicitCancelOrSave() async throws {
+        for action in ["Cancel", "Save"] {
+            let chord = PendingChordCorrection(chordEventID: UUID(), measureID: UUID(), measureIndex: 0,
+                currentText: "C", rawInput: nil, candidateTexts: [], enharmonicChoiceTexts: [])
+            var acceptedText: String?
+            var cancelCount = 0
+            let sheet = ChordCorrectionSheetView(correction: chord,
+                onAcceptCandidate: { text, _ in acceptedText = text }, onCancel: { cancelCount += 1 })
+            try await assertStableKeyboardEntry(sheet, placeholder: "Type chord", initialText: "C", editedText: "G7") { view in
+                XCTAssertNil(acceptedText, "Typing and Done must not apply the chord")
+                XCTAssertEqual(cancelCount, 0)
+                let button = try XCTUnwrap(self.descendants(view).compactMap { $0 as? PencilOnlyUIButton }
+                    .first { $0.accessibilityLabel == action })
+                XCTAssertTrue(button.isEnabled)
+                button.sendActions(for: .touchUpInside)
+            }
+            XCTAssertEqual(acceptedText, action == "Save" ? "G7" : nil)
+            XCTAssertEqual(cancelCount, action == "Cancel" ? 1 : 0)
+        }
     }
 
-    private func assertStableScribbleEntry<Content: View>(_ sheet: Content, placeholder: String,
-        initialText: String, editedText: String) async throws {
+    private func assertStableKeyboardEntry<Content: View>(_ sheet: Content, placeholder: String,
+        initialText: String, editedText: String, afterTyping: ((UIView) throws -> Void)? = nil) async throws {
         let host = UIHostingController(rootView: Color.clear.sheet(isPresented: .constant(true)) { sheet })
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 820, height: 1180))
         window.rootViewController = host
@@ -356,60 +367,62 @@ final class ChordInkReviewInputTests: XCTestCase {
         let scroll = try XCTUnwrap(ancestorScrollView(of: field))
         let scribble = try XCTUnwrap(field.interactions.compactMap { $0 as? UIScribbleInteraction }.first)
         let location = CGPoint(x: 12, y: field.bounds.midY)
-        assertKeyboardAndScribbleControls(in: field)
+        assertKeyboardOnlyField(in: field)
         XCTAssertEqual(field.text, initialText)
+        XCTAssertFalse(field.isFirstResponder, "Opening review must leave typing explicit")
+        field.prepareScribble(at: location)
+        XCTAssertFalse(field.isFirstResponder, "A retired Scribble entry path cannot start a chord-input session")
+        XCTAssertFalse(field.isScribblePrepared)
+        XCTAssertEqual(field.text, initialText)
+
+        let focusEvents = ReviewFocusEventRecorder(field: field)
+        field.requestKeyboard()
+        try await waitForFocus(field)
+        XCTAssertTrue(field.isFirstResponder)
+        XCTAssertNil(field.inputView, "Chord input must use the native keyboard")
+        XCTAssertNotNil(field.inputAccessoryView as? UIToolbar)
+        XCTAssertEqual(field.text, initialText, "Activating keyboard entry must not insert a mark")
+        // Opening the keyboard may resize the sheet. Measure subsequent input
+        // only after that intentional native transition has settled.
+        try await Task.sleep(nanoseconds: 300_000_000)
+        window.layoutIfNeeded()
         let originalFrame = field.convert(field.bounds, to: window)
         let originalViewport = scroll.convert(scroll.bounds, to: window)
         XCTAssertTrue(originalViewport.insetBy(dx: -1, dy: -1).contains(originalFrame))
-
-        field.scribbleModeButton.sendActions(for: .touchUpInside)
-        XCTAssertTrue(field.scribbleModeButton.accessibilityTraits.contains(.selected))
-        XCTAssertFalse(field.keyboardModeButton.accessibilityTraits.contains(.selected))
-        XCTAssertTrue(field.isScribbleEnabled)
-        XCTAssertFalse(field.isScribblePrepared)
-        XCTAssertFalse(field.isFirstResponder, "Selecting Scribble waits for a tap in the field")
-        XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: location), false)
-
-        let focusEvents = ReviewFocusEventRecorder(field: field)
-        // This enters the same preparation path as a Pencil tap. The
-        // Simulator has no native Apple Pencil handwriting to recognize.
-        field.prepareScribble(at: location)
-        XCTAssertTrue(field.isFirstResponder)
-        XCTAssertTrue(field.isScribblePrepared)
-        XCTAssertEqual(field.text, initialText, "The first tap must not insert a mark")
-        var fieldTravel: CGFloat = 0
-        var viewportTravel: CGFloat = 0
-        var largestKeyboardHeight: CGFloat = 0
-        for _ in 0..<24 {
-            window.layoutIfNeeded()
-            let frame = field.convert(field.bounds, to: window)
-            let viewport = scroll.convert(scroll.bounds, to: window)
-            fieldTravel = max(fieldTravel, abs(frame.minY - originalFrame.minY))
-            viewportTravel = max(viewportTravel, abs(viewport.height - originalViewport.height))
-            largestKeyboardHeight = max(largestKeyboardHeight, window.keyboardLayoutGuide.layoutFrame.height)
-            try await Task.sleep(nanoseconds: 16_000_000)
-        }
-        XCTAssertLessThanOrEqual(fieldTravel, 1.5, "Preparing Scribble must keep the text field in place")
-        XCTAssertLessThanOrEqual(viewportTravel, 1.5, "Preparing Scribble must keep the review viewport in place")
-        XCTAssertLessThanOrEqual(largestKeyboardHeight, 44, "Preparing Scribble must keep the software keyboard hidden")
-        XCTAssertNil(field.inputAccessoryView, "Scribble must not show the keyboard toolbar")
-        XCTAssertEqual(focusEvents.beginCount, 1)
-        XCTAssertEqual(focusEvents.endCount, 0)
-        XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: location), true,
-            "Writing can start after the field is prepared")
-        field.text = editedText
+        field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+        field.insertText(editedText)
         field.sendActions(for: .editingChanged)
         try await Task.sleep(nanoseconds: 100_000_000)
-        XCTAssertTrue(field.isFirstResponder)
-        XCTAssertTrue(field.isScribblePrepared)
-
-        field.keyboardModeButton.sendActions(for: .touchUpInside)
-        try await waitForFocus(field)
-        XCTAssertTrue(field.keyboardModeButton.accessibilityTraits.contains(.selected))
-        XCTAssertFalse(field.isScribbleEnabled)
         XCTAssertEqual(field.text, editedText)
-        XCTAssertEqual(focusEvents.beginCount, 1, "Changing mode must keep the existing editing session")
+        let caret = try XCTUnwrap(field.position(from: field.beginningOfDocument, offset: 2))
+        field.selectedTextRange = field.textRange(from: caret, to: caret)
+        field.requestKeyboard()
+        field.prepareScribble(at: location)
+        var fieldTravel: CGFloat = 0
+        var viewportTravel: CGFloat = 0
+        for _ in 0..<24 {
+            window.layoutIfNeeded()
+            fieldTravel = max(fieldTravel, abs(field.convert(field.bounds, to: window).minY - originalFrame.minY))
+            viewportTravel = max(viewportTravel, abs(scroll.convert(scroll.bounds, to: window).height - originalViewport.height))
+            try await Task.sleep(nanoseconds: 16_000_000)
+        }
+        XCTAssertLessThanOrEqual(fieldTravel, 1.5, "Editing an active chord field must not repeatedly move it")
+        XCTAssertLessThanOrEqual(viewportTravel, 1.5, "Editing an active chord field must keep its viewport stable")
+        XCTAssertTrue(field.isFirstResponder)
+        XCTAssertEqual(field.text, editedText)
+        let retainedSelection = try XCTUnwrap(field.selectedTextRange)
+        XCTAssertEqual(field.offset(from: field.beginningOfDocument, to: retainedSelection.start), 2)
+        XCTAssertEqual(field.offset(from: field.beginningOfDocument, to: retainedSelection.end), 2)
+        XCTAssertEqual(focusEvents.beginCount, 1)
         XCTAssertEqual(focusEvents.endCount, 0)
+        XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: location), false,
+            "Scribble must remain unavailable during keyboard editing")
+        assertKeyboardOnlyField(in: field)
+        try endTyping(field)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertFalse(field.isFirstResponder)
+        XCTAssertEqual(field.text, editedText, "Done must preserve the exact draft")
+        if let afterTyping { try afterTyping(try XCTUnwrap(host.presentedViewController?.view)) }
     }
 
     func testVisibleBatchEntryKeepsItsViewportAcrossRepeatedTypingAndUnchangedKeyboardNotification() async throws {
@@ -577,7 +590,7 @@ final class ChordInkReviewInputTests: XCTestCase {
         XCTAssertEqual(field.text, initialText)
         let scribble = try XCTUnwrap(field.interactions.compactMap { $0 as? UIScribbleInteraction }.first)
         XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: CGPoint(x: 10, y: 10)), false)
-        assertKeyboardAndScribbleControls(in: field)
+        assertKeyboardOnlyField(in: field)
         field.requestKeyboard()
         try await waitForFocus(field)
         XCTAssertTrue(field.isFirstResponder)
@@ -598,21 +611,25 @@ final class ChordInkReviewInputTests: XCTestCase {
         XCTAssertTrue(UIApplication.shared.sendAction(action, to: done.target, from: done, for: nil))
     }
 
-    private func assertKeyboardAndScribbleControls(in field: IChartTypedUITextField,
+    private func assertKeyboardOnlyField(in field: IChartTypedUITextField,
         file: StaticString = #filePath, line: UInt = #line) {
-        let keyboard = field.keyboardModeButton
-        let scribble = field.scribbleModeButton
-        XCTAssertEqual(field.rightViewMode, .always, file: file, line: line)
-        XCTAssertEqual(keyboard.accessibilityLabel, "Keyboard", file: file, line: line)
-        XCTAssertEqual(scribble.accessibilityLabel, "Scribble", file: file, line: line)
-        XCTAssertTrue(keyboard.accessibilityTraits.contains(.selected), file: file, line: line)
-        XCTAssertFalse(scribble.accessibilityTraits.contains(.selected), file: file, line: line)
-        let keyboardFrame = keyboard.convert(keyboard.bounds, to: field)
-        let scribbleFrame = scribble.convert(scribble.bounds, to: field)
-        XCTAssertGreaterThanOrEqual(keyboardFrame.width, 44, file: file, line: line)
-        XCTAssertGreaterThanOrEqual(scribbleFrame.width, 44, file: file, line: line)
-        XCTAssertEqual(keyboardFrame.midY, scribbleFrame.midY, accuracy: 1, file: file, line: line)
-        XCTAssertFalse(keyboardFrame.intersects(scribbleFrame), file: file, line: line)
+        XCTAssertEqual(field.inputPolicy, .keyboardOnly, file: file, line: line)
+        XCTAssertNil(field.rightView, "Chord fields must not reserve mode-control space", file: file, line: line)
+        XCTAssertEqual(field.rightViewMode, .never, file: file, line: line)
+        XCTAssertFalse(field.keyboardModeButton.isDescendant(of: field), file: file, line: line)
+        XCTAssertFalse(field.scribbleModeButton.isDescendant(of: field), file: file, line: line)
+        XCTAssertFalse(field.isScribbleEnabled, file: file, line: line)
+        XCTAssertFalse(field.isScribblePrepared, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(field.textRect(forBounds: field.bounds).maxX,
+            field.bounds.maxX - 20, "Removing mode controls must return the field width to editable text", file: file, line: line)
+        let scribble = field.interactions.compactMap { $0 as? UIScribbleInteraction }.first
+        XCTAssertNotNil(scribble, "The scoped delegate must explicitly refuse Scribble", file: file, line: line)
+        if let scribble {
+            for point in [CGPoint(x: 10, y: 10), CGPoint(x: field.bounds.maxX - 10, y: field.bounds.midY)] {
+                XCTAssertEqual(scribble.delegate?.scribbleInteraction?(scribble, shouldBeginAt: point), false,
+                    file: file, line: line)
+            }
+        }
     }
 
     private func ancestorScrollView(of view: UIView) -> UIScrollView? {

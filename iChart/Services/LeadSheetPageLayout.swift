@@ -1,5 +1,8 @@
 import CoreGraphics
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct LeadSheetPageLayout: Hashable {
     var pageBounds: CGRect
@@ -75,6 +78,10 @@ struct LeadSheetSystemLayout: Identifiable, Hashable {
     // Frozen, unresolved annotation geometry for a bounded drag projection.
     // This is view layout data, never part of the saved chart document.
     var annotationBaseLayout: LeadSheetSystemAnnotationBaseLayout? = nil
+    // Display-only ownership for bounded measure-number labels; never a
+    // spacing reservation or an ink/document coordinate-space change.
+    var measureNumberPaperFrame: CGRect? = nil
+    var measureNumberLabels: [LeadSheetMeasureNumberLayout]? = nil
 }
 
 struct LeadSheetSystemAnnotationBaseLayout: Hashable {
@@ -116,7 +123,7 @@ struct LeadSheetMeasureLayout: Identifiable, Hashable {
 
 extension LeadSheetMeasureLayout {
     var isPaperWritingPlaceholder: Bool {
-        usesPaperMeasureLayout && isOpen
+        usesPaperMeasureLayout && isOpen && (sourceMeasureID == nil || leadingBarline == nil)
     }
 
     func explicitPaperLeadingBarline(after previous: LeadSheetMeasureLayout?) -> BarlineType? {
@@ -326,6 +333,8 @@ struct LeadSheetChordLayout: Identifiable, Hashable {
     var usesManualDisplayScale: Bool
     var usesManualHorizontalScale: Bool
     var usesManualVisualPlacement: Bool
+    var usesAutomaticImportedFit: Bool
+    var importedFitNeedsMoreSpace: Bool
     var snapGuideTarget: CGPoint
 
     init(
@@ -342,6 +351,8 @@ struct LeadSheetChordLayout: Identifiable, Hashable {
         usesManualDisplayScale: Bool = false,
         usesManualHorizontalScale: Bool = false,
         usesManualVisualPlacement: Bool = false,
+        usesAutomaticImportedFit: Bool = false,
+        importedFitNeedsMoreSpace: Bool = false,
         snapGuideTarget: CGPoint
     ) {
         self.id = id
@@ -357,6 +368,8 @@ struct LeadSheetChordLayout: Identifiable, Hashable {
         self.usesManualDisplayScale = usesManualDisplayScale
         self.usesManualHorizontalScale = usesManualHorizontalScale
         self.usesManualVisualPlacement = usesManualVisualPlacement
+        self.usesAutomaticImportedFit = usesAutomaticImportedFit
+        self.importedFitNeedsMoreSpace = importedFitNeedsMoreSpace
         self.snapGuideTarget = snapGuideTarget
     }
 }
@@ -580,6 +593,13 @@ struct LeadSheetSelectableNote: Identifiable, Hashable {
 }
 
 enum LeadSheetPageLayoutEngine {
+    enum SystemSpacingResolution: Equatable {
+        case current
+        /// Reconstruct pre-default source geometry only. This deliberately
+        /// ignores custom spacing and uses the archived preset density.
+        case legacyPreset
+    }
+
     static func cueTextHorizontalOriginRange(
         for region: CueTextHorizontalPlacement.Region,
         measureID: UUID,
@@ -1138,6 +1158,12 @@ enum LeadSheetPageLayoutEngine {
 
     private struct VisualPolicy {
         let chart: Chart
+        let systemSpacingResolution: SystemSpacingResolution
+
+        init(chart: Chart, systemSpacingResolution: SystemSpacingResolution = .current) {
+            self.chart = chart
+            self.systemSpacingResolution = systemSpacingResolution
+        }
 
         var layoutStyle: ChartLayoutStyle {
             chart.layoutStyle
@@ -1146,6 +1172,44 @@ enum LeadSheetPageLayoutEngine {
         var metrics: LeadSheetEngravingMetrics {
             var metrics = chart.engravingPreset.layoutMetrics
             metrics.originalSystemHeight = metrics.systemHeight
+            if systemSpacingResolution == .current {
+                let custom = chart.resolvedSystemSpacingScale
+                let scale = CGFloat(custom)
+                // Keep chord typography and horizontal packing unchanged. The
+                // vertical bands have independent floors for fixed-size text,
+                // clefs and meters rather than clipping them at a raw scale.
+                if layoutStyle == .simpleChordSheet {
+                    metrics.customSimpleChordGridHeight = max(
+                        customSimpleChordMinimumGridHeight, metrics.simpleChordGridHeight * scale
+                    )
+                    let progress = CGFloat((custom - ChartCustomSystemSpacing.scaleRange.lowerBound)
+                        / (1 - ChartCustomSystemSpacing.scaleRange.lowerBound))
+                    metrics.simpleChordTopInset = custom < 1 ? 12 + 12 * progress : 24 * scale
+                }
+                metrics.chordBandHeight = max(36, metrics.chordBandHeight * scale)
+                metrics.staffLineSpacing = max(6, metrics.staffLineSpacing * scale)
+                let minimumCustomHeight: CGFloat
+                if layoutStyle == .simpleChordSheet {
+                    minimumCustomHeight = max(86,
+                        metrics.simpleChordTopInset + metrics.simpleChordGridHeight + 6)
+                } else {
+                    let staffTopOffset: CGFloat = layoutStyle == .rhythmSectionSheet ? 6 : 2
+                    minimumCustomHeight = max(86, ceil(
+                        metrics.chordBandHeight + staffTopOffset + metrics.staffLineSpacing * 4 + 14
+                    ))
+                }
+                metrics.systemHeight = max(minimumCustomHeight, metrics.systemHeight * scale)
+                if custom < 1 {
+                    // Spend whitespace before reducing the fixed-size content
+                    // bands. The compact endpoint reaches its actual 6pt gap.
+                    let progress = CGFloat((custom - ChartCustomSystemSpacing.scaleRange.lowerBound)
+                        / (1 - ChartCustomSystemSpacing.scaleRange.lowerBound))
+                    metrics.systemSpacing = 6 + (metrics.systemSpacing - 6) * progress
+                } else {
+                    metrics.systemSpacing *= scale
+                }
+                return metrics
+            }
             let minimumSystemHeight: CGFloat
             if layoutStyle == .simpleChordSheet {
                 minimumSystemHeight = 30 + metrics.simpleChordGridHeight
@@ -1167,6 +1231,28 @@ enum LeadSheetPageLayoutEngine {
             }
 
             return metrics
+        }
+
+        private var customSimpleChordMinimumGridHeight: CGFloat {
+            #if canImport(UIKit)
+            let typography = ChartTypographyResolver(chart: chart)
+            func lineHeight(at size: CGFloat) -> CGFloat {
+                let fallback = UIFont(name: "AvenirNextCondensed-Regular", size: size)
+                    ?? UIFont.systemFont(ofSize: size)
+                return typography.chordTextUIFont(size: size, fallback: fallback).lineHeight
+            }
+            let primarySize = ChartTypographyResolver.simpleChordPrimaryFontSize
+            let rootHeight = lineHeight(at: primarySize)
+            let suffixHeight = lineHeight(at: ChartTypographyResolver.simpleChordSuffixFontSize(primarySize: primarySize))
+            let bassHeight = lineHeight(at: ChartTypographyResolver.simpleChordSlashBassFontSize(primarySize: primarySize))
+            // Match the renderer's fixed-font baseline extents, independent of
+            // the current chord contents, annotation positions or row packing.
+            let naturalHeight = max(rootHeight, rootHeight * 0.16 + suffixHeight,
+                max(0, rootHeight - bassHeight * 0.96) + bassHeight)
+            return naturalHeight.isFinite ? max(68, ceil(naturalHeight + 1)) : 68
+            #else
+            return 68
+            #endif
         }
 
         var headerTitleHorizontalBleed: CGFloat { 34 }
@@ -1318,13 +1404,14 @@ enum LeadSheetPageLayoutEngine {
     static func pageLayout(
         for chart: Chart,
         pageSize: CGSize,
-        includesChordInkContinuationLanes: Bool = false
+        includesChordInkContinuationLanes: Bool = false,
+        systemSpacingResolution: SystemSpacingResolution = .current
     ) -> LeadSheetPageLayout {
         let meterContext = MeterChangeContext(
             measures: chart.systems.lazy.flatMap(\.measures),
             defaultMeter: chart.defaultMeter
         )
-        let visualPolicy = VisualPolicy(chart: chart)
+        let visualPolicy = VisualPolicy(chart: chart, systemSpacingResolution: systemSpacingResolution)
         let resolvedPageSize = CGSize(
             width: max(pageSize.width, minimumResponsivePageWidth),
             height: max(pageSize.height, minimumResponsivePageHeight)
@@ -1433,15 +1520,20 @@ enum LeadSheetPageLayoutEngine {
             systems: systemFrames,
             engravingPreset: chart.engravingPreset
         )
-        return applyingCueOffsets(to: clampingAnnotationsToPaper(in: layout), chart: chart)
+        let resolvedLayout = applyingCueOffsets(to: clampingAnnotationsToPaper(in: layout), chart: chart)
+        return LeadSheetMeasureNumberLayoutPolicy.preparing(resolvedLayout, chart: chart)
     }
 
-    static func estimatedCanvasHeight(for chart: Chart, pageSize: CGSize) -> CGFloat {
+    static func estimatedCanvasHeight(
+        for chart: Chart,
+        pageSize: CGSize,
+        systemSpacingResolution: SystemSpacingResolution = .current
+    ) -> CGFloat {
         let meterContext = MeterChangeContext(
             measures: chart.systems.lazy.flatMap(\.measures),
             defaultMeter: chart.defaultMeter
         )
-        let visualPolicy = VisualPolicy(chart: chart)
+        let visualPolicy = VisualPolicy(chart: chart, systemSpacingResolution: systemSpacingResolution)
         let resolvedPageSize = CGSize(
             width: max(pageSize.width, minimumResponsivePageWidth),
             height: max(pageSize.height, minimumResponsivePageHeight)
@@ -1694,7 +1786,6 @@ enum LeadSheetPageLayoutEngine {
         visualPolicy: VisualPolicy,
         meterContext: MeterChangeContext
     ) -> [PackedLeadSheetSystemPlan] {
-        let metrics = visualPolicy.metrics
         // System geometry belongs to the document's authored rows, widths,
         // breaks and chosen density. Painting or moving any artifact must not
         // feed rendered bounds back into row heights or page ownership.
@@ -1703,9 +1794,10 @@ enum LeadSheetPageLayoutEngine {
                 for: chart,
                 paperFrame: paperFrame,
                 firstSystemTop: firstSystemTop,
-                metrics: metrics
+                visualPolicy: visualPolicy
             )
-            : packedSystemPlans(for: chart, maxSystemWidth: paperFrame.width - 68)
+            : packedSystemPlans(for: chart, maxSystemWidth: paperFrame.width - 68,
+                visualPolicy: visualPolicy)
     }
 
     private static func pagedSystemPlans(
@@ -1790,6 +1882,7 @@ enum LeadSheetPageLayoutEngine {
                 chart: chart,
                 index: resolvedSystemIndex,
                 frame: systemFrame,
+                paperFrame: paperFrame,
                 visualPolicy: visualPolicy,
                 meterContext: meterContext,
                 cueMaximumWidth: max(1, paperFrame.width - 8)
@@ -1801,9 +1894,11 @@ enum LeadSheetPageLayoutEngine {
         for chart: Chart,
         paperFrame: CGRect,
         firstSystemTop: CGFloat,
-        metrics: LeadSheetEngravingMetrics
+        visualPolicy: VisualPolicy
     ) -> [PackedLeadSheetSystemPlan] {
-        var plans = packedSystemPlans(for: chart, maxSystemWidth: paperFrame.width - 68)
+        let metrics = visualPolicy.metrics
+        var plans = packedSystemPlans(for: chart, maxSystemWidth: paperFrame.width - 68,
+            visualPolicy: visualPolicy)
         guard !chart.usesPaperMeasureLayout else { return plans }
         guard chart.layoutStyle == .simpleChordSheet,
               chart.hasCompletedInitialSetup,
@@ -1813,7 +1908,7 @@ enum LeadSheetPageLayoutEngine {
 
         let leadingSignatureWidth = leadingSignatureWidth(
             for: chart,
-            visualPolicy: VisualPolicy(chart: chart),
+            visualPolicy: visualPolicy,
             systemIndex: 0
         )
         let bodyWidth = max(1, paperFrame.width - 68 - leadingSignatureWidth - systemTrailingPadding)
@@ -1853,6 +1948,7 @@ enum LeadSheetPageLayoutEngine {
         chart: Chart,
         index: Int,
         frame: CGRect,
+        paperFrame: CGRect,
         visualPolicy: VisualPolicy,
         meterContext: MeterChangeContext,
         appliesManualAnnotationOffsets: Bool = true,
@@ -1866,7 +1962,7 @@ enum LeadSheetPageLayoutEngine {
         let sectionText = chart.sectionLabels.first(where: { measureIDs.contains($0.anchorMeasureID) })?.text
         let roadmapTopReserveHeight: CGFloat = 0
         let chordBandHeight = metrics.chordBandHeight
-        let staffTop = frame.minY + (isSimpleChordSheet ? 24 : chordBandHeight + (isRhythmSectionSheet ? 6 : 2))
+        let staffTop = frame.minY + (isSimpleChordSheet ? metrics.simpleChordTopInset : chordBandHeight + (isRhythmSectionSheet ? 6 : 2))
         let staffLineYPositions = isSimpleChordSheet
             ? []
             : (0..<5).map { staffTop + CGFloat($0) * lineSpacing }
@@ -1938,10 +2034,14 @@ enum LeadSheetPageLayoutEngine {
             CGRect(x: frame.maxX - 160, y: frame.minY + 2, width: 160, height: 18)
         }
 
+        let simplePaperSource = chart.usesPaperMeasureLayout && chart.layoutStyle == .simpleChordSheet
+            ? chart.systems.first(where: { $0.id == plan.id })
+            : nil
+        let paperTrailingExtension = CGFloat(simplePaperSource?.paperTrailingExtension ?? 0)
         let paperBodyFrame = CGRect(
             x: frame.minX + plan.leadingSignatureWidth,
             y: frame.minY,
-            width: max(1, frame.width - plan.leadingSignatureWidth - systemTrailingPadding),
+            width: max(1, frame.width - plan.leadingSignatureWidth - systemTrailingPadding + paperTrailingExtension),
             height: frame.height
         )
         var measureX = measureStartX
@@ -1987,6 +2087,12 @@ enum LeadSheetPageLayoutEngine {
                 layout.usesPaperMeasureLayout = true
                 layout.leadingBarline = measurePlan.measure?.paperLayout?.leadingBarline
                 layout.preservesOpenMeasureBoundary = false
+                if simplePaperSource?.paperTrailingInset != nil, offset == plan.measures.count - 1 {
+                    // Legacy Simple's visible terminal is centered on the
+                    // contacted edge. Keep that painted center after adoption;
+                    // ordinary paper rows retain their established geometry.
+                    layout.trailingBarlineFrame.origin.x = layout.frame.maxX - layout.trailingBarlineFrame.width / 2
+                }
             }
             return layout
         }
@@ -2029,7 +2135,7 @@ enum LeadSheetPageLayoutEngine {
             CGRect(x: paperBodyFrame.minX, y: first.chordWritingFrame.minY,
                 width: paperBodyFrame.width, height: first.chordWritingFrame.height)
         }
-        let layout = LeadSheetSystemLayout(
+        var layout = LeadSheetSystemLayout(
             id: plan.id,
             index: index,
             layoutStyle: chart.layoutStyle,
@@ -2049,8 +2155,10 @@ enum LeadSheetPageLayoutEngine {
             measures: measures,
             paperWritingFrame: chart.usesPaperMeasureLayout ? writingFrame : nil,
             reservesAnnotationSpace: annotationPlacement.reservesSpace,
-            annotationBaseLayout: annotationBaseLayout
+            annotationBaseLayout: annotationBaseLayout,
+            measureNumberPaperFrame: paperFrame
         )
+        layout.measures = resolvedImportedChordFits(in: layout, paperFrame: paperFrame, chart: chart)
         return layout
     }
 
@@ -2442,9 +2550,10 @@ enum LeadSheetPageLayoutEngine {
 
     private static func packedSystemPlans(
         for chart: Chart,
-        maxSystemWidth: CGFloat
+        maxSystemWidth: CGFloat,
+        visualPolicy suppliedVisualPolicy: VisualPolicy? = nil
     ) -> [PackedLeadSheetSystemPlan] {
-        let visualPolicy = VisualPolicy(chart: chart)
+        let visualPolicy = suppliedVisualPolicy ?? VisualPolicy(chart: chart)
         if chart.usesPaperMeasureLayout {
             return paperSystemPlans(for: chart, maxSystemWidth: maxSystemWidth, visualPolicy: visualPolicy)
         }
@@ -2476,12 +2585,13 @@ enum LeadSheetPageLayoutEngine {
 
         let metrics = visualPolicy.metrics
         if chart.layoutStyle == .simpleChordSheet {
-            return simpleChordSheetSystemPlans(
+            let plans = simpleChordSheetSystemPlans(
                 for: chart,
                 maxSystemWidth: maxSystemWidth,
                 metrics: metrics,
                 visualPolicy: visualPolicy
             )
+            return importedPlansUsingAvailableRowWidth(plans, chart: chart, maxSystemWidth: maxSystemWidth)
         }
 
         var plans: [PackedLeadSheetSystemPlan] = []
@@ -2590,9 +2700,62 @@ enum LeadSheetPageLayoutEngine {
         } ? standardizedPlans : standardizedRhythmSectionSystemPlans(
             packingPlans, maxSystemWidth: maxSystemWidth, measureWidthScale: metrics.measureWidthScale
         )
-        return rhythmSectionPlansJoiningFittingSingletons(standardizedPlans,
+        let joinedPlans = rhythmSectionPlansJoiningFittingSingletons(standardizedPlans,
             packingPlans: standardizedPackingPlans,
             maxSystemWidth: maxSystemWidth, forcedBreakStartIDs: forcedBreakStartIDs)
+        return importedPlansUsingAvailableRowWidth(joinedPlans, chart: chart, maxSystemWidth: maxSystemWidth)
+    }
+
+    /// Imported rows opt into using their available paper width before chord
+    /// fitting. The persisted row intent survives chord edits; it never depends
+    /// on whether the row's current chords have manual sizes or positions.
+    private static func importedPlansUsingAvailableRowWidth(_ plans: [PackedLeadSheetSystemPlan],
+        chart: Chart, maxSystemWidth: CGFloat) -> [PackedLeadSheetSystemPlan] {
+        guard !chart.usesPaperMeasureLayout, maxSystemWidth.isFinite, maxSystemWidth > 0 else { return plans }
+        let sourceRows = importedSourceRowByMeasureID(in: chart)
+        guard !sourceRows.isEmpty else { return plans }
+
+        return plans.map { plan in
+            guard importedRowHasAutomaticWidth(plan.measures, sourceRows: sourceRows),
+                  plan.leadingSignatureWidth.isFinite else { return plan }
+            let availableBodyWidth = maxSystemWidth - plan.leadingSignatureWidth - systemTrailingPadding
+            let currentBodyWidth = plan.measures.reduce(CGFloat.zero) { $0 + $1.width }
+            guard availableBodyWidth.isFinite, currentBodyWidth.isFinite, currentBodyWidth > 0,
+                  availableBodyWidth - currentBodyWidth > 0.001 else { return plan }
+
+            let scale = availableBodyWidth / currentBodyWidth
+            var expanded = plan
+            for index in expanded.measures.indices { expanded.measures[index].width *= scale }
+            expanded.frameWidth = maxSystemWidth
+            return expanded
+        }
+    }
+
+    private static func importedSourceRowByMeasureID(in chart: Chart) -> [UUID: UUID] {
+        var result: [UUID: UUID] = [:]
+        for system in chart.systems where system.usesImportedFullRowWidth == true {
+            for measure in system.measures { result[measure.id] = system.id }
+        }
+        return result
+    }
+
+    private static func importedRowHasAutomaticWidth(_ measures: [PackedLeadSheetMeasurePlan],
+        sourceRows: [UUID: UUID]) -> Bool {
+        // Rhythm packing has flattened the source systems. Every member must
+        // belong to one opted-in row, with no explicit measure geometry. The
+        // same check controls Simple's open-tail behavior and final expansion.
+        var sourceRowID: UUID?
+        for item in measures {
+            guard let measure = item.measure, let owner = sourceRows[measure.id],
+                  sourceRowID == nil || sourceRowID == owner,
+                  item.paperStartFraction == nil,
+                  measure.manualLayoutWidth == nil, measure.paperLayout == nil,
+                  !measure.usesDrawnRhythmTailWidth, measure.drawnRhythmTailLayoutWidth == nil,
+                  measure.rhythmSectionSplitLayoutSource == nil, measure.rhythmFittedRowID == nil,
+                  item.width.isFinite, item.width > 0 else { return false }
+            sourceRowID = owner
+        }
+        return sourceRowID != nil
     }
 
     private static func paperSystemPlans(
@@ -2604,7 +2767,8 @@ enum LeadSheetPageLayoutEngine {
             guard !system.measures.isEmpty else { return nil }
             let signatureWidth = leadingSignatureWidth(
                 for: chart, visualPolicy: visualPolicy, systemIndex: systemIndex)
-            let bodyWidth = max(1, maxSystemWidth - signatureWidth - systemTrailingPadding)
+            let trailingExtension = chart.layoutStyle == .simpleChordSheet ? CGFloat(system.paperTrailingExtension) : 0
+            let bodyWidth = max(1, maxSystemWidth - signatureWidth - systemTrailingPadding + trailingExtension)
             let count = Double(system.measures.count)
             let measures = system.measures.enumerated().map { offset, measure in
                 let start = measure.paperLayout?.startFraction ?? Double(offset) / count
@@ -2830,6 +2994,7 @@ enum LeadSheetPageLayoutEngine {
             chart.layoutStyle.profile.measureDefaults.preferredMeasuresPerSystem
         )
         let standardMeasureWidth = bodyWidth / CGFloat(preferredMeasuresPerSystem)
+        let importedSourceRows = importedSourceRowByMeasureID(in: chart)
         var plans: [PackedLeadSheetSystemPlan] = []
 
         func appendPlan(for measures: [Measure], id: UUID) {
@@ -2845,9 +3010,14 @@ enum LeadSheetPageLayoutEngine {
             let totalTargetWidth = max(1, targetWidths.reduce(0, +))
             let fitScale = min(1, bodyWidth / totalTargetWidth)
             let resolvedWidths = targetWidths.map { $0 * fitScale }
+            let keepsImportedRowProportions = importedRowHasAutomaticWidth(
+                zip(measures, resolvedWidths).map { measure, width in
+                    PackedLeadSheetMeasurePlan(measure: measure, chordInkTargetMeasureID: measure.id, width: width)
+                }, sourceRows: importedSourceRows)
             var openLaneResolvedWidths = resolvedWidths
             var resolvedBodyWidth = openLaneResolvedWidths.reduce(0, +)
-            if let lastMeasure = measures.last,
+            if !keepsImportedRowProportions,
+               let lastMeasure = measures.last,
                lastMeasure.authoringState == .open,
                resolvedBodyWidth < bodyWidth - 0.001,
                let lastIndex = openLaneResolvedWidths.indices.last {
@@ -3228,6 +3398,7 @@ enum LeadSheetPageLayoutEngine {
             in: visuallyPlacedChordLayouts,
             placements: displayedPlacements,
             chart: chart,
+            meter: meter,
             chordBandFrame: chordBandFrame,
             staffFrame: staffFrame,
             repeatMarkerLayouts: repeatMarkerLayouts,
@@ -3238,7 +3409,8 @@ enum LeadSheetPageLayoutEngine {
             chart: chart,
             meter: meter,
             staffFrame: staffFrame,
-            staffLineYPositions: staffLineYPositions
+            staffLineYPositions: staffLineYPositions,
+            systemSpacingResolution: visualPolicy.systemSpacingResolution
         ) ?? []
         let cueTextLayouts = cueTextLayouts(
             for: measure,
@@ -3611,6 +3783,7 @@ enum LeadSheetPageLayoutEngine {
         in chordLayouts: [LeadSheetChordLayout],
         placements: [MeasureChordPlacement],
         chart: Chart,
+        meter: Meter,
         chordBandFrame: CGRect,
         staffFrame: CGRect,
         repeatMarkerLayouts: [LeadSheetRepeatMarkerLayout],
@@ -3705,8 +3878,245 @@ enum LeadSheetPageLayoutEngine {
             resolved.usesManualDisplayScale = event.manualDisplayScale != nil
             resolved.usesManualHorizontalScale = event.manualHorizontalScale != nil
             resolved.usesManualDisplayWidth = event.manualDisplayWidth != nil
+            let isImportLayout = chart.layoutStyle == .simpleChordSheet || chart.layoutStyle == .rhythmSectionSheet
+            resolved.usesAutomaticImportedFit = isImportLayout && event.automaticallyFitsImportedSlot == true
+                && event.manualHorizontalScale == nil && event.manualDisplayScale == nil
+                && event.manualDisplayWidth == nil
+            if resolved.usesAutomaticImportedFit, event.manualVisualLaneFraction == nil,
+               let placement = placements.first(where: { $0.chordEvent.id == event.id }) {
+                // Imported defaults use beat-based visual left anchors, not a
+                // natural-width-centered estimate that can collapse two early
+                // Rhythm chords onto the same clamped left edge. Manual visual
+                // placement keeps its exact existing left edge and still fits.
+                let inset = min(ImportedChordAutomaticFitPolicy.paintOutset, safeGuideFrame.width / 2)
+                let anchorFrame = safeGuideFrame.insetBy(dx: inset, dy: 0)
+                let fraction = chordPlacementStartFraction(placement, meter: meter)
+                let leftOverhang: CGFloat
+                #if canImport(UIKit)
+                let ink = LeadSheetNotationRenderer(chart: chart).chordPaintedBounds(for: resolved,
+                    primaryFontSize: baseFontSize, horizontalScale: 1, paintOutset: 0)
+                leftOverhang = ink.isNull ? 0 : min(0, ink.minX - resolved.frame.minX)
+                #else
+                leftOverhang = 0
+                #endif
+                // Reserve the true uncompressed left overhang as well. X-only
+                // compression reduces that overhang, so every smaller size
+                // remains safely to the right of the same visual beat anchor.
+                let anchorX = anchorFrame.minX + anchorFrame.width * CGFloat(fraction) - leftOverhang
+                resolved.frame.origin.x = anchorX
+                resolved.naturalFrame.origin.x = anchorX
+                resolved.fitFrame.origin.x = anchorX
+                // snapGuideTarget is a musical guide and remains unchanged.
+            }
             return resolved
         }
+    }
+
+    private static func resolvedImportedChordFits(in system: LeadSheetSystemLayout,
+        paperFrame: CGRect, chart: Chart) -> [LeadSheetMeasureLayout] {
+        let measures = system.measures
+        guard measures.contains(where: { $0.chordLayouts.contains(where: \.usesAutomaticImportedFit) }) else {
+            return measures
+        }
+        struct Location {
+            var measure: Int
+            var chord: Int
+            var layout: LeadSheetChordLayout
+            var order: Int
+        }
+        var locations: [Location] = []
+        for measureIndex in measures.indices {
+            for chordIndex in measures[measureIndex].chordLayouts.indices {
+                locations.append(Location(measure: measureIndex, chord: chordIndex,
+                    layout: measures[measureIndex].chordLayouts[chordIndex], order: locations.count))
+            }
+        }
+        locations.sort {
+            if $0.layout.frame.minX != $1.layout.frame.minX { return $0.layout.frame.minX < $1.layout.frame.minX }
+            return $0.order < $1.order
+        }
+        #if canImport(UIKit)
+        let renderer = LeadSheetNotationRenderer(chart: chart)
+        #endif
+        func paintedBounds(_ layout: LeadSheetChordLayout, uncompressed: Bool = false,
+            outset: CGFloat = ImportedChordAutomaticFitPolicy.paintOutset) -> CGRect {
+            #if canImport(UIKit)
+            return renderer.chordPaintedBounds(for: layout, primaryFontSize: layout.baseFontSize,
+                horizontalScale: uncompressed ? 1 : layout.horizontalCompressionScale, paintOutset: outset)
+            #else
+            // Portable tests use conservative typographic estimates. The native
+            // path above and independent raster checks own actual font evidence.
+            return (uncompressed ? layout.naturalFrame : layout.frame).insetBy(dx: -outset, dy: -outset)
+            #endif
+        }
+        let naturalBounds = Dictionary(uniqueKeysWithValues: locations.filter { $0.layout.usesAutomaticImportedFit }
+            .map { ($0.layout.id, paintedBounds($0.layout, uncompressed: true, outset: 0)) })
+        var fixedBounds = Dictionary(uniqueKeysWithValues: locations.filter { !$0.layout.usesAutomaticImportedFit }
+            .map { ($0.layout.id, paintedBounds($0.layout)) })
+        let gap = ImportedChordAutomaticFitPolicy.minimumGap
+        func availableInterval(for measureIndex: Int) -> (minimumX: CGFloat, maximumX: CGFloat) {
+            let measure = measures[measureIndex]
+            let guide = LeadSheetChordPlacementGuidePolicy.guideFrame(referenceFrame: measure.chordBandFrame,
+                leadingRepeatMarkerMaxX: measure.repeatMarkerLayouts.filter { $0.edge == .leading }
+                    .map(\.occupiedFrame.maxX).max(), meterChangeFrame: measure.meterChangeFrame)
+            let minimumX = guide.minX
+            var maximumX = guide.maxX
+            let nextMeasureIndex = measureIndex + 1
+            let nextMeasure = measures.indices.contains(nextMeasureIndex) ? measures[nextMeasureIndex] : nil
+            let boundaryLeft: CGFloat?
+            #if canImport(UIKit)
+            // Use the exact shared boundary that the canvas/export paints,
+            // including the next measure's leading repeat and row-end overrides.
+            switch LeadSheetSimpleChordTerminalBarlineGeometry.renderedBoundary(
+                after: measure, before: nextMeasure, excludingRepeatMarkerIDs: [],
+                in: system, paperFrame: paperFrame, layoutStyle: chart.layoutStyle) {
+            case .repeatBoundary(let markers, let trailingLineX):
+                boundaryLeft = renderer.repeatBoundaryPaintedBounds(markers,
+                    trailingLineX: trailingLineX)?.minX
+            case .normalBarline(let barline, let frame):
+                boundaryLeft = importedBarlineLeft(barline, frame: frame, chart: chart)
+            case .none:
+                boundaryLeft = nil
+            }
+            #else
+            // Portable layout has no drawing host. Its conservative shared-repeat
+            // envelope still includes following leading markers, wings, and dots.
+            let markers = LeadSheetRepeatBoundaryPolicy.repeatMarkers(after: measure, before: nextMeasure)
+            if let first = markers.first {
+                let frame = markers.dropFirst().reduce(first.frame) { $0.union($1.frame) }
+                let metrics = LeadSheetRepeatReadabilityMetrics(chart: chart, staffHeight: frame.height)
+                boundaryLeft = first.frame.midX - metrics.horizontalExtent
+            } else {
+                boundaryLeft = measure.isOpen ? nil
+                    : importedBarlineLeft(measure.barlineAfter, frame: measure.trailingBarlineFrame, chart: chart)
+            }
+            #endif
+            if let boundaryLeft { maximumX = min(maximumX, boundaryLeft - gap) }
+            return (minimumX, maximumX)
+        }
+        func hasGap(_ first: CGRect, _ second: CGRect) -> Bool {
+            if first.maxY <= second.minY || second.maxY <= first.minY { return true }
+            return first.maxX + gap <= second.minX + 0.0001
+                || second.maxX + gap <= first.minX + 0.0001
+        }
+        var resolved = measures
+        var naturalChoices: [UUID: LeadSheetChordLayout] = [:]
+        var acceptedNaturalBounds: [UUID: CGRect] = [:]
+        let importedSourceRows = importedSourceRowByMeasureID(in: chart)
+        var authoredChordIDs = Set<UUID>()
+        for measure in chart.measures {
+            for event in measure.chordEvents {
+                let hasManualSize = event.manualHorizontalScale != nil
+                    || event.manualDisplayScale != nil || event.manualDisplayWidth != nil
+                let hasManualPosition = event.manualLaneFraction != nil
+                    || event.manualVisualLaneFraction != nil || event.manualVisualAllowsLeadingInset == true
+                if hasManualSize || hasManualPosition { authoredChordIDs.insert(event.id) }
+            }
+        }
+        // Spend available space at natural size before compressing a new import.
+        // A measure with any authored/unmarked chord retains its existing fit.
+        for measureIndex in measures.indices where !chart.usesPaperMeasureLayout {
+            guard let measureID = measures[measureIndex].sourceMeasureID,
+                  importedSourceRows[measureID] != nil else { continue }
+            let group = locations.filter { $0.measure == measureIndex }.sorted { $0.order < $1.order }
+            guard !group.isEmpty, group.allSatisfy({
+                $0.layout.usesAutomaticImportedFit && !$0.layout.usesManualVisualPlacement
+                    && !authoredChordIDs.contains($0.layout.id)
+            }) else { continue }
+            let naturalRects = group.compactMap { naturalBounds[$0.layout.id] }
+            guard naturalRects.count == group.count, naturalRects.allSatisfy({
+                !$0.isNull && !$0.isEmpty && [$0.minX, $0.maxX, $0.minY, $0.maxY].allSatisfy(\.isFinite)
+            }) else { continue }
+            let padded = naturalRects.map { $0.insetBy(dx: -ImportedChordAutomaticFitPolicy.paintOutset,
+                dy: -ImportedChordAutomaticFitPolicy.paintOutset) }
+            let interval = availableInterval(for: measureIndex)
+            guard let positions = ImportedChordAutomaticFitPolicy.naturalPositions(
+                preferredMinXs: padded.map(\.minX), paintedWidths: padded.map(\.width),
+                minimumX: interval.minimumX, maximumX: interval.maximumX) else { continue }
+            var candidates: [(Location, LeadSheetChordLayout, CGRect)] = []
+            var isClear = true
+            for index in group.indices {
+                let location = group[index]
+                let deltaX = positions[index] - padded[index].minX
+                var candidate = location.layout
+                candidate.frame.origin.x += deltaX
+                candidate.naturalFrame.origin.x += deltaX
+                candidate.fitFrame.origin.x += deltaX
+                candidate.horizontalCompressionScale = 1
+                candidate.importedFitNeedsMoreSpace = false
+                let paint = paintedBounds(candidate, uncompressed: true)
+                guard !paint.isNull, !paint.isEmpty,
+                      paint.minX >= interval.minimumX - 0.0001,
+                      paint.maxX <= interval.maximumX + 0.0001,
+                      fixedBounds.values.allSatisfy({ hasGap(paint, $0) }),
+                      acceptedNaturalBounds.values.allSatisfy({ hasGap(paint, $0) }),
+                      candidates.allSatisfy({ hasGap(paint, $0.2) }) else { isClear = false; break }
+                candidates.append((location, candidate, paint))
+            }
+            guard isClear else { continue }
+            for (location, candidate, paint) in candidates {
+                resolved[location.measure].chordLayouts[location.chord] = candidate
+                naturalChoices[candidate.id] = candidate
+                acceptedNaturalBounds[candidate.id] = paint
+            }
+        }
+        // Register every proven natural placement before fallback processing,
+        // including later measures, so no compressed neighbor can collide with it.
+        fixedBounds.merge(acceptedNaturalBounds) { _, natural in natural }
+        for (index, location) in locations.enumerated() where location.layout.usesAutomaticImportedFit {
+            if naturalChoices[location.layout.id] != nil { continue }
+            var layout = location.layout
+            let anchorX = layout.frame.minX
+            let interval = availableInterval(for: location.measure)
+            var minimumX = interval.minimumX
+            var maximumX = interval.maximumX
+            if let next = locations.dropFirst(index + 1).first(where: { $0.measure == location.measure }) {
+                var nextLeft = next.layout.frame.minX
+                if let ink = naturalBounds[next.layout.id], !ink.isNull {
+                    nextLeft = min(nextLeft, ink.minX) - ImportedChordAutomaticFitPolicy.paintOutset
+                }
+                maximumX = min(maximumX, nextLeft - gap)
+            }
+            let natural = naturalBounds[layout.id] ?? .null
+            // Every explicit manual size and ordinary/unmarked chord is a hard
+            // painted obstacle, including one crossing an adjacent measure's
+            // barline. Earlier fitted imports are fixed for this ordered pass.
+            for other in locations where other.layout.id != layout.id {
+                guard let bounds = fixedBounds[other.layout.id], !bounds.isNull,
+                      bounds.minY < natural.maxY && bounds.maxY > natural.minY else { continue }
+                if other.layout.frame.minX < anchorX
+                    || (other.layout.frame.minX == anchorX && other.order < location.order) {
+                    minimumX = max(minimumX, bounds.maxX + gap)
+                } else {
+                    maximumX = min(maximumX, bounds.minX - gap)
+                }
+            }
+            let relativeInk = natural.offsetBy(dx: -anchorX, dy: 0)
+            let result = ImportedChordAutomaticFitPolicy.proposal(naturalInkBounds: relativeInk,
+                anchorX: anchorX, minimumX: minimumX, maximumX: maximumX)
+            layout.horizontalCompressionScale = result.scale
+            layout.frame.size.width = layout.naturalFrame.width * result.scale
+            layout.fitFrame = layout.frame
+            layout.importedFitNeedsMoreSpace = result.needsMoreSpace
+            resolved[location.measure].chordLayouts[location.chord] = layout
+            fixedBounds[layout.id] = paintedBounds(layout)
+        }
+        return resolved
+    }
+
+    private static func importedBarlineLeft(_ barline: BarlineType, frame: CGRect,
+        chart: Chart) -> CGFloat {
+        let staffSpace = max(CGFloat(1), (frame.height - 4) / 4)
+        let strokeScale = CGFloat(chart.engravingPreset.strokeScale)
+        var thinWidth = LeadSheetBarlineMetrics.thinWidth(staffSpace: staffSpace, strokeScale: strokeScale)
+        if chart.layoutStyle == .simpleChordSheet {
+            thinWidth = max(thinWidth * 1.65, 1.55 * strokeScale)
+        }
+        let separation = barline == .single ? 0
+            : LeadSheetBarlineMetrics.separation(staffSpace: staffSpace)
+        // Both double/final draw their thin left stroke half a separation left
+        // of frame.midX; the thick final stroke is on the right.
+        return frame.midX - separation / 2 - thinWidth / 2
     }
 
     private static func sortedChordPlacements(
@@ -4683,7 +5093,8 @@ enum LeadSheetPageLayoutEngine {
         chart: Chart,
         meter: Meter,
         staffFrame: CGRect,
-        staffLineYPositions: [CGFloat]
+        staffLineYPositions: [CGFloat],
+        systemSpacingResolution: SystemSpacingResolution
     ) -> [LeadSheetNoteLayout]? {
         guard let slots = measure.resolvedRhythmSlots(defaultMeter: meter),
               !slots.isEmpty else {
@@ -4714,19 +5125,21 @@ enum LeadSheetPageLayoutEngine {
             case .halfRest:
                 return halfRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions)
             case .quarterRest:
-                return quarterRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions)
+                return quarterRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions, chart: chart, systemSpacingResolution: systemSpacingResolution)
             case .dottedQuarterRest:
                 return quarterRestLayout(
                     centerX: noteCenterX,
                     staffLineYPositions: staffLineYPositions,
+                    chart: chart,
+                    systemSpacingResolution: systemSpacingResolution,
                     isDotted: true
                 )
             case .sixteenthRest:
-                return sixteenthRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions)
+                return sixteenthRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions, chart: chart, systemSpacingResolution: systemSpacingResolution)
             case .eighthRest:
-                return eighthRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions)
+                return eighthRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions, chart: chart, systemSpacingResolution: systemSpacingResolution)
             case .tiedContinuation:
-                return quarterRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions)
+                return quarterRestLayout(centerX: noteCenterX, staffLineYPositions: staffLineYPositions, chart: chart, systemSpacingResolution: systemSpacingResolution)
             default:
                 let headStyle = headStyle(for: slot.duration)
                 let noteheadSymbol = slashNoteheadSymbol(for: headStyle)
@@ -4816,7 +5229,8 @@ enum LeadSheetPageLayoutEngine {
         chart: Chart,
         meter: Meter,
         staffFrame: CGRect,
-        staffLineYPositions: [CGFloat]
+        staffLineYPositions: [CGFloat],
+        systemSpacingResolution: SystemSpacingResolution
     ) -> [LeadSheetNoteLayout]? {
         if chart.layoutStyle == .leadSheet,
            let pitchedLayouts = pitchedNoteLayouts(
@@ -4824,7 +5238,8 @@ enum LeadSheetPageLayoutEngine {
             chart: chart,
             meter: meter,
             staffFrame: staffFrame,
-            staffLineYPositions: staffLineYPositions
+            staffLineYPositions: staffLineYPositions,
+            systemSpacingResolution: systemSpacingResolution
            ) {
             return pitchedLayouts
         }
@@ -4834,7 +5249,8 @@ enum LeadSheetPageLayoutEngine {
             chart: chart,
             meter: meter,
             staffFrame: staffFrame,
-            staffLineYPositions: staffLineYPositions
+            staffLineYPositions: staffLineYPositions,
+            systemSpacingResolution: systemSpacingResolution
         )
     }
 
@@ -4843,7 +5259,8 @@ enum LeadSheetPageLayoutEngine {
         chart: Chart,
         meter: Meter,
         staffFrame: CGRect,
-        staffLineYPositions: [CGFloat]
+        staffLineYPositions: [CGFloat],
+        systemSpacingResolution: SystemSpacingResolution
     ) -> [LeadSheetNoteLayout]? {
         guard !measure.pitchedNoteEvents.isEmpty,
               let slots = measure.resolvedRhythmSlots(defaultMeter: meter),
@@ -4853,7 +5270,8 @@ enum LeadSheetPageLayoutEngine {
                 chart: chart,
                 meter: meter,
                 staffFrame: staffFrame,
-                staffLineYPositions: staffLineYPositions
+                staffLineYPositions: staffLineYPositions,
+                systemSpacingResolution: systemSpacingResolution
               ) else {
             return nil
         }
@@ -5123,6 +5541,29 @@ enum LeadSheetPageLayoutEngine {
         )
     }
 
+    private static func compactRestFrame(
+        for symbol: NotationGlyphCatalog.Symbol,
+        centerX: CGFloat,
+        staffLineYPositions: [CGFloat],
+        chart: Chart,
+        systemSpacingResolution: SystemSpacingResolution,
+        legacySize: CGSize
+    ) -> CGRect? {
+        let staffSpace = staffLineYPositions[1] - staffLineYPositions[0]
+        // Displayed layouts share one continuous SMuFL rule at every slider
+        // setting. Only historical source reconstruction keeps old estimates.
+        guard systemSpacingResolution == .current else { return nil }
+        let fallbackScale = staffSpace / 9.8
+        return noteheadFrame(for: symbol,
+            // The rest painter subtracts one point from this frame center.
+            // Its actual glyph is therefore centered on the middle staff line.
+            centeredAt: CGPoint(x: centerX, y: staffLineYPositions[2] + 1),
+            staffSpace: staffSpace, notationFont: chart.notationFont,
+            engravingPreset: chart.engravingPreset,
+            fallbackSize: CGSize(width: legacySize.width * fallbackScale,
+                height: legacySize.height * fallbackScale))
+    }
+
     private static func wholeRestLayout(
         centerX: CGFloat,
         staffLineYPositions: [CGFloat]
@@ -5181,9 +5622,14 @@ enum LeadSheetPageLayoutEngine {
     private static func quarterRestLayout(
         centerX: CGFloat,
         staffLineYPositions: [CGFloat],
+        chart: Chart,
+        systemSpacingResolution: SystemSpacingResolution,
         isDotted: Bool = false
     ) -> LeadSheetNoteLayout {
-        let restFrame = CGRect(
+        let restFrame = compactRestFrame(for: .quarterRest, centerX: centerX,
+            staffLineYPositions: staffLineYPositions, chart: chart,
+            systemSpacingResolution: systemSpacingResolution,
+            legacySize: CGSize(width: 14, height: 28)) ?? CGRect(
             x: centerX - 7,
             y: staffLineYPositions[1] - 1,
             width: 14,
@@ -5210,9 +5656,14 @@ enum LeadSheetPageLayoutEngine {
 
     private static func eighthRestLayout(
         centerX: CGFloat,
-        staffLineYPositions: [CGFloat]
+        staffLineYPositions: [CGFloat],
+        chart: Chart,
+        systemSpacingResolution: SystemSpacingResolution
     ) -> LeadSheetNoteLayout {
-        let restFrame = CGRect(
+        let restFrame = compactRestFrame(for: .eighthRest, centerX: centerX,
+            staffLineYPositions: staffLineYPositions, chart: chart,
+            systemSpacingResolution: systemSpacingResolution,
+            legacySize: CGSize(width: 14, height: 24)) ?? CGRect(
             x: centerX - 7,
             y: staffLineYPositions[1] - 2,
             width: 14,
@@ -5237,9 +5688,14 @@ enum LeadSheetPageLayoutEngine {
 
     private static func sixteenthRestLayout(
         centerX: CGFloat,
-        staffLineYPositions: [CGFloat]
+        staffLineYPositions: [CGFloat],
+        chart: Chart,
+        systemSpacingResolution: SystemSpacingResolution
     ) -> LeadSheetNoteLayout {
-        let restFrame = CGRect(
+        let restFrame = compactRestFrame(for: .sixteenthRest, centerX: centerX,
+            staffLineYPositions: staffLineYPositions, chart: chart,
+            systemSpacingResolution: systemSpacingResolution,
+            legacySize: CGSize(width: 14, height: 24)) ?? CGRect(
             x: centerX - 7,
             y: staffLineYPositions[1] - 2,
             width: 14,
@@ -5577,9 +6033,11 @@ private struct LeadSheetEngravingMetrics {
     var firstSystemSignatureWidth: CGFloat
     var continuationSystemSignatureWidth: CGFloat
     var originalSystemHeight: CGFloat? = nil
+    var customSimpleChordGridHeight: CGFloat? = nil
+    var simpleChordTopInset: CGFloat = 24
 
     var simpleChordGridHeight: CGFloat {
-        min(76, max(56, (originalSystemHeight ?? systemHeight) - 46))
+        customSimpleChordGridHeight ?? min(76, max(56, (originalSystemHeight ?? systemHeight) - 46))
     }
 }
 

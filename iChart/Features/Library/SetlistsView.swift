@@ -723,8 +723,8 @@ private struct IChartSetlistSearchControls: View {
         IChartSearchControlLayout(stacksControls: dynamicTypeSize.isAccessibilitySize) {
             IChartTypedTextField(placeholder: placeholder, text: $query,
                 returnKeyType: .search, accessibilityIdentifier: identifier,
-                accessibilityHint: "Choose Keyboard to type. Choose Scribble, then tap the field with Apple Pencil before writing.",
-                compact: true)
+                accessibilityHint: "Type to filter the list.",
+                inputPolicy: .keyboardOnly, compact: true)
             Menu {
                 Picker("Sort", selection: $order) {
                     ForEach(IChartSetlistListOrder.allCases) { value in Text(value.rawValue).tag(value) }

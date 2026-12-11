@@ -108,47 +108,50 @@ final class CueTextDraftPlacementTests: XCTestCase {
     func testBelowCuePreservesNoteGeometryAndSharedFixedPaperPlanAtEveryDensityInBothStyles() throws {
         for style in styles {
             for density in StaffSystemDensity.allCases {
-                var chart = try musicFixture(style: style, density: density)
-                let original = chart
-                let measureID = chart.measures[3].id
-                let before = documentPlan(chart)
-                let beforeMeasure = try measure(measureID, in: before)
-                let cueID = try XCTUnwrap(chart.addCueText("Keep the notes clear\nThen return softly",
-                    anchorMeasureID: measureID, position: .below, emphasis: .strong, atFraction: 0.25))
-                XCTAssertTrue(chart.updateCueText(cueID, scale: 1.5, verticalOffset: 18))
-                let authored = chart
-                let plan = documentPlan(chart)
-                let afterMeasure = try measure(measureID, in: plan)
-                let cue = try XCTUnwrap(afterMeasure.cueTextLayouts.first { $0.id == cueID })
-                let noteBottom = afterMeasure.noteLayouts.reduce(afterMeasure.staffFrame.maxY) {
-                    max($0, $1.paintedBounds(for: chart).maxY)
-                }
+                for customScale in [nil, 1.0] as [Double?] {
+                    var chart = try musicFixture(style: style, density: density)
+                    if let customScale { chart.setCustomSystemSpacingScale(customScale) }
+                    let original = chart
+                    let measureID = chart.measures[3].id
+                    let before = documentPlan(chart)
+                    let beforeMeasure = try measure(measureID, in: before)
+                    let cueID = try XCTUnwrap(chart.addCueText("Keep the notes clear\nThen return softly",
+                        anchorMeasureID: measureID, position: .below, emphasis: .strong, atFraction: 0.25))
+                    XCTAssertTrue(chart.updateCueText(cueID, scale: 1.5, verticalOffset: 18))
+                    let authored = chart
+                    let plan = documentPlan(chart)
+                    let afterMeasure = try measure(measureID, in: plan)
+                    let cue = try XCTUnwrap(afterMeasure.cueTextLayouts.first { $0.id == cueID })
+                    let noteBottom = afterMeasure.noteLayouts.reduce(afterMeasure.staffFrame.maxY) {
+                        max($0, $1.paintedBounds(for: chart).maxY)
+                    }
 
-                XCTAssertEqual(cue.text, "Keep the notes clear\nThen return softly")
-                XCTAssertEqual(cue.position, .below)
-                XCTAssertEqual(cue.beatFraction, 0.25)
-                XCTAssertGreaterThanOrEqual(cue.frame.minY, noteBottom + 5 - 0.001)
-                XCTAssertFalse(cue.frame.intersects(afterMeasure.staffFrame))
-                XCTAssertFalse(afterMeasure.noteLayouts.contains { $0.paintedBounds(for: chart).intersects(cue.frame) })
-                XCTAssertEqual(afterMeasure.staffFrame.size, beforeMeasure.staffFrame.size)
-                XCTAssertEqual(afterMeasure.chordBandFrame.size, beforeMeasure.chordBandFrame.size)
-                XCTAssertEqual(afterMeasure.noteLayouts.count, beforeMeasure.noteLayouts.count)
-                XCTAssertEqual(afterMeasure.noteLayouts.count, style == .rhythmSectionSheet ? 4 : 0)
-                assertSameStaffPlan(plan, before)
-                for (afterNote, beforeNote) in zip(afterMeasure.noteLayouts, beforeMeasure.noteLayouts) {
-                    assertFrame(afterNote.noteheadFrame, equals: beforeNote.noteheadFrame)
-                    assertFrame(afterNote.paintedBounds(for: chart),
-                        equals: beforeNote.paintedBounds(for: original))
-                }
-                XCTAssertEqual(chart.measures.map(\.chordEvents), original.measures.map(\.chordEvents))
-                XCTAssertEqual(chart.measures.map(\.rhythmMap), original.measures.map(\.rhythmMap))
-                assertFixedPaperContainment(plan, chart: chart)
+                    XCTAssertEqual(cue.text, "Keep the notes clear\nThen return softly")
+                    XCTAssertEqual(cue.position, .below)
+                    XCTAssertEqual(cue.beatFraction, 0.25)
+                    XCTAssertGreaterThanOrEqual(cue.frame.minY, noteBottom + 5 - 0.001)
+                    XCTAssertFalse(cue.frame.intersects(afterMeasure.staffFrame))
+                    XCTAssertFalse(afterMeasure.noteLayouts.contains { $0.paintedBounds(for: chart).intersects(cue.frame) })
+                    XCTAssertEqual(afterMeasure.staffFrame.size, beforeMeasure.staffFrame.size)
+                    XCTAssertEqual(afterMeasure.chordBandFrame.size, beforeMeasure.chordBandFrame.size)
+                    XCTAssertEqual(afterMeasure.noteLayouts.count, beforeMeasure.noteLayouts.count)
+                    XCTAssertEqual(afterMeasure.noteLayouts.count, style == .rhythmSectionSheet ? 4 : 0)
+                    assertSameStaffPlan(plan, before)
+                    for (afterNote, beforeNote) in zip(afterMeasure.noteLayouts, beforeMeasure.noteLayouts) {
+                        assertFrame(afterNote.noteheadFrame, equals: beforeNote.noteheadFrame)
+                        assertFrame(afterNote.paintedBounds(for: chart),
+                            equals: beforeNote.paintedBounds(for: original))
+                    }
+                    XCTAssertEqual(chart.measures.map(\.chordEvents), original.measures.map(\.chordEvents))
+                    XCTAssertEqual(chart.measures.map(\.rhythmMap), original.measures.map(\.rhythmMap))
+                    assertFixedPaperContainment(plan, chart: chart, minimumSystemGap: customScale == nil ? 6 : 8)
 
-                let reopened = try ChartPersistenceCoders.decoder.decode(Chart.self,
-                    from: ChartPersistenceCoders.encoder.encode(chart))
-                assertSameDocumentPlan(documentPlan(reopened), plan)
-                assertSameDocumentPlan(documentPlan(reopened, viewportHeight: 2800), plan)
-                XCTAssertEqual(chart, authored, "Measuring the canvas/export document plan must not rewrite saved cues")
+                    let reopened = try ChartPersistenceCoders.decoder.decode(Chart.self,
+                        from: ChartPersistenceCoders.encoder.encode(chart))
+                    assertSameDocumentPlan(documentPlan(reopened), plan)
+                    assertSameDocumentPlan(documentPlan(reopened, viewportHeight: 2800), plan)
+                    XCTAssertEqual(chart, authored, "Measuring the canvas/export document plan must not rewrite saved cues")
+                }
             }
         }
     }
@@ -341,7 +344,7 @@ final class CueTextDraftPlacementTests: XCTestCase {
         XCTAssertEqual(actual.height, expected.height, accuracy: 0.0001, file: file, line: line)
     }
 
-    private func assertFixedPaperContainment(_ plan: LeadSheetPageLayout, chart: Chart,
+    private func assertFixedPaperContainment(_ plan: LeadSheetPageLayout, chart: Chart, minimumSystemGap: CGFloat,
                                              file: StaticString = #filePath, line: UInt = #line) {
         for page in plan.pages {
             let systems = plan.systems.filter { page.systemIDs.contains($0.id) }
@@ -355,9 +358,9 @@ final class CueTextDraftPlacementTests: XCTestCase {
             }
             for (previous, next) in zip(systems, systems.dropFirst()) {
                 // Rendered cues may overlap the adjacent row when deliberately
-                // moved. Only an explicit density command may change row spacing.
+                // moved. Only an explicit system-spacing command may change row spacing.
                 XCTAssertGreaterThanOrEqual(next.frame.minY - previous.frame.maxY,
-                    8 - 0.001, file: file, line: line)
+                    minimumSystemGap - 0.001, file: file, line: line)
             }
         }
     }

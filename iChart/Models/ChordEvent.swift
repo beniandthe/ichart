@@ -36,6 +36,8 @@ struct ChordEvent: Identifiable, Codable, Hashable {
     var sourceInkData: Data? = nil
     var sourceCandidateSignature: [String] = []
     var sourceRecognitionPipelineVersion: String? = nil
+    // Import intent only; derived layout fitting never overwrites manual sizing.
+    var automaticallyFitsImportedSlot: Bool? = nil
     var manualDisplayWidth: Double? = nil
     // Parked legacy proportional size; interpreted horizontally without rewriting it.
     var manualDisplayScale: Double? = nil
@@ -70,7 +72,8 @@ struct ChordEvent: Identifiable, Codable, Hashable {
         manualLaneFraction: Double? = nil,
         manualVisualLaneFraction: Double? = nil,
         manualVisualAllowsLeadingInset: Bool? = nil,
-        spellingOverrideKey: DocumentKey? = nil
+        spellingOverrideKey: DocumentKey? = nil,
+        automaticallyFitsImportedSlot: Bool? = nil
     ) {
         self.id = id
         self.symbol = symbol
@@ -90,6 +93,7 @@ struct ChordEvent: Identifiable, Codable, Hashable {
         self.sourceInkData = normalizedPersistentInkDrawingData(sourceInkData)
         self.sourceCandidateSignature = sourceCandidateSignature
         self.sourceRecognitionPipelineVersion = sourceRecognitionPipelineVersion
+        self.automaticallyFitsImportedSlot = automaticallyFitsImportedSlot
         self.manualDisplayWidth = manualDisplayWidth.map(Self.clampedManualDisplayWidth)
         self.manualDisplayScale = manualDisplayScale.map(Self.clampedManualDisplayScale)
         self.manualHorizontalScale = manualHorizontalScale.map(Self.clampedManualHorizontalScale)
@@ -115,6 +119,7 @@ struct ChordEvent: Identifiable, Codable, Hashable {
         case sourceInkData
         case sourceCandidateSignature
         case sourceRecognitionPipelineVersion
+        case automaticallyFitsImportedSlot
         case manualDisplayWidth
         case manualDisplayScale
         case manualHorizontalScale
@@ -158,6 +163,7 @@ struct ChordEvent: Identifiable, Codable, Hashable {
             String.self,
             forKey: .sourceRecognitionPipelineVersion
         )
+        automaticallyFitsImportedSlot = try container.decodeIfPresent(Bool.self, forKey: .automaticallyFitsImportedSlot)
         manualDisplayWidth = try container.decodeIfPresent(Double.self, forKey: .manualDisplayWidth)
             .map(Self.clampedManualDisplayWidth)
         manualDisplayScale = try container.decodeIfPresent(Double.self, forKey: .manualDisplayScale)
@@ -199,6 +205,7 @@ struct ChordEvent: Identifiable, Codable, Hashable {
             sourceRecognitionPipelineVersion,
             forKey: .sourceRecognitionPipelineVersion
         )
+        try container.encodeIfPresent(automaticallyFitsImportedSlot, forKey: .automaticallyFitsImportedSlot)
         try container.encodeIfPresent(manualDisplayWidth, forKey: .manualDisplayWidth)
         try container.encodeIfPresent(manualDisplayScale, forKey: .manualDisplayScale)
         try container.encodeIfPresent(manualHorizontalScale, forKey: .manualHorizontalScale)

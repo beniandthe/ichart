@@ -10,11 +10,16 @@ import XCTest
 final class SheetClarityWorkflowTests: XCTestCase {
     func testSelectDragGuidanceWrapsAndKeepsGuideReachableAtLargestText() async throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            var standardStepHeight: CGFloat?
             for textSize in [DynamicTypeSize.large, .accessibility5] {
                 let guidance = EditorCanvasMode.browse.toolGuidance(
                     layoutStyle: style, manualRenderWithPreview: false)
-                let host = UIHostingController(rootView: VStack {
-                    EditorToolGuidanceView(guidance: guidance)
+                // Match Select's actual EditorView call, which reserves a
+                // scaled instruction reader instead of placing every step in
+                // an unbounded VStack. The isolated viewport remains400x600.
+                let host = SelectGuidanceHostingController(rootView: VStack {
+                    EditorToolGuidanceView(guidance: guidance, reservedGuidance: guidance,
+                        reservesContextSpace: true)
                     Spacer(minLength: 0)
                 }.background(Color(UIColor.systemBackground))
                     .dynamicTypeSize(textSize).environment(\.accessibilityEnabled, true))
@@ -30,12 +35,24 @@ final class SheetClarityWorkflowTests: XCTestCase {
                     window.rootViewController = nil
                     previousWindow?.makeKey()
                 }
+                // Observe the actual UIKit lifecycle rather than assuming
+                // three display turns imply that this host has appeared.
+                for _ in 0..<60 {
+                    if host.hasAppeared && window.isKeyWindow && host.view.window === window { break }
+                    window.layoutIfNeeded()
+                    await Task.yield()
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                }
+                guard host.hasAppeared && window.isKeyWindow && host.view.window === window else {
+                    XCTFail("The isolated Select guidance host must finish appearing in its key window")
+                    throw MissingControl.notFound
+                }
                 try await settle(window)
                 let step = try await headerNode("editor-guidance-step-1", in: host.view, window: window)
                 let guide = try await headerNode("editor-tool-guide-button", in: host.view, window: window)
                 let purpose = try await headerNode("editor-guidance-purpose", in: host.view, window: window)
                 XCTAssertEqual(step.element.accessibilityLabel, guidance.steps[0])
-                for node in [purpose, guide, step] {
+                for node in [purpose, guide] {
                     let frame = node.frame(in: window)
                     XCTAssertFalse(frame.isEmpty)
                     XCTAssertTrue(window.bounds.insetBy(dx: -1, dy: -1).contains(frame))
@@ -43,6 +60,49 @@ final class SheetClarityWorkflowTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(guide.frame(in: window).width, 44)
                 XCTAssertGreaterThanOrEqual(guide.frame(in: window).height, 44)
                 XCTAssertGreaterThan(step.frame(in: window).minY, guide.frame(in: window).minY)
+                let readers = descendants(host.view).compactMap { $0 as? UIScrollView }
+                    .filter { !$0.bounds.isEmpty && $0.isScrollEnabled }
+                XCTAssertEqual(readers.count, 1, "The real reserved Select instruction reader is the only scroll view")
+                let reader = try XCTUnwrap(readers.first)
+                let viewport = reader.convert(reader.bounds, to: window)
+                XCTAssertFalse(viewport.isEmpty)
+                XCTAssertTrue(window.bounds.insetBy(dx: -1, dy: -1).contains(viewport),
+                    "The complete instruction viewport must stay inside the isolated window")
+                let initialStep = step.frame(in: window)
+                let visibleStart = initialStep.intersection(viewport)
+                XCTAssertFalse(visibleStart.isNull || visibleStart.isEmpty,
+                    "The first instruction must start in a readable part of its actual viewport")
+                if textSize == .large { standardStepHeight = initialStep.height }
+                else {
+                    XCTAssertGreaterThan(initialStep.height, try XCTUnwrap(standardStepHeight),
+                        "The same complete instruction really grows at the largest text size")
+                }
+                let purposeBefore = purpose.frame(in: window)
+                let guideBefore = guide.frame(in: window)
+                // A long AX text frame extends beyond its clipped reader by
+                // design. Reveal its actual final line with UIKit's bounded
+                // scroll operation; do not require the whole label to fit.
+                let stepInReader = window.convert(initialStep, to: reader)
+                let finalLine = CGRect(x: stepInReader.minX, y: stepInReader.maxY - 1,
+                    width: max(1, stepInReader.width), height: 1)
+                reader.scrollRectToVisible(finalLine, animated: false)
+                try await settle(window)
+                let finalStep = try await headerNode("editor-guidance-step-1", in: host.view, window: window)
+                XCTAssertEqual(finalStep.element.accessibilityLabel, guidance.steps[0])
+                let finalViewport = reader.convert(reader.bounds, to: window)
+                let finalFrame = finalStep.frame(in: window)
+                XCTAssertEqual(finalViewport, viewport)
+                XCTAssertLessThanOrEqual(finalFrame.maxY, finalViewport.maxY + 1,
+                    "The end of the complete instruction must be reachable in its native reader")
+                XCTAssertGreaterThan(finalFrame.maxY, finalViewport.minY,
+                    "The final line must remain visible rather than scroll beyond the reader")
+                XCTAssertEqual(purpose.frame(in: window), purposeBefore)
+                XCTAssertEqual(guide.frame(in: window), guideBefore,
+                    "Reading the instructions must keep Guide in the same reachable location")
+                let geometry = XCTAttachment(string: "viewport=\(viewport) firstStep=\(initialStep) finalStep=\(finalFrame) contentOffset=\(reader.contentOffset)")
+                geometry.name = "select-guidance-reader-\(style)-\(textSize)"
+                geometry.lifetime = .keepAlways
+                add(geometry)
                 let image = UIGraphicsImageRenderer(bounds: host.view.bounds).image { _ in
                     host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
                 }
@@ -246,5 +306,15 @@ final class SheetClarityWorkflowTests: XCTestCase {
     }
 
     private enum MissingControl: Error { case notFound }
+}
+
+@MainActor
+private final class SelectGuidanceHostingController<Content: View>: UIHostingController<Content> {
+    private(set) var hasAppeared = false
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        hasAppeared = true
+    }
 }
 #endif

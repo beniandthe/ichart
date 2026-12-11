@@ -16,6 +16,8 @@ struct PendingChordDraftEndingReview: Identifiable {
     let availableMeasureCount: Int
     let blockingBarlines: [DraftBarline]
     let rangeContext: ChordDraftEndingRangeReviewContext
+    var measureReferenceTitles: [String]? = nil
+    var sourceMeasureReferences: [UUID: String] = [:]
 }
 
 /// Reviewing a label changes only a temporary ending draft. The live canvas
@@ -51,6 +53,11 @@ enum ChordDraftEndingReviewPolicy {
               let rangeContext = ChordDraftEndingRangeReviewContext.capture(chart: chart, state: state) else { return nil }
         let source = PKDrawing(strokes: ending.sourceStrokeIndices.sorted().map { drawing.strokes[$0] })
         let placement = chart.draftEndingReviewPlacement(for: ending, state: state)
+        let references = ChartMeasureReferenceLabels(chart: chart)
+        let sourceReferences: [UUID: String] = chart.showsMeasureNumbers ? chart.measures.enumerated()
+            .reduce(into: [:]) { labels, item in
+                labels[item.element.id] = references.title(for: item.element.id, legacyNumber: item.offset + 1)
+            } : [:]
         return PendingChordDraftEndingReview(
             chartID: chart.id, endingID: ending.id,
             sourceDrawingData: sourceDrawingData,
@@ -60,7 +67,9 @@ enum ChordDraftEndingReviewPolicy {
             measureRange: placement.measureRange,
             availableMeasureCount: placement.availableMeasureCount,
             blockingBarlines: placement.blockingBarlines,
-            rangeContext: rangeContext
+            rangeContext: rangeContext,
+            measureReferenceTitles: placement.measureReferenceTitles,
+            sourceMeasureReferences: sourceReferences
         )
     }
 

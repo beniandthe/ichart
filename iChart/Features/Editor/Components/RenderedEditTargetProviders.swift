@@ -111,7 +111,7 @@ struct ChordRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
             system.measures.flatMap { measure in
                 chordTargets(in: measure, selection: context.selection,
                     allowsUnselectedMove: context.allowsUnselectedChordMove,
-                    protectedBodies: protectedBodies, canvasBounds: context.pageLayout.pageBounds,
+                    protectedBodies: protectedBodies, pageLayout: context.pageLayout,
                     screenPointsPerDisplayedPoint: context.screenPointsPerDisplayedPoint)
             }
         }
@@ -122,7 +122,7 @@ struct ChordRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
         selection: RenderedEditSelectionState,
         allowsUnselectedMove: Bool,
         protectedBodies: [CGRect],
-        canvasBounds: CGRect,
+        pageLayout: LeadSheetPageLayout,
         screenPointsPerDisplayedPoint: CGFloat
     ) -> [RenderedEditHitTarget] {
         guard measure.sourceMeasureID != nil else {
@@ -164,8 +164,7 @@ struct ChordRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
             }
 
             let controlFrames = LeadSheetChordEditOverlayGeometry.controlFrames(for: chordLayout,
-                within: canvasBounds, avoiding: protectedBodies,
-                screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint)
+                in: pageLayout, screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint)
             let controlOutset = LeadSheetChordEditOverlayGeometry.controlHitOutset / max(0.05, screenPointsPerDisplayedPoint)
             targets.append(
                 RenderedEditHitTarget(
@@ -176,7 +175,7 @@ struct ChordRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
                         edge: .leading, screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint),
                     requiresSelection: true,
                     mutationRisk: .visual,
-                    excludedFrames: protectedBodies
+                    excludedFrames: bodyExclusions(protectedBodies, allowingVisibleGrip: controlFrames.leadingResize)
                 )
             )
             targets.append(
@@ -187,7 +186,7 @@ struct ChordRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
                     frame: controlFrames.delete.insetBy(dx: -controlOutset, dy: -controlOutset),
                     requiresSelection: true,
                     mutationRisk: .destructive,
-                    excludedFrames: protectedBodies
+                    excludedFrames: protectedBodies + [controlFrames.leadingResize, controlFrames.trailingResize]
                 )
             )
             targets.append(
@@ -199,13 +198,30 @@ struct ChordRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
                         edge: .trailing, screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint),
                     requiresSelection: true,
                     mutationRisk: .visual,
-                    excludedFrames: protectedBodies
+                    excludedFrames: bodyExclusions(protectedBodies, allowingVisibleGrip: controlFrames.trailingResize)
                 )
             )
 
             return targets
         }
     }
+
+    private func bodyExclusions(_ bodies: [CGRect], allowingVisibleGrip grip: CGRect) -> [CGRect] {
+        // Edge grips are attached to the selected box and can cover another
+        // glyph. Only the painted rectangle wins there; its generous halo
+        // still yields to every body outside the painted grip.
+        bodies.flatMap { body -> [CGRect] in
+            let overlap = body.intersection(grip)
+            guard !overlap.isNull, !overlap.isEmpty else { return [body] }
+            return [
+                CGRect(x: body.minX, y: body.minY, width: body.width, height: overlap.minY - body.minY),
+                CGRect(x: body.minX, y: overlap.maxY, width: body.width, height: body.maxY - overlap.maxY),
+                CGRect(x: body.minX, y: overlap.minY, width: overlap.minX - body.minX, height: overlap.height),
+                CGRect(x: overlap.maxX, y: overlap.minY, width: body.maxX - overlap.maxX, height: overlap.height)
+            ].filter { $0.width > 0 && $0.height > 0 }
+        }
+    }
+
 }
 
 struct CommittedChordBarlineRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
@@ -588,26 +604,30 @@ struct MeasureRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
                 let handles = LeadSheetMeasureResizeGeometry.handleFrames(for: displayMeasure)
                 let touchInsetX: CGFloat = -12
                 let touchInsetY: CGFloat = -10
-                targets.append(
-                    RenderedEditHitTarget(
-                        objectID: objectID,
-                        action: .resizeLeft,
-                        priority: .selectedObjectResizeHandle,
-                        frame: handles.left.insetBy(dx: touchInsetX, dy: touchInsetY),
-                        requiresSelection: true,
-                        mutationRisk: .visual
+                if LeadSheetMeasureResizeGeometry.showsLeadingResizeHandle(for: measure, in: system) {
+                    targets.append(
+                        RenderedEditHitTarget(
+                            objectID: objectID,
+                            action: .resizeLeft,
+                            priority: .selectedObjectResizeHandle,
+                            frame: handles.left.insetBy(dx: touchInsetX, dy: touchInsetY),
+                            requiresSelection: true,
+                            mutationRisk: .visual
+                        )
                     )
-                )
-                targets.append(
-                    RenderedEditHitTarget(
-                        objectID: objectID,
-                        action: .resizeRight,
-                        priority: .selectedObjectResizeHandle,
-                        frame: handles.right.insetBy(dx: touchInsetX, dy: touchInsetY),
-                        requiresSelection: true,
-                        mutationRisk: .visual
+                }
+                if LeadSheetMeasureResizeGeometry.showsTrailingResizeHandle(for: measure, in: system) {
+                    targets.append(
+                        RenderedEditHitTarget(
+                            objectID: objectID,
+                            action: .resizeRight,
+                            priority: .selectedObjectResizeHandle,
+                            frame: handles.right.insetBy(dx: touchInsetX, dy: touchInsetY),
+                            requiresSelection: true,
+                            mutationRisk: .visual
+                        )
                     )
-                )
+                }
 
                 return targets
             }

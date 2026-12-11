@@ -184,19 +184,23 @@ final class FlexibleEndingLayoutTests: XCTestCase {
 
     func testUnshiftedContinuationKeepsMusicFixedWithAVisualGap() throws {
         for density in StaffSystemDensity.allCases {
-            var chart = chart(style: .simpleChordSheet, density: density, count: 6)
-            let ids = chart.measures.map(\.id)
-            let endingID = try XCTUnwrap(chart.addEndingSpan(.ending1, startMeasureID: ids[0], endMeasureID: ids[5]))
-            let layout = pageLayout(chart)
-            for system in layout.systems {
-                let ending = try XCTUnwrap(system.endingLayouts.first { $0.roadmapObjectID == endingID })
-                let measure = try XCTUnwrap(system.measures.first)
-                XCTAssertEqual(ending.frame.minX, measure.staffFrame.minX + 4, accuracy: 0.001)
-                XCTAssertEqual(ending.frame.height, 20, accuracy: 0.001)
-                XCTAssertEqual(measure.staffFrame.minY - system.frame.minY, 22, accuracy: 0.001)
-                XCTAssertLessThanOrEqual(ending.occupiedFrame.maxY + 4, measure.staffFrame.minY + 0.001)
+            let configurations: [(scale: Double?, expectedInset: CGFloat)] = [(nil, 10), (1, 22)]
+            for configuration in configurations {
+                var chart = chart(style: .simpleChordSheet, density: density, count: 6)
+                if let scale = configuration.scale { chart.setCustomSystemSpacingScale(scale) }
+                let ids = chart.measures.map(\.id)
+                let endingID = try XCTUnwrap(chart.addEndingSpan(.ending1, startMeasureID: ids[0], endMeasureID: ids[5]))
+                let layout = pageLayout(chart)
+                for system in layout.systems {
+                    let ending = try XCTUnwrap(system.endingLayouts.first { $0.roadmapObjectID == endingID })
+                    let measure = try XCTUnwrap(system.measures.first)
+                    XCTAssertEqual(ending.frame.minX, measure.staffFrame.minX + 4, accuracy: 0.001)
+                    XCTAssertEqual(ending.frame.height, 20, accuracy: 0.001)
+                    XCTAssertEqual(measure.staffFrame.minY - system.frame.minY, configuration.expectedInset, accuracy: 0.001)
+                    XCTAssertLessThanOrEqual(ending.occupiedFrame.maxY + 4, measure.staffFrame.minY + 0.001)
+                }
+                assertPageClearance(layout, chart: chart)
             }
-            assertPageClearance(layout, chart: chart)
         }
     }
 

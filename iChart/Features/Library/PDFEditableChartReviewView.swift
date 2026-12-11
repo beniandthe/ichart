@@ -173,6 +173,8 @@ struct PDFEditableChartReviewView: View {
         let issues = rows.flatMap { $0 }.filter { location in
             current.reviewIssue(forMeasure: current.rows[location.row][location.column],
                                 rowIndex: location.row) != nil
+                || chartPreview?.measure(at: .init(rowIndex: location.row,
+                    measureIndex: location.column))?.issue != nil
         }
 
         return ScrollViewReader { scroll in
@@ -228,7 +230,7 @@ struct PDFEditableChartReviewView: View {
                         set: { draft?.title = $0; refreshPreview() }
                     ), autocapitalizationType: .words, autocorrectionType: .yes,
                         accessibilityIdentifier: "pdf.editable-chart.title",
-                        accessibilityLabel: "Chart title", accessibilityHint: inputHint,
+                        accessibilityLabel: "Chart title", accessibilityHint: titleInputHint,
                         compact: true, onSubmit: finishTitleEditing)
                         .disabled(isSaving || didSave)
                     Button("Done", action: finishTitleEditing)
@@ -326,6 +328,8 @@ struct PDFEditableChartReviewView: View {
                                   cueText: String?) -> some View {
         let raw = current.rows[location.row][location.column]
         let issue = current.reviewIssue(forMeasure: raw, rowIndex: location.row)
+            ?? chartPreview?.measure(at: .init(rowIndex: location.row,
+                measureIndex: location.column))?.issue
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text("Measure \(location.number)")
@@ -359,7 +363,7 @@ struct PDFEditableChartReviewView: View {
                 text: measureText(location),
                 accessibilityIdentifier: "pdf.editable-chart.measure.\(location.number)",
                 accessibilityLabel: "Chords in measure \(location.number)",
-                accessibilityHint: inputHint, compact: true)
+                accessibilityHint: inputHint, inputPolicy: .keyboardOnly, compact: true)
                 .disabled(isSaving || didSave)
             Label(issue ?? "Ready to save", systemImage: "exclamationmark.circle")
                 .font(.footnote)
@@ -402,6 +406,10 @@ struct PDFEditableChartReviewView: View {
     }
 
     private var inputHint: String {
+        "Tap the chord field to type with the keyboard. Separate chords with spaces."
+    }
+
+    private var titleInputHint: String {
         "Choose Keyboard to type. Choose Scribble, then tap the field with Apple Pencil before writing."
     }
 
@@ -601,13 +609,14 @@ enum PDFImportedCueReviewPresentation {
     }
 
     static func overview(hasCues: Bool) -> String {
-        "Tap any measure to edit. Orange marks need checking against Original PDF."
+        "Tap any measure to edit. Orange marks flag chords to check or measures that need more room."
     }
 
     static func importDetails(layoutStyle: ChartLayoutStyle = .simpleChordSheet,
                               hasCues: Bool, hasRepeatRanges: Bool) -> [String] {
-        var paragraphs = ["Saves a \(layoutStyle.displayText) in 4/4 with changes evenly spaced in each measure.",
-            "Measures and chords keep their order. Spacing and row wrapping follow the chosen style."]
+        var paragraphs = ["Saves a \(layoutStyle.displayText) in 4/4 with chord changes evenly spaced in time within each measure.",
+            "Measures and chords keep their order. Spacing and row wrapping follow the chosen style.",
+            "New PDF conversion rows use the available width before chords are narrowed. Chords use the available measure space, then narrow only if needed; their height stays unchanged. Manual chord width choices take priority; Reset Width restores automatic fitting at the chosen position."]
         if layoutStyle == .rhythmSectionSheet {
             paragraphs.append("Rhythm Section Sheet adds a staff for your own notes and rhythms. Printed PDF notes and rhythms are not imported.")
         }
@@ -618,7 +627,8 @@ enum PDFImportedCueReviewPresentation {
             paragraphs.append("Imported instructions stay with their measure when saved. Repeat counts and form captions are kept as text, separate from the chord field.")
         }
         paragraphs.append("Compare measure boundaries, single and double barlines, and slash chords with Original PDF as well as chord names. A chord change inside a printed measure stays in that measure.")
-        paragraphs.append("Orange marks show measures with unread or invalid chord text. Their original read stays in the correction field; the preview leaves that measure empty until corrected. Unmarked chords still need comparing with the PDF.")
+        paragraphs.append("Orange marks identify unread or invalid chord text, or measures that need more room. Unread or invalid cells keep their original read in the correction field and stay empty in the preview until corrected. A spacing warning keeps valid chords and does not block saving. Unmarked chords still need comparing with the PDF.")
+        paragraphs.append(PDFChartReviewPreview.importedFitNeedsMoreSpaceMessage)
         paragraphs.append("Compare navigation, chord timing, and any unread notation with Original PDF. Add missing notes, repeats, or endings in the new chart.")
         paragraphs.append("Save as New Chart opens a new editable chart. Cancel discards review edits and keeps the saved PDF unchanged.")
         return paragraphs

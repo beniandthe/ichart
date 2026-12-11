@@ -19,7 +19,7 @@ extension IChartHelpArticleSection {
                 bullets: [
                     "Sign in to a verified account in Settings → Account to use free Pro.",
                     "To choose Basic, tap Leave Pro — Use Basic, then Use Basic. Choose Keep Free Pro to cancel.",
-                    "On Basic, tap Rejoin Pro — Free to return to free Pro. Basic allows creation and duplication up to three local charts. Saved charts remain editable.",
+                    "On Basic, tap Rejoin Pro — Free to return to free Pro. Basic allows creation and duplication up to \(AppEntitlements.recommendedBasicChartLimit) local charts. Saved charts remain editable.",
                     "Use Manage My Subscription for existing Apple billing, or Restore Purchase History to refresh an existing Apple purchase."
                 ])
         } else {
@@ -30,7 +30,7 @@ extension IChartHelpArticleSection {
                     "Choose a displayed plan or offer and review Apple's confirmation before subscribing.",
                     "Tap Restore Purchases to reconnect an existing Apple purchase. Read the resulting status before trying again.",
                     "Tap Manage Subscription to open Apple's subscription controls.",
-                    "Basic allows creation and duplication up to three local charts. You can still open, edit, and export every saved chart, and read saved PDFs and local setlists."
+                    "Basic allows creation and duplication up to \(AppEntitlements.recommendedBasicChartLimit) local charts. You can still open, edit, and export every saved chart, and read saved PDFs and local setlists."
                 ])
         }
 

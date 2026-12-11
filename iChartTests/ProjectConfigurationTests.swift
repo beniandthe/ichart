@@ -1031,8 +1031,11 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(editorText.contains("let selectedBackgroundColor = isDestructive"))
         XCTAssertTrue(editorText.contains("? Color.red"))
         XCTAssertTrue(editorText.contains("IChartEditorOperationOverlay"))
-        XCTAssertTrue(editorText.contains("runEditorOperation(\"Updating page style...\""))
-        XCTAssertTrue(editorText.contains("runEditorOperation(\"Updating engraving...\""))
+        let appearanceText = try String(contentsOf: projectRoot
+            .appendingPathComponent("iChart/Features/Editor/Components/ChartAppearanceSheetView.swift"))
+        XCTAssertTrue(editorText.contains("ChartAppearanceSheetView(chart: $chart"))
+        XCTAssertTrue(appearanceText.contains("applyAppearanceChange(\"Updating page style...\""))
+        XCTAssertTrue(appearanceText.contains("applyAppearanceChange(\"Updating notation...\""))
     }
 
     func testHostedSupportSiteRoutesToRealContactPath() throws {
@@ -1174,6 +1177,12 @@ final class ProjectConfigurationTests: XCTestCase {
             contentsOf: projectRoot
                 .appendingPathComponent("iChart/Features/Editor/Components/ChartHeaderSheetView.swift")
         )
+        let headerControlsText = try String(contentsOf: projectRoot.appendingPathComponent(
+            "iChart/Features/Editor/Components/HeaderToolControls.swift"))
+        let pitchSettingsText = try String(contentsOf: projectRoot.appendingPathComponent(
+            "iChart/Features/Editor/Components/ChartPitchSettingsSheetView.swift"))
+        let chartSettingsText = try String(contentsOf: projectRoot.appendingPathComponent(
+            "iChart/Features/Editor/Components/ChartSettingsSheetView.swift"))
         let typographySheetText = try String(
             contentsOf: projectRoot
                 .appendingPathComponent("iChart/Features/Editor/Components/ChartTypographySheetView.swift")
@@ -1296,7 +1305,7 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(libraryText.contains("Use Review & Render to check chord guesses or enter missing chords."))
         XCTAssertTrue(libraryText.contains("Tap an ending preview to review its label and measures."))
         XCTAssertTrue(libraryText.contains("When only an unreviewed ending remains, use Review & Render."))
-        XCTAssertTrue(libraryText.contains("If a preview says Add chord, tap Review & Render. Choose Keyboard to type, or choose Scribble and tap the chord field with Apple Pencil before writing."))
+        XCTAssertTrue(libraryText.contains("If a preview says Add chord, tap Review & Render. Tap the chord field and type with the keyboard."))
         XCTAssertTrue(libraryText.contains("If you see Separate chords, go back to writing and rewrite those chords with more space between them."))
         XCTAssertTrue(libraryText.contains("Render All uses the text shown in every row."))
         XCTAssertTrue(libraryText.contains("Ink that cannot be placed stays on the page."))
@@ -1312,17 +1321,18 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(libraryText.contains("separate horizontal arrows (Move) to shift its measure range or the connected horizontal arrow (Lengthen) to change the last measure."))
         XCTAssertTrue(libraryText.contains("Drag a chord body to move it, then lift to place it."))
         XCTAssertTrue(libraryText.contains("Cross the barline to move into the previous measure in the row."))
-        XCTAssertTrue(libraryText.contains("Drag a side handle to resize the selected chord. Tap the red X to delete it."))
-        XCTAssertTrue(libraryText.contains("If a selected chord has a custom width, Reset Width returns it to 100% width without changing its placement."))
+        XCTAssertTrue(libraryText.contains("Tap a chord to show handles on the sides of the chord box. Drag a handle left or right to change that chord's width, or tap the red X to delete it."))
+        XCTAssertTrue(libraryText.contains("Reset Width restores automatic fitting for newly converted PDF chords. Other chords return to 100% width. The chord stays in its chosen position."))
         XCTAssertTrue(libraryText.contains("Measures, Repeats, And Quick Actions"))
         XCTAssertTrue(libraryText.contains("Use Add bar after to insert one measure or Add bar stack to choose how many."))
         XCTAssertTrue(libraryText.contains("Tap Delete Measure… and confirm the measure shown."))
         XCTAssertTrue(libraryText.contains("select the first measure and tap Delete Range… to start."))
         XCTAssertTrue(libraryText.contains("In older Rhythm charts with automatic rows, a lone measure on the next row moves up after resizing when its full width fits."))
-        XCTAssertTrue(libraryText.contains("Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows."))
+        XCTAssertTrue(libraryText.contains("Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows or at accessibility text sizes."))
         XCTAssertTrue(libraryText.contains("Tap the left-pointing chevron beside Quick Actions to hide its controls, then the right-pointing chevron to show them again."))
-        XCTAssertTrue(libraryText.contains("except at accessibility text sizes in a narrow window, where the tools scroll in their own area and the chart keeps its space."))
-        XCTAssertTrue(libraryText.contains("Tap a measure in Select or Measures to see which actions are available."))
+        XCTAssertTrue(libraryText.contains("except at accessibility text sizes, where the tools scroll in their own area and the chart keeps its space."))
+        XCTAssertTrue(libraryText.contains("Select a measure in Select or Measures to enable its eligible actions."))
+        XCTAssertTrue(libraryText.contains("The five Layout actions stay visible; gray actions are unavailable."))
         XCTAssertTrue(libraryText.contains("Even System Measures gives the measures in the selected row matching widths."))
         XCTAssertTrue(libraryText.contains("adding one measure gives the row even widths"))
         XCTAssertTrue(libraryText.contains("Add Inside Repeat includes the new measure in the loop"))
@@ -1347,9 +1357,9 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(libraryText.contains("On a Rhythm Section Sheet, draw a marcato (^) near a chord, rhythm note, or staff ink, then lift the Pencil and pause. In open space, the caret stays handwritten."))
         XCTAssertTrue(libraryText.contains("On a Rhythm Section Sheet, a fermata or accent can attach near a chord, rhythm note, staff ink, or inside the staff. Fermatas and accents drawn in open page space stay where you drew them."))
         XCTAssertTrue(libraryText.contains("Use Restore Ink to replace a converted mark with its original handwriting."))
-        XCTAssertTrue(libraryText.contains("Document Settings And Export"))
+        XCTAssertTrue(libraryText.contains("Chart Settings And Export"))
         XCTAssertFalse(libraryText.contains("Page And Export"))
-        XCTAssertTrue(libraryText.contains("Tap the chart title for document settings; Export PDF stays visible in the navigation bar."))
+        XCTAssertTrue(libraryText.contains("Tap the chart title to open Chart Settings; Export PDF stays visible in the navigation bar."))
         XCTAssertTrue(libraryText.contains("If Export PDF is unavailable, tap Done and finish setup first."))
         XCTAssertTrue(libraryText.contains("Your editable chart, original handwriting, and private drafts are not shared when you publish."))
         XCTAssertFalse(libraryText.contains("recognizer can target"))
@@ -1429,7 +1439,8 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertFalse(libraryText.contains("Page And Header"))
         XCTAssertFalse(libraryText.contains("Time And Structure"))
         XCTAssertFalse(libraryText.contains("Instrument View"))
-        XCTAssertTrue(libraryText.contains("The chart-title menu groups Chart Details, Key & Transposition, and Appearance & Layout."))
+        XCTAssertTrue(libraryText.contains("Chart Settings gives Header, Key & Transposition, Appearance, and Pages their own written sections."))
+        XCTAssertTrue(libraryText.contains("Current values and explanations show what each choice changes. Close returns to your chart."))
         XCTAssertFalse(libraryText.contains("pen feel"))
         XCTAssertFalse(editorText.contains("Pen Responsiveness"))
         XCTAssertFalse(editorText.contains("iChartInkResponsivenessValue"))
@@ -1487,9 +1498,14 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertFalse(editorText.contains("Page > Export"))
         XCTAssertFalse(editorText.contains("Tap Page, then Export"))
         XCTAssertTrue(editorText.contains("Text(chart.title)"))
-        XCTAssertTrue(editorText.contains(".accessibilityLabel(\"Document settings for \\(chart.title)\")"))
+        XCTAssertTrue(editorText.contains(".accessibilityLabel(\"Chart Settings for \\(chart.title)\")"))
+        XCTAssertTrue(editorText.contains("ChartSettingsSheetView(sections: chartSettingsSections"))
         XCTAssertFalse(editorText.contains("title: \"Page\""))
-        XCTAssertTrue(editorText.contains("EditorToolMenuRow(\"Add Page\", systemImage: \"doc.badge.plus\", identifier: \"document-settings-add-page\""))
+        XCTAssertTrue(editorText.contains("entry(\"document-settings-add-page\", \"Add Page\", detail: \"Add more writing space at the end.\""))
+        XCTAssertTrue(editorText.contains("case \"document-settings-add-page\":"))
+        XCTAssertTrue(chartSettingsText.contains("onSelect(entry.id)"))
+        XCTAssertTrue(chartSettingsText.contains(".accessibilityIdentifier(entry.id)"))
+        XCTAssertTrue(chartSettingsText.contains(".disabled(!entry.isEnabled)"))
         XCTAssertTrue(editorText.contains("handleAddPageTapped()"))
         XCTAssertTrue(editorText.contains("runEditorOperation(\"Adding page...\")"))
         XCTAssertTrue(chartEditingText.contains("mutating func appendPage() -> UUID?"))
@@ -1573,14 +1589,19 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(editorModeText.contains("Draw a fermata or accent anywhere. Near a chord, rhythm note, staff ink, or bare staff, the converted mark attaches; in open page space it floats."))
         XCTAssertTrue(editorText.contains("ActiveToolDoneButtonStyle"))
         XCTAssertTrue(editorText.contains("title: \"Undo Delete\""))
-        XCTAssertTrue(editorText.contains("configuration.isPressed"))
+        let toolActionButtonText = try String(contentsOf: projectRoot.appendingPathComponent(
+            "iChart/Features/Editor/Components/EditorToolActionButton.swift"))
+        XCTAssertTrue(toolActionButtonText.contains("configuration.isPressed"))
         XCTAssertTrue(editorText.contains("selectedColor: EditorToolAccent.persistentInk"))
         XCTAssertTrue(editorText.contains("recognizesChordInk: Bool = true"),
             "The production editor must enable recognition by default")
         XCTAssertTrue(editorText.contains("recognizesChordInk: recognizesChordInk"))
         XCTAssertTrue(editorText.contains("\"chordToolInputMode\": manualRenderWithPreview ? \"draftPreview\" : \"automatic\""))
-        XCTAssertTrue(editorText.contains("isSelected: chart.headerInputMode == .typed"))
-        XCTAssertTrue(editorText.contains("isSelected: chart.headerInputMode == .handwritten"))
+        XCTAssertTrue(editorText.contains("HeaderToolControls(inkToolMode: $inkToolMode, selectedMode: chart.headerInputMode"))
+        XCTAssertTrue(headerControlsText.contains("modeButton(.typed, action: onTyped)"))
+        XCTAssertTrue(headerControlsText.contains("modeButton(.handwritten, action: onHandwritten)"))
+        XCTAssertTrue(headerControlsText.contains("let isSelected = selectedMode == mode"))
+        XCTAssertTrue(headerControlsText.contains(".accessibilityAddTraits(isSelected ? [.isSelected] : [])"))
         XCTAssertFalse(headerSheetText.contains("private var headerModePicker"))
         XCTAssertFalse(headerSheetText.contains("draftHeaderInputMode == mode"))
         XCTAssertFalse(headerSheetText.contains("Color(red: 0.16, green: 0.38, blue: 0.82)"))
@@ -1656,7 +1677,8 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertFalse(editorText.contains("rushing the player"))
         XCTAssertTrue(editorText.contains("Quick Start Complete"))
         XCTAssertFalse(editorText.contains("Page Tool"))
-        XCTAssertTrue(editorText.contains("Choose the instrument view for displayed pitches."))
+        XCTAssertTrue(editorText.contains("ChartPitchSettingsSheetView(chart: $chart"))
+        XCTAssertTrue(pitchSettingsText.contains("Choose the chart key or instrument view. Transpose Chords changes chord pitches immediately."))
         XCTAssertFalse(editorText.contains("Create single measures or stacks"))
         XCTAssertFalse(editorText.contains("Add repeat barlines and first or second endings"))
         XCTAssertFalse(editorText.contains("Keep these changes in Repeats instead of Measures"))
@@ -1681,7 +1703,9 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertFalse(appearanceSheetText.contains("Section(\"SMuFL Font\")"))
         XCTAssertTrue(setupSheetText.contains("Sheet Style"))
         XCTAssertTrue(setupSheetText.contains("selectedStylePreset"))
-        XCTAssertTrue(editorText.contains("StylePreset.sheetPresets(for: chart.layoutStyle)"))
+        XCTAssertTrue(editorText.contains("ChartAppearanceSheetView(chart: $chart, panel: .documentStyle"))
+        XCTAssertTrue(appearanceSheetText.contains("StylePreset.sheetPresets(for: chart.layoutStyle)"))
+        XCTAssertTrue(appearanceSheetText.contains("chart.setStylePreset(preset)"))
         XCTAssertTrue(notationRendererText.contains("guard layoutStyle == .simpleChordSheet else"))
         XCTAssertFalse(
             chartAppearanceText.contains(
@@ -1778,8 +1802,8 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(libraryText.contains("Creating \\(layoutName)..."))
         XCTAssertTrue(libraryText.contains("Deleting \\(title)..."))
         XCTAssertTrue(editorText.contains("IChartEditorOperationOverlay"))
-        XCTAssertTrue(editorText.contains("Updating page style..."))
-        XCTAssertTrue(editorText.contains("Updating engraving..."))
+        XCTAssertTrue(appearanceSheetText.contains("Updating page style..."))
+        XCTAssertTrue(appearanceSheetText.contains("Updating notation..."))
         XCTAssertTrue(editorText.contains("onOperationStarted: showEditorOperation"))
         XCTAssertTrue(setupSheetText.contains("ChartSetupOperationOverlay"))
         XCTAssertTrue(setupSheetText.contains("Creating blank page..."))
@@ -1862,14 +1886,23 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(projectText.contains("https://github.com/supabase/supabase-swift.git"))
         XCTAssertTrue(projectText.contains("product: Supabase"))
         XCTAssertTrue(projectText.contains("path: iChart/App/Info.plist"))
-        XCTAssertTrue(projectText.contains("MARKETING_VERSION: \"2.0.2\""))
-        XCTAssertTrue(projectText.contains("CURRENT_PROJECT_VERSION: \"238\""))
-        // The requested build identity is pinned above. Also validate the
-        // strictly positive numeric format required by the bundle contract.
-        XCTAssertNotNil(projectText.range(
-            of: #"CURRENT_PROJECT_VERSION: "[1-9][0-9]*""#,
-            options: .regularExpression
-        ))
+        XCTAssertTrue(projectText.contains("MARKETING_VERSION: \"2.1\""))
+        // project.yml owns the current build number. Pin the host artifact
+        // to that declaration without freezing this integration test to a
+        // previous private build whenever the release number advances.
+        let buildExpression = try NSRegularExpression(
+            pattern: #"CURRENT_PROJECT_VERSION: "([1-9][0-9]*)""#
+        )
+        let buildMatches = buildExpression.matches(in: projectText,
+            range: NSRange(projectText.startIndex..., in: projectText))
+        XCTAssertEqual(buildMatches.count, 1, "The source declares one strictly positive build number")
+        let buildMatch = try XCTUnwrap(buildMatches.first)
+        let buildRange = try XCTUnwrap(Range(buildMatch.range(at: 1), in: projectText))
+        let declaredBuild = String(projectText[buildRange])
+        #if canImport(UIKit)
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+            declaredBuild, "The native host artifact must match the authoritative project.yml")
+        #endif
         XCTAssertTrue(projectText.contains("PRODUCT_BUNDLE_IDENTIFIER: com.ichart.tests"))
         XCTAssertTrue(projectText.contains("GENERATE_INFOPLIST_FILE: YES"))
         XCTAssertTrue(projectText.contains("SUPABASE_URL: https://pausvvwoazbvmzyrebwl.supabase.co"))

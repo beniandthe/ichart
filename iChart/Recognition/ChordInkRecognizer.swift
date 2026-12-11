@@ -3,7 +3,7 @@ import Foundation
 enum ChordInkRecognitionPipelineIdentity {
     /// Bump whenever a device trace or committed ink chord must be
     /// distinguishable from a materially different recognition pipeline.
-    static let version = "maximum-trust-v49-online-chord-routing-2026-11-29"
+    static let version = "maximum-trust-v50-compact-letter-clustering-2026-12-10"
 }
 
 protocol ChordInkRecognizing {

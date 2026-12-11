@@ -170,9 +170,14 @@ final class ChordInkAutomaticCadenceWorkflowTests: XCTestCase {
                 "G must finish before the barline's own deadline")
             XCTAssertGreaterThan(globalDeadline.timeIntervalSince(ownDeadline), 1,
                 "The expected own wake and the old global wake need a generous separation")
-            assertTrue(await eventually(until: ownDeadline.addingTimeInterval(-0.2)) {
+            let admittedG = await eventually(until: ownDeadline.addingTimeInterval(-0.2)) {
                 host.reader.hasStarted(.g) && host.view.hasCurrentAutomaticChordCensus
-            })
+            }
+            if !admittedG {
+                attachDeadlineFailure(host, stage: "later-target admission", ownDeadline: ownDeadline,
+                    gUp: gUp, globalDeadline: globalDeadline, admittedG: admittedG)
+            }
+            assertTrue(admittedG)
             XCTAssertTrue(host.reader.isHeld(.g))
             XCTAssertEqual(host.model.chart.measures.count, 1,
                 "The structure cannot render before its full existing grace")
@@ -196,9 +201,15 @@ final class ChordInkAutomaticCadenceWorkflowTests: XCTestCase {
             // No new Pencil callback, recognition completion, or manual
             // render follows G's pen-up. The scheduled structural deadline
             // must itself wake the shipping workflow while G's reader waits.
-            assertTrue(await eventually(until: ownDeadline.addingTimeInterval(0.65)) {
+            let wokeAtOwnDeadline = await eventually(until: ownDeadline.addingTimeInterval(0.65)) {
                 host.model.chart.measures.count == 2 && self.texts(host.model.chart) == ["F"]
-            }, "The barline must wake at its own deadline without waiting for the later global idle")
+            }
+            if !wokeAtOwnDeadline {
+                attachDeadlineFailure(host, stage: "own structural deadline", ownDeadline: ownDeadline,
+                    gUp: gUp, globalDeadline: globalDeadline, admittedG: admittedG)
+            }
+            assertTrue(wokeAtOwnDeadline,
+                "The barline must wake at its own deadline without waiting for the later global idle")
             XCTAssertLessThan(Date(), globalDeadline.addingTimeInterval(-0.3))
             XCTAssertTrue(host.reader.isHeld(.g))
             assertSameInk(PKDrawing(strokes: [g]), host.ink.drawing)
@@ -213,6 +224,55 @@ final class ChordInkAutomaticCadenceWorkflowTests: XCTestCase {
             assertSameInk(PKDrawing(strokes: [g]), reopenedG)
             XCTAssertNil(host.window.rootViewController?.presentedViewController)
         }
+    }
+
+    // Sample only after the original bounded wait fails and before XCTest
+    // reports it. Failure reporting can itself delay later deadline checks.
+    private func attachDeadlineFailure(_ host: Mounted, stage: String, ownDeadline: Date,
+        gUp: Date, globalDeadline: Date, admittedG: Bool) {
+        let sampledAt = Date()
+        let allowed = Set(["sourceRevision", "censusRevision", "currentCensus", "prefixCount",
+            "contextMatches", "preparationInFlight", "usingPencil", "deferredGeometry", "strokeCount",
+            "sourceFrame", "maturityNext", "inputAge", "globalFeedback"])
+        var state = host.view.chordInkPreparationDebugState.filter { allowed.contains($0.key) }
+        if let feedback = host.view.chordDraftRenderCoordinator?.lastAutomaticAttempt?.feedback {
+            state["draftFeedbackReasons"] = feedback.reasonsByDraftID.values
+                .map(\.rawValue).sorted().joined(separator: ",")
+        } else {
+            state["draftFeedbackReasons"] = "nil"
+        }
+        state["stage"] = stage
+        state["style"] = host.model.chart.layoutStyle.rawValue
+        state["sampledAtEpoch"] = String(sampledAt.timeIntervalSince1970)
+        state["ownDeadlineEpoch"] = String(ownDeadline.timeIntervalSince1970)
+        state["gPenUpEpoch"] = String(gUp.timeIntervalSince1970)
+        state["globalDeadlineEpoch"] = String(globalDeadline.timeIntervalSince1970)
+        state["gAdmissionPassed"] = String(admittedG)
+        state["readerGStarted"] = String(host.reader.hasStarted(.g))
+        state["readerGCompleted"] = String(host.reader.hasCompleted(.g))
+        state["readerGHeld"] = String(host.reader.isHeld(.g))
+        state["inkFirstResponder"] = String(host.ink.isFirstResponder)
+        state["inkInFixtureWindow"] = String(host.ink.window === host.window)
+        state["fixtureKeyWindow"] = String(host.window.isKeyWindow)
+        state["inkVisible"] = String(!host.ink.isHidden)
+        state["inkInteractionEnabled"] = String(host.ink.isUserInteractionEnabled)
+        state["recognizesChordInk"] = String(host.view.recognizesChordInk)
+        state["manualRenderWithPreview"] = String(host.view.manualRenderWithPreview)
+        state["coordinatorPresent"] = String(host.view.chordDraftRenderCoordinator != nil)
+        let coordinatorInput = host.view.chordDraftRenderCoordinator?.lastInputAt
+        let maturityDeadline = host.view.chordDraftRenderCoordinator?.structuralMaturity.nextDeadline
+        state["coordinatorInputEpoch"] = coordinatorInput.map { String($0.timeIntervalSince1970) } ?? "nil"
+        state["coordinatorMaturityEpoch"] = maturityDeadline.map { String($0.timeIntervalSince1970) } ?? "nil"
+        state["draftChordCount"] = String(host.view.chordPreviewState.draftChords.count)
+        state["draftBarlineCount"] = String(host.view.chordPreviewState.draftBarlines.count)
+        state["measureCount"] = String(host.model.chart.measures.count)
+        state["renderedEventCount"] = String(events(host.model.chart).count)
+        state["savedResidentByteCount"] = String(host.model.chart.pageHandwrittenChordData?.count ?? 0)
+        let attachment = XCTAttachment(string: state.keys.sorted()
+            .map { "\($0)=\(state[$0]!)" }.joined(separator: "\n"))
+        attachment.name = "Automatic cadence \(stage) technical state"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     private var supportedStyles: [ChartLayoutStyle] { [.simpleChordSheet, .rhythmSectionSheet] }

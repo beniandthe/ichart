@@ -6,8 +6,8 @@ extension IChartHelpArticleSection {
              body: "App settings and chart appearance have separate controls.", bullets: [
                 "Use the sun and moon buttons in the library sidebar for Light or Dark display. This changes the app and PDF reader display, not the contents of saved PDFs.",
                 "Open Settings → Chord Recognition → Rendering for Automatic or Manual. You can also change the mode beside the pen and eraser in Write & Render. The choice applies when you open other charts.",
-                "For a chart's page style, fonts, engraving or System Spacing, open that chart and tap its title. These choices belong to that chart. Export PDF again to save them in a new PDF.",
-                "In text fields, Keyboard and Scribble sit together. Select Scribble, then tap the field with Apple Pencil to prepare it before writing. Select Keyboard when you want to type. Passwords use the keyboard."
+                "For a chart's page style, fonts, notation size and weight, measure numbers or System Spacing, open that chart and tap its title to open Chart Settings. Written sections explain each choice. These choices belong to that chart. Export PDF again to save them in a new PDF.",
+                "Chord corrections, searches and passwords use the keyboard. Header, text cues and other text fields offer Keyboard and Scribble. For Scribble, tap the field with Apple Pencil before writing."
              ]),
         Self(id: "settings-help", title: "Find Help or Contact Support", systemImageName: "book",
              body: "Help stays available in the library. The book button in each editor tool opens its Guide.", bullets: [

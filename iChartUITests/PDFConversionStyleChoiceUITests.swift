@@ -76,7 +76,7 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
             XCTAssertEqual(field.value as? String, "Bbmaj7 Bm")
             let originalPreview = try XCTUnwrap(first.value as? String)
             try assertFirstKeyboardAndValidationRetainFocus(field, in: app)
-            attach(app, name: "\(style) first Keyboard action and invalid-valid typing retain focus")
+            attach(app, name: "\(style) first field tap and invalid-valid typing retain focus")
             finishMeasureEditing(in: app, requiresActiveKeyboard: true)
             XCTAssertEqual(first.value as? String, originalPreview)
 
@@ -110,7 +110,11 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
         let first = app.buttons["pdf.editable-chart.select-measure.1"]
         let save = app.buttons["pdf.editable-chart.save"]
         waitForEnabled(save, false)
-        XCTAssertTrue((first.value as? String)?.contains("Check chords") == true)
+        let unresolvedValue = first.value as? String ?? ""
+        XCTAssertTrue(unresolvedValue.contains("Bbmaj7 Bm?"),
+            "The populated measure must retain the unresolved source text: \(unresolvedValue)")
+        XCTAssertTrue(unresolvedValue.contains("Chord 2 isn't recognized."),
+            "The measure must expose its specific unresolved-chord issue: \(unresolvedValue)")
         attach(app, name: "Narrow Simple populated chart with unresolved measure and disabled Save")
 
         // The small warning is painted on the chart. The complete native
@@ -132,7 +136,11 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
         finishMeasureEditing(in: app)
         waitForEnabled(save, true)
         let corrected = app.buttons["pdf.editable-chart.select-measure.1"]
-        XCTAssertFalse((corrected.value as? String)?.contains("Check chords") == true)
+        let correctedValue = corrected.value as? String ?? ""
+        XCTAssertFalse(correctedValue.contains("Chord 2 isn't recognized."),
+            "Correcting the chord must clear the specific issue: \(correctedValue)")
+        XCTAssertFalse(correctedValue.contains("Bm?"))
+        XCTAssertTrue(correctedValue.contains("Bb△7"))
         XCTAssertTrue((corrected.value as? String)?.contains("B-△7") == true)
         attach(app, name: "Narrow Rhythm corrected chart removes its issue marker and enables Save")
 
@@ -219,13 +227,10 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
         let field = app.textFields["pdf.editable-chart.measure.1"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "Cmaj7")
-        field.doubleTap()
-        let selectAll = app.menuItems["Select All"]
-        if selectAll.waitForExistence(timeout: 2) { selectAll.tap() }
-        field.typeText("Ebmaj7")
-        XCTAssertEqual(field.value as? String, "Ebmaj7")
+        try replaceThroughKeyboard(field, with: "Ebmaj7", in: app)
         let doneTyping = app.buttons["Done typing"]
-        if doneTyping.exists { doneTyping.tap() }
+        XCTAssertTrue(doneTyping.waitForExistence(timeout: 4))
+        doneTyping.tap()
 
         try tapCardEdge(rhythm)
         XCTAssertEqual(rhythm.value as? String, "Selected")
@@ -332,13 +337,11 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
         let keyboardHidden = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
         XCTAssertEqual(XCTWaiter.wait(for: [keyboardHidden], timeout: 4), .completed)
-        let controls = app.buttons.matching(NSPredicate(format: "label == %@", "Keyboard"))
-        XCTAssertTrue(controls.firstMatch.waitForExistence(timeout: 5))
-        let visible = controls.allElementsBoundByIndex.filter { $0.isHittable }
-        XCTAssertEqual(visible.count, 1)
-        let keyboard = try XCTUnwrap(visible.count == 1 ? visible.first : nil)
-        XCTAssertTrue(keyboard.isEnabled)
-        keyboard.tap() // One action. No field/caret tap or retry repairs admission.
+        assertNoChordInputModes(in: app)
+        XCTAssertTrue(field.isHittable)
+        // One actual field tap admits the keyboard. No mode button or retry
+        // repairs admission; the blank trailing body puts the caret last.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 4))
         app.typeText("?")
         let invalid = try XCTUnwrap(field.value as? String)
@@ -374,26 +377,25 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
     private func replaceThroughKeyboard(_ field: XCUIElement, with correction: String,
                                         in app: XCUIApplication) throws {
         XCTAssertTrue(field.isHittable)
-        let keyboardButtons = app.buttons.matching(NSPredicate(format: "label == %@", "Keyboard"))
-        XCTAssertTrue(keyboardButtons.firstMatch.waitForExistence(timeout: 5))
-        let visibleKeyboards = keyboardButtons.allElementsBoundByIndex.filter { $0.isHittable }
-        XCTAssertEqual(visibleKeyboards.count, 1,
-            "Target the visible correction input's Keyboard, excluding controls behind the review")
-        let keyboard = try XCTUnwrap(visibleKeyboards.count == 1 ? visibleKeyboards.first : nil)
-        XCTAssertTrue(keyboard.isHittable)
-        keyboard.tap()
+        assertNoChordInputModes(in: app)
         let original = try XCTUnwrap(field.value as? String)
         XCTAssertFalse(original.isEmpty)
-        // The inline mode controls occupy the field's trailing edge. Tap the
-        // blank editable body just before them to put the caret after the text.
-        let caretX = keyboard.frame.minX - field.frame.minX - 8
-        XCTAssertGreaterThan(caretX, 16)
-        XCTAssertLessThan(caretX, field.frame.width)
-        field.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: caretX, dy: field.frame.height / 2)).tap()
+        // Chord fields use their full editable body; there are no trailing
+        // Keyboard/Scribble buttons to work around.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 4))
         app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: original.count))
         let expectedPlaceholder = "Chords separated by spaces"
         XCTAssertEqual(field.placeholderValue, expectedPlaceholder)
+        // Keyboard delivery can finish before the accessibility value catches
+        // up. Observe the exact empty state before typing a replacement; do
+        // not refocus, send extra deletes, or bypass the real editing path.
+        let cleared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard let value = field.value as? String else { return false }
+            return value.isEmpty || value == expectedPlaceholder
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 4), .completed,
+            "The actual field must finish clearing before replacement")
         let clearedValue = try XCTUnwrap(field.value as? String)
         XCTAssertTrue(clearedValue.isEmpty || clearedValue == expectedPlaceholder,
             "Real delete keystrokes must clear both existing chords before replacement")
@@ -406,17 +408,38 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
     }
 
     @MainActor
+    private func assertNoChordInputModes(in app: XCUIApplication) {
+        for title in ["Keyboard", "Scribble"] {
+            let visible = app.buttons.matching(NSPredicate(format: "label == %@", title))
+                .allElementsBoundByIndex.filter { $0.isHittable }
+            XCTAssertTrue(visible.isEmpty, "Chord correction must not offer a \(title) mode button")
+        }
+    }
+
+    @MainActor
     private func finishMeasureEditing(in app: XCUIApplication, requiresActiveKeyboard: Bool = false) {
         let done = app.buttons["pdf.editable-chart.done-editing"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         XCTAssertTrue(done.isHittable)
+        let keyboardPredicate = NSPredicate(format: "elementType == %@",
+            NSNumber(value: XCUIElement.ElementType.keyboard.rawValue))
+        let measureFieldPredicate = NSPredicate(format: "elementType == %@ AND identifier == %@",
+            NSNumber(value: XCUIElement.ElementType.textField.rawValue), "pdf.editable-chart.measure.1")
+        let activeInputs = app.descendants(matching: .any).matching(
+            NSCompoundPredicate(orPredicateWithSubpredicates: [keyboardPredicate, measureFieldPredicate]))
+        XCTAssertEqual(activeInputs.matching(measureFieldPredicate).count, 1,
+            "The dismissal query must include the exact active measure field before Done")
         if requiresActiveKeyboard {
             XCTAssertTrue(app.keyboards.firstMatch.exists,
                 "The dedicated admission check must tap review Done with its keyboard still active")
+            XCTAssertGreaterThan(activeInputs.matching(keyboardPredicate).count, 0,
+                "The dismissal query must include the active keyboard before Done")
         }
         done.tap()
+        // Poll both targets through one query; serial global accessibility
+        // lookups can consume the bound after the controls visibly dismiss.
         let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            !app.keyboards.firstMatch.exists && !app.textFields["pdf.editable-chart.measure.1"].exists
+            activeInputs.count == 0
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 4), .completed,
             "Review Done must dismiss both the active keyboard and inspector within one four-second bound")

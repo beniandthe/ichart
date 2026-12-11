@@ -140,6 +140,7 @@ final class PaperEnclosedMeasureWorkflowTests: XCTestCase {
         let rightHandle = LeadSheetMeasureResizeGeometry.handleFrames(for: blank).right
         let start = CGPoint(x: rightHandle.midX, y: rightHandle.midY)
         let resize = EnclosedMeasurePan(point: start, state: .began, view: host.canvas)
+        XCTAssertTrue(host.canvas.beginMeasureResizeTouch(at: start, touchType: .pencil))
         let resizeSelector = NSSelectorFromString("handleMeasureResizePan:")
         host.canvas.perform(resizeSelector, with: resize)
         resize.point.x += 24

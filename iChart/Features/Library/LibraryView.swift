@@ -371,8 +371,9 @@ struct IChartHelpArticleSection: Identifiable {
                 "You can switch directly between Write & Render, Free Ink, Measures, and Repeats, or choose a tool in Quick Actions.",
                 "Tap a chord, barline, text label, marker, or measure with Apple Pencil to show its buttons. Use a finger to scroll.",
                 "In Select, drag a chord with Apple Pencil, then lift to place it. You can start on the chord without selecting it first.",
-                "To move a measure within its system, tap the measure and drag its grab handle or an empty part of its selected area. Chords and attached ink follow. Drag its edge handles to resize. Moving across other measures changes their order. When measures reorder, the dashed outline shows where yours will land.",
-                "Tap a chord to show its controls. Drag a side handle to resize the chord or tap the red X to delete it.",
+                "To move a measure within its system, tap the measure and drag its grab handle or an empty part of its selected area. Chords and attached ink follow. Drag either edge handle to resize within the row and neighboring measures. Moving across other measures changes their order. When measures reorder, the dashed outline shows where yours will land.",
+                "Moving or resizing a written measure does not add measures. Space left by the edit stays empty after Done or reopening. To add a measure there, write in that space with Write & Render.",
+                "Tap a chord to show handles on the sides of the chord box. Drag a handle left or right to change that chord's width, or tap the red X to delete it.",
                 "In either chart style, tap an eligible divider, then its red X or Delete to merge the two measures. Rhythm divider deletion is limited to chord-only measures; notes, attached marks or a merge that could move staff handwriting keep the boundary protected.",
                 "On a Simple Chord Sheet or Rhythm Section Sheet, tap a converted mark to select it. Drag to move it or tap the red X to delete it.",
                 "While you drag, a line points to a nearby chord. On a Rhythm Section Sheet, it can also point to a rhythm note or staff ink. Release to attach when the line is visible.",
@@ -417,7 +418,7 @@ struct IChartHelpArticleSection: Identifiable {
             body: "Write chord-repeat symbols (%) in Write & Render. Use Repeats for measure repeats and repeat ranges.",
             bullets: [
                 "In Repeats, select the first measure and tap Start. Tap the last measure and check the highlight, then tap End Repeat while keeping that last measure selected. End Repeat completes the range. Cancel separately discards the pending range without changing the chart. Quick Actions uses Start Repeat and End Repeat for the same range actions; if it is hidden, finish with End Repeat in Repeats.",
-                "At larger accessibility text sizes in a narrow window, scroll the tools area to reach its controls and Quick Actions. The main tool buttons stay above it, and the chart stays below it.",
+                "At accessibility text sizes, scroll the tools area to reach its controls and Quick Actions. The main tool buttons stay above it, and the chart stays below it.",
                 "In Repeats, select a measure and choose 1 bar to enclose it with repeat boundaries. This differs from a % chord-repeat symbol.",
                 "In Repeats, select the first or last measure of a repeat, then tap Delete. If repeats share the measure, choose the range to remove.",
                 "In Repeats, select a measure covered by an ending. Tap Edit Ending to change it, or tap Delete Ending and confirm. If endings overlap, choose the ending by label and range.",
@@ -449,7 +450,7 @@ struct IChartHelpArticleSection: Identifiable {
                 "Tap Render to render ready ink. Use Review & Render to check chord guesses or enter missing chords. You can keep writing while unplaced ink stays on the page.",
                 "Tap an ending preview to review its label and measures. When only an unreviewed ending remains, use Review & Render.",
                 "When adding △7 or −7 after a preview appears, write it close to its root and check the updated preview before rendering. Leave space between separate chords.",
-                "If a preview says Add chord, tap Review & Render. Choose Keyboard to type, or choose Scribble and tap the chord field with Apple Pencil before writing.",
+                "If a preview says Add chord, tap Review & Render. Tap the chord field and type with the keyboard.",
                 "After Back to Writing, your corrections stay with the same handwriting. Check the updated rows if you return to review.",
                 "If new strokes make a chord unreadable, Add chord marks the combined writing. If you see Separate chords, go back to writing and rewrite those chords with more space between them.",
                 "In Review Chords, Recognition guess marks a prefilled read and Your edit marks text you typed or chose. Fill in any missing chords and check the guesses. Render All uses the text shown in every row. Ink that cannot be placed stays on the page.",
@@ -463,12 +464,12 @@ struct IChartHelpArticleSection: Identifiable {
             systemImageName: "square.and.pencil",
             body: "In Select, use Apple Pencil to edit items on the chart. Use a finger to scroll.",
             bullets: [
-                "Main tools and measure actions pair pictures with names. Add Text uses Aa. Measure pictures use vertical barlines. The chart-title menu uses written setting names and small icons. The book opens the symbol legend. Header uses a shared Typed/Handwritten control and the standard pencil/eraser buttons. Text uses written controls; choose Keyboard or Scribble for input. Musical values, names and your text stay readable.",
+                "Main tools and measure actions pair pictures with names. Add Text uses Aa. Measure pictures use vertical barlines. Chart Settings uses written setting names and explanations. The book opens the symbol legend. Header uses a shared Typed/Handwritten control and the standard pencil/eraser buttons. Text uses written controls; choose Keyboard or Scribble for input. Musical values, names and your text stay readable.",
                 "The repeat button in Quick Actions shows Start Repeat beside its picture, then changes to End Repeat while you choose the last measure.",
                 "Double-tap a chord in Select to correct it. Tap once to show its controls.",
                 "Drag a chord body to move it, then lift to place it. Snap to beat 1 at the first guide, or keep dragging toward the left barline for tighter spacing. Cross the barline to move into the previous measure in the row.",
-                "Drag a side handle to resize the selected chord. Tap the red X to delete it.",
-                "If a selected chord has a custom width, Reset Width returns it to 100% width without changing its placement.",
+                "Tap a chord to show handles on the sides of the chord box. Drag a handle left or right to change that chord's width. Tap the red X to delete it.",
+                "Reset Width restores automatic fitting for newly converted PDF chords. Other chords return to 100% width. The chord stays in its chosen position.",
                 "Tap a text cue in Select to edit its wording or formatting. Select a form marker to move, resize or delete it.",
                 "Tap a text cue with Apple Pencil, then use Aa (Edit) to change its wording, Bold, Italic, or Left, Center, or Right alignment. These controls format the whole cue. Apply saves the edit; Cancel keeps the cue unchanged. Use the size controls attached to the selected cue to resize it. Press and hold the cue, then drag it in any direction. The blue line stays at the center of its measure until you cross a barline and disappears in the row margin.",
                 "While typing a cue, press Return for a new line in the same cue.",
@@ -489,12 +490,13 @@ struct IChartHelpArticleSection: Identifiable {
                 "Select the last measure of a repeat. Add Inside Repeat includes the new measure in the loop and moves the closing repeat sign. Add After Repeat puts the new measure after the closing sign. If several repeats end there, adding inside extends the outermost repeat.",
                 "To add several measures at the end of a repeat, tap Add bar stack, set the count, and choose Inside Repeat or After Repeat. The sheet opens with After Repeat selected.",
                 "Tap Delete Measure… and confirm the measure shown. In a chart with written barlines, the measure and its contents are removed and the remaining measures close its space. Deleting the last written measure leaves a blank writing row. Older layouts may show Reset Barline… on the first measure to restore its right boundary to a single line.",
-                "In a chart with written barlines, touching measures share a resize edge. Dragging that edge adjusts the neighboring widths; it does not insert a measure.",
+                "Touching measures share a resize edge. Dragging that edge adjusts the neighboring widths; it does not insert a measure. Resizing stops at the minimum width, the system edge or a neighboring measure.",
+                "In both Simple and Rhythm layouts, select a measure and drag either edge handle to resize. Use the grab handle to move the whole measure. Older charts use the same edge controls.",
                 "To delete a range, select the first measure and tap Delete Range… to start. Tap the last measure and check the highlighted range before choosing Delete To or Cancel.",
                 "On a Rhythm Section Sheet, adding one measure gives the row even widths, including when it’s already full.",
                 "On a Rhythm Section Sheet, select a measure to show its arrow handles. Use Apple Pencil to drag an inside handle to adjust the two neighboring widths, or drag the last measure’s right arrow left to shorten the row.",
                 "In older Rhythm charts with automatic rows, a lone measure on the next row moves up after resizing when its full width fits. In written-paper charts, use Join Row Above or Move to Row Below. Manual row or page breaks and key changes keep their boundaries.",
-                "Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows. Tap the left-pointing chevron beside Quick Actions to hide its controls, then the right-pointing chevron to show them again. Hiding the controls gives the chart more room, except at accessibility text sizes in a narrow window, where the tools scroll in their own area and the chart keeps its space. Tap a measure in Select or Measures to see which actions are available.",
+                "Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows or at accessibility text sizes. Tap the left-pointing chevron beside Quick Actions to hide its controls, then the right-pointing chevron to show them again. Hiding the controls gives the chart more room, except at accessibility text sizes, where the tools scroll in their own area and the chart keeps its space. The five Layout actions stay visible; gray actions are unavailable. Select a measure in Select or Measures to enable its eligible actions. Selecting a chord or another object does not enable Layout. Other tools, pending ranges and protected row, page, key or content boundaries can keep an action gray. Add Text, Form Markers and Time Signature can open before a measure is selected; choose the placement in that tool before adding anything. Rhythm works the same way when available. Start Repeat needs a selected eligible measure.",
                 "Start New Row begins a row at the selection. Join Row Above moves from the start of the row through your selected measure. Move to Row Below moves from your selection through the end of the row. The rows adjust to fit.",
                 "Even System Measures gives the measures in the selected row matching widths. Fill Row expands a lone measure on a Simple Chord Sheet. Merge with Next Measure removes an eligible divider.",
                 "Repeats pairs its pictures with Start, End Repeat, 1 bar, Delete, Add Ending, Edit Ending, and Delete Ending. End Repeat completes the range at the selected last measure; Cancel discards a pending range. Add Ending offers 1st Ending…, 2nd Ending…, or Custom Ending… with a shared label and range editor.",
@@ -533,16 +535,20 @@ struct IChartHelpArticleSection: Identifiable {
         ),
         IChartHelpArticleSection(
             id: "editor-page-export",
-            title: "Document Settings And Export",
+            title: "Chart Settings And Export",
             systemImageName: "square.and.arrow.up",
-            body: "Tap the chart title for document settings; Export PDF stays visible in the navigation bar.",
+            body: "Tap the chart title to open Chart Settings; Export PDF stays visible in the navigation bar.",
             bullets: [
-                "The chart-title menu groups Chart Details, Key & Transposition, and Appearance & Layout. Tap a setting to see its choices for header, key, instrument view, transposition, fonts, engraving or spacing. Back returns to the previous menu. Key choices are grouped under Major and Minor.",
+                "Chart Settings gives Header, Key & Transposition, Appearance, and Pages their own written sections. Choose Typed Header or Handwritten Header, or open a dedicated settings panel. Current values and explanations show what each choice changes. Close returns to your chart.",
+                "Open Chart Settings → Add Page for more writing space. Choose Delete Pages to see the pages, then tap each page you want to remove; tap it again to deselect it. Tap Delete, check the selected page numbers and confirm. Their music, text and handwriting are deleted with those pages. Keep at least one page. Undo Delete Pages restores the latest deletion while the chart is unchanged; Close keeps your current chart. If the canvas is finishing handwriting, wait and tap Check Again.",
                 "Chart Key changes the key and chord pitches. Transpose changes chord pitches immediately; repeated choices add further shifts. Instrument changes the display view. Reset Display Offset clears a display offset rather than undoing earlier pitch changes.",
-                "For a key change partway through a chart, select its first measure in Select, then tap the chart title → Key → Key Change at Selected Measure. It changes chords through the next key change or chart end and starts a row. On the first measure, this changes Chart Key. Select an existing change to remove it.",
+                "For a key change partway through a chart, select its first measure in Select, then open Chart Settings → Key & Transposition → Key Change at Selected Measure. It changes chords through the next key change or chart end and starts a row. On the first measure, this changes Chart Key. Select an existing change to remove it.",
                 "In Header, choose Typed or Handwritten in the shared control; the blue half shows the current mode. Typed edits the title, credit and style note. Choose Keyboard to type, or choose Scribble and tap the field before writing. Apply saves those fields; Cancel leaves them unchanged. Handwritten lets you write in the page header. Switching keeps both versions. Clear Handwritten Header removes the handwriting.",
                 "Chord roots and slash basses follow the active key and harmony. Double-tap a chord in Select to choose or type an alternate spelling. Your chosen spelling stays with that key; a key change recalculates it for the new key.",
-                "Engraving previews use the chart's Simple Chord Sheet or Rhythm Section Sheet layout. Preset changes apply to the chart and future PDF exports.",
+                "Chart Settings → Notation Size & Weight shows a fitted preview in your chart's sheet style. Compact, Balanced, Wide and Bold change notation size, horizontal spacing and/or stroke weight; the descriptions explain their differences. Notation Readability and Angled Repeat Wings control navigation marks. These choices apply to this chart and future PDF exports. System Spacing separately changes the distance between rows.",
+                "Chart Settings → Measure Numbers opens its own settings panel. Turn Show Measure Numbers on or off and enter a whole number from 1 to 1000 in Show every. Tap Apply to save for this chart; Cancel keeps its current settings. Turning numbers off remembers the interval. Numbers stay just above their own opening barline, including crowded measures; staffs, chords and ink stay in place.",
+                "Entering 4 shows 4, 8, 12… across rows and pages. Measure 1 is not labeled; entering 1 labels each measure after it. Numbers stop at 1000 without limiting the chart's size. If you have not chosen an interval, the initial choice is every 4 measures. Older charts with numbering already on keep every measure until you change it. Only actual bars count; empty writing lanes are not numbered. Editor and PDF use the same cadence.",
+                "Open Chart Settings → System Spacing to adjust the pages with a live slider. The most compact spacing is the default. Move toward Spacious for more room or Compact to fit more systems with shorter measures and smaller gaps. Text stays readable. Cancel keeps the current layout; Apply saves the spacing for this chart and future PDF exports. Your saved slider choices and manual page starts stay in place.",
                 "Export PDF saves a new reading copy in PDFs and opens its preview. Use Share or Add to Setlist there. Your editable chart stays in Charts; export again after editing because earlier PDFs keep their contents.",
                 "Personal PDF exports include rendered notation and saved Free Ink. Unresolved Write & Render ink stays in the editable chart.",
                 "If Export PDF is unavailable, tap Done and finish setup first."
@@ -557,8 +563,9 @@ struct IChartHelpArticleSection: Identifiable {
                 "Open PDFs → Import PDF, choose a file in Files, check its title, then tap Import. iChart saves a local copy and opens its preview; the original file stays where it is.",
                 "Check the preview after import. Choose Share to send a copy, or Add to Setlist to arrange it with other songs.",
                 "PDF reading and sharing stay available on Basic. Pro includes Create Editable Chart for personal imports with selectable chords and clear barlines; it is also included in free Pro during Beta.",
-                "Use a personal text PDF with selectable chords on every page and clear barlines: closed chord-grid rows with drawn outside edges, text grids, or full-width staff rows in one column. Conversion uses 4/4 and even chord spacing. A question mark flags visible notation missing from the text layer; compare that measure with Original PDF before correcting it.",
+                "Use a personal text PDF with selectable chords on every page and clear barlines: closed chord-grid rows with drawn outside edges, text grids, or full-width staff rows in one column. Conversion uses 4/4 with chord changes evenly spaced in time. A question mark flags visible notation missing from the text layer; compare that measure with Original PDF before correcting it.",
                 "Choose Simple Chord Sheet or Rhythm Section Sheet in review. Switching styles keeps the title, chord corrections, measure order, imported repeats, and retained text. Spacing and row wrapping follow the chosen style. Rhythm Section Sheet adds a staff for your own notes and rhythms; it does not transcribe printed PDF notes or rhythms.",
+                "New PDF conversion rows use the available width before chords are narrowed. Chords use the available measure space, then narrow only if needed; their height stays unchanged. Manual chord width choices take priority. A spacing warning does not block Save as New Chart; after saving, widen that measure or move it to a new row.",
                 "When the PDF supplies an unambiguous opening and closing repeat pair, the new chart retains an editable repeat range. Repeat counts and form captions shown on the chart stay attached to their measures as text, separate from the chord field. Other retained instructions remain text; check navigation, chord timing, and any unread notation against Original PDF. Add missing notes, repeats, or endings in the new chart.",
                 "Choose Create Editable Chart, then check the chart style. Review shows a populated chart in the selected style. Orange marks identify measures that need checking; tap any measure, including an unmarked one, to fix its chords. Original PDF follows the selected source page; narrow windows keep a Chart / Original PDF switch. Compare the chord changes with the source even when no orange mark appears. Enter up to four chords separated by spaces, without barlines. Where drawn measures are preserved, leave a measure blank only if the PDF shows no chord change. Choose Save as New Chart when ready. Return to Charts, open the converted chart's three-dot menu, then choose View Original PDF to open the saved source. Review edits remain available while the review screen stays open. Cancel discards those edits and keeps the saved PDF. If Pro access changes, keep the review open and save when access returns.",
                 "Check measure boundaries, single and double barlines, and slash chords against Original PDF. A change within a printed measure belongs in the same measure; spaces between chords are not measure dividers.",
@@ -656,7 +663,7 @@ struct IChartHelpArticleSection: Identifiable {
                 "Online features still require a verified account and a connection; your local charts remain available offline.",
                 IChartLegalLinks.futurePricingNotice
             ] : [
-                "Basic includes up to three local charts for creation and duplication. You can open, edit, and export every chart already saved.",
+                "Basic includes up to \(AppEntitlements.recommendedBasicChartLimit) local charts for creation and duplication. You can open, edit, and export every chart already saved.",
                 "Pro adds unlimited local charts, editable chart creation from PDFs, Project organization, premium fonts, cloud backup and setlist sync, and Forum downloads and participation.",
                 "When Pro ends, your saved charts keep their fonts, your Projects remain visible, and local PDFs and setlists remain available."
             ]
@@ -749,11 +756,11 @@ struct IChartHelpArticleSection: Identifiable {
                 ? IChartLegalLinks.freeProNotice
                 : "Your saved charts, PDFs, and setlists remain available on the device after downgrade.",
             bullets: presentation.isFreeBeta ? [
-                "Pro currently has no chart cap or purchase requirement. If you choose Basic, you can create up to 3 local charts; your existing work stays editable.",
+                "Pro currently has no chart cap or purchase requirement. If you choose Basic, you can create up to \(AppEntitlements.recommendedBasicChartLimit) local charts; your existing work stays editable.",
                 "A subscription expiry or refund does not remove free Pro access or trigger subscription-based backup removal during this free-access period.",
                 IChartLegalLinks.futurePricingNotice
             ] : [
-                "Basic limits creation and duplication to three local charts. It includes unlimited local PDF setlists.",
+                "Basic limits creation and duplication to \(AppEntitlements.recommendedBasicChartLimit) local charts. It includes unlimited local PDF setlists.",
                 "You can open and edit charts from any saved Project. Pro adds Project organization and variant duplication.",
                 "Use a verified account with active Pro for cloud setlist backup and sync or to download and participate in Forums."
             ]
@@ -1974,7 +1981,9 @@ private struct IChartLibraryContent: View {
                 textColor: UIColor(homeTheme.panelTitle), placeholderColor: UIColor(homeTheme.panelSecondary),
                 tintColor: UIColor(homeTheme.actionText),
                 accessibilityIdentifier: "library.search.\(noun.lowercased())",
-                accessibilityLabel: "Search \(noun)", compact: true)
+                accessibilityLabel: "Search \(noun)",
+                accessibilityHint: "Type to filter \(noun.lowercased()).",
+                inputPolicy: .keyboardOnly, compact: true)
             if !query.wrappedValue.isEmpty {
                 Button { query.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .accessibilityLabel("Clear \(noun.lowercased()) search")
@@ -3427,7 +3436,8 @@ struct IChartForumHomeView: View {
                     tintColor: UIColor(IChartHomeBrand.logoBlue),
                     accessibilityIdentifier: "forum.search",
                     accessibilityLabel: "Forum search",
-                    accessibilityHint: "Search song titles, artists, arrangers, or tags, then tap Search.",
+                    accessibilityHint: "Type a song title, artist, arranger, or tag, then tap Search.",
+                    inputPolicy: .keyboardOnly,
                     compact: true,
                     onSubmit: submitSearch
                 )
@@ -5535,7 +5545,9 @@ struct IChartHelpArticlePage: View {
                     IChartTypedTextField(placeholder: "Find a tool or task", text: $searchText,
                         isFocused: $isSearchFocused, autocapitalizationType: .none, autocorrectionType: .no,
                         returnKeyType: .search, accessibilityIdentifier: "help-search",
-                        accessibilityLabel: "Search help", onSubmit: { isSearchFocused = false })
+                        accessibilityLabel: "Search help",
+                        accessibilityHint: "Type a tool or task to filter help topics.",
+                        inputPolicy: .keyboardOnly, onSubmit: { isSearchFocused = false })
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("help-search")
                     Button {
@@ -7004,7 +7016,7 @@ struct IChartPlanSettings: View {
             }
 
             if !planAccess.isAccessChecking, store.localChartLimit != nil {
-                Text("Basic limits new charts and duplicates to three local charts. All saved charts stay open for editing and PDF export, even if the library is above that limit.")
+                Text("Basic limits new charts and duplicates to \(AppEntitlements.recommendedBasicChartLimit) local charts. All saved charts stay open for editing and PDF export, even if the library is above that limit.")
                     .font(.caption)
                     .foregroundStyle(theme.panelSecondary)
                     .fixedSize(horizontal: false, vertical: true)

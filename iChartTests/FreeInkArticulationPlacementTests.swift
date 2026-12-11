@@ -303,28 +303,127 @@ final class FreeInkArticulationPlacementTests: XCTestCase {
         targets.append(try XCTUnwrap(FreeInkArticulationPlacement.target(for: floating, chart: chart, pageLayout: layout)))
         let withMarks = try await renderedPage(for: chart, exporter: exporter)
         let paper = layout.paperFrame
+        let targetKinds = attachedKinds + [.accent]
+        // Compare the same physical dark area at four samples per PDF point.
+        // At 1x, a thin valid vector outline can lose most dark pixels to
+        // antialiasing; the threshold remains greater than four square points.
+        let rasterScale = withMarks.rasterScale
+        XCTAssertEqual(baseline.mediaBox, withMarks.mediaBox,
+            "Both raster comparisons must cover the same physical PDF page")
+        XCTAssertEqual(baseline.rasterScale, rasterScale)
+        for rendered in [baseline, withMarks] {
+            XCTAssertEqual(CGFloat(rendered.image.width), rendered.mediaBox.width * rendered.rasterScale)
+            XCTAssertEqual(CGFloat(rendered.image.height), rendered.mediaBox.height * rendered.rasterScale)
+            XCTAssertEqual(CGFloat(rendered.referenceImage1x.width), rendered.mediaBox.width)
+            XCTAssertEqual(CGFloat(rendered.referenceImage1x.height), rendered.mediaBox.height)
+        }
+        let darkPixelThreshold = Int(4 * rasterScale * rasterScale)
+        let pixelTransform = CGAffineTransform(scaleX: rasterScale, y: rasterScale)
+        var samples: [(roi: CGRect, baseline: Int, rendered: Int, baselineAt1x: Int, renderedAt1x: Int)] = []
         for target in targets {
             let roi = target.markFrame.offsetBy(dx: -paper.minX, dy: -paper.minY)
-            XCTAssertGreaterThan(try darkPixels(in: withMarks, rect: roi) - darkPixels(in: baseline, rect: roi), 4)
+            let pixelROI = roi.applying(pixelTransform)
+            samples.append((roi, try darkPixels(in: baseline.image, rect: pixelROI),
+                try darkPixels(in: withMarks.image, rect: pixelROI),
+                try darkPixels(in: baseline.referenceImage1x, rect: roi),
+                try darkPixels(in: withMarks.referenceImage1x, rect: roi)))
+        }
+        func keep(_ attachment: XCTAttachment, named name: String) {
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        if samples.contains(where: { $0.rendered - $0.baseline <= darkPixelThreshold }) {
+            // Retain only this synthetic fixture's actual vector exports and
+            // unchanged rasters before its temporary directory is removed.
+            keep(XCTAttachment(data: baseline.pdfData, uniformTypeIdentifier: "com.adobe.pdf"),
+                named: "Articulation baseline vector.pdf")
+            keep(XCTAttachment(data: withMarks.pdfData, uniformTypeIdentifier: "com.adobe.pdf"),
+                named: "Articulation rendered vector.pdf")
+            keep(XCTAttachment(image: UIImage(cgImage: baseline.image)),
+                named: "Articulation baseline raster 4x")
+            keep(XCTAttachment(image: UIImage(cgImage: withMarks.image)),
+                named: "Articulation rendered raster 4x")
+            keep(XCTAttachment(image: UIImage(cgImage: baseline.referenceImage1x)),
+                named: "Articulation baseline reference raster 1x")
+            keep(XCTAttachment(image: UIImage(cgImage: withMarks.referenceImage1x)),
+                named: "Articulation rendered reference raster 1x")
+        }
+        // Record both resolutions from the same vector exports even on a pass.
+        // The 1x count is evidence, not an additional aliased pass/fail oracle.
+        func rectMetadata(_ rect: CGRect) -> [String: Double] {
+            ["x": Double(rect.minX), "y": Double(rect.minY),
+             "width": Double(rect.width), "height": Double(rect.height)]
+        }
+        let measurements: [[String: Any]] = samples.enumerated().map { index, sample in
+            ["kind": String(describing: targetKinds[index]),
+             "attached": targets[index].measureID != nil,
+             "staffSpace": Double(targets[index].staffSpace),
+             "documentCenterX": Double(targets[index].center.x),
+             "documentCenterY": Double(targets[index].center.y),
+             "pageROI": rectMetadata(sample.roi),
+             "integralPixelROI": rectMetadata(sample.roi.applying(pixelTransform).integral),
+             "baselineDarkPixels": sample.baseline,
+             "renderedDarkPixels": sample.rendered,
+             "reference1xBaselineDarkPixels": sample.baselineAt1x,
+             "reference1xRenderedDarkPixels": sample.renderedAt1x,
+             "darkPixelThresholdExclusive": darkPixelThreshold,
+             "darkAreaThresholdExclusiveSquarePoints": 4]
+        }
+        let metadata: [String: Any] = [
+            "fixture": "synthetic attached and floating articulations",
+            "rasterScale": Double(rasterScale),
+            "referenceRasterScale": 1,
+            "referenceUsesSamePDFBytes": true,
+            "darkChannelThresholdExclusive": 100,
+            "imageWidth": withMarks.image.width,
+            "imageHeight": withMarks.image.height,
+            "pdfMediaBox": rectMetadata(withMarks.mediaBox),
+            "documentPaperFrame": rectMetadata(paper),
+            "targets": measurements
+        ]
+        let data = try JSONSerialization.data(withJSONObject: metadata, options: [.prettyPrinted, .sortedKeys])
+        keep(XCTAttachment(data: data, uniformTypeIdentifier: "public.json"),
+            named: "Articulation export exact ROI metadata.json")
+        for (index, sample) in samples.enumerated() {
+            XCTAssertGreaterThan(sample.rendered - sample.baseline, darkPixelThreshold,
+                "kind=\(targetKinds[index]) attached=\(targets[index].measureID != nil) staffSpace=\(targets[index].staffSpace) "
+                    + "roi=\(sample.roi) baseline=\(sample.baseline) rendered=\(sample.rendered) "
+                    + "image=\(withMarks.image.width)x\(withMarks.image.height) scale=\(rasterScale) "
+                    + "darkPixelThreshold=\(darkPixelThreshold) (4 square PDF points)")
         }
     }
 
+    private struct RenderedArticulationPage {
+        let image: CGImage
+        let referenceImage1x: CGImage
+        let pdfData: Data
+        let mediaBox: CGRect
+        let rasterScale: CGFloat
+    }
+
     @MainActor
-    private func renderedPage(for chart: Chart, exporter: PDFChartExporter) async throws -> CGImage {
+    private func renderedPage(for chart: Chart, exporter: PDFChartExporter) async throws -> RenderedArticulationPage {
         let exported = try await exporter.exportPDF(for: chart)
         let document = try XCTUnwrap(PDFDocument(url: exported.url))
         let page = try XCTUnwrap(document.page(at: 0))
         let bounds = page.bounds(for: .mediaBox)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let image = UIGraphicsImageRenderer(size: bounds.size, format: format).image { renderer in
-            UIColor.white.setFill()
-            renderer.fill(bounds)
-            renderer.cgContext.translateBy(x: 0, y: bounds.height)
-            renderer.cgContext.scaleBy(x: 1, y: -1)
-            page.draw(with: .mediaBox, to: renderer.cgContext)
+        func rasterizedPage(at scale: CGFloat) throws -> CGImage {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = scale
+            let image = UIGraphicsImageRenderer(size: bounds.size, format: format).image { renderer in
+                UIColor.white.setFill()
+                renderer.fill(bounds)
+                renderer.cgContext.translateBy(x: 0, y: bounds.height)
+                renderer.cgContext.scaleBy(x: 1, y: -1)
+                page.draw(with: .mediaBox, to: renderer.cgContext)
+            }
+            return try XCTUnwrap(image.cgImage)
         }
-        return try XCTUnwrap(image.cgImage)
+        let rasterScale: CGFloat = 4
+        return RenderedArticulationPage(image: try rasterizedPage(at: rasterScale),
+            referenceImage1x: try rasterizedPage(at: 1),
+            pdfData: try Data(contentsOf: exported.url), mediaBox: bounds, rasterScale: rasterScale)
     }
 
     private func darkPixels(in image: CGImage, rect: CGRect) throws -> Int {

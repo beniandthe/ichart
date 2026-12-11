@@ -18,7 +18,7 @@ final class CoordinatedProductAccessStoreTests: XCTestCase {
             XCTAssertEqual(observation, owner == fixture.ownerA ? .basic : .unavailable)
             library.applySubscriptionState(observation)
             XCTAssertEqual(library.subscriptionState.status, owner == fixture.ownerA ? .basic : .unavailable)
-            XCTAssertEqual(library.localChartLimit, 3)
+            XCTAssertEqual(library.localChartLimit, 5)
             XCTAssertFalse(library.canCreateChart)
             XCTAssertFalse(library.canUse(.cloudBackup))
             XCTAssertFalse(library.canUse(.projects))
@@ -58,7 +58,7 @@ final class CoordinatedProductAccessStoreTests: XCTestCase {
             currentLibraryEntitlement: library.subscriptionState)
         XCTAssertEqual(resolved, .unavailable, "A saved active row without current owner proof is not an offline billing grant")
         library.applySubscriptionState(resolved)
-        XCTAssertEqual(library.localChartLimit, 3)
+        XCTAssertEqual(library.localChartLimit, 5)
         XCTAssertFalse(library.canCreateChart)
         XCTAssertFalse(library.canUse(.projects))
         XCTAssertFalse(library.canUse(.cloudBackup))
@@ -122,7 +122,7 @@ final class CoordinatedProductAccessStoreTests: XCTestCase {
         XCTAssertEqual(library.subscriptionState.status, .unavailable)
         XCTAssertFalse(library.canUse(.projects))
         XCTAssertFalse(library.canUse(.cloudBackup))
-        XCTAssertEqual(library.localChartLimit, 3)
+        XCTAssertEqual(library.localChartLimit, 5)
         let started = expectation(description: "B's phase is held while B's billing remains unresolved")
         var held: CheckedContinuation<IChartProductAccessStatus, Never>?
         fixture.service.onProductFetch = { _ in
@@ -139,13 +139,13 @@ final class CoordinatedProductAccessStoreTests: XCTestCase {
         XCTAssertEqual(library.entitlements.accessPolicy, .paidSubscription)
         XCTAssertFalse(library.canUse(.projects), "B's fresh paid phase is not A's paid entitlement")
         XCTAssertFalse(library.canUse(.cloudBackup))
-        XCTAssertEqual(library.localChartLimit, 3)
+        XCTAssertEqual(library.localChartLimit, 5)
         library.applySubscriptionState(IChartProductAccessResolver.billingForLibrary(
             subscription: .unavailable, verifiedOwnerID: fixture.ownerB, currentOwnerID: fixture.ownerB,
             currentLibraryEntitlement: library.subscriptionState))
         XCTAssertFalse(library.canUse(.projects))
         XCTAssertFalse(library.canUse(.cloudBackup))
-        XCTAssertEqual(library.localChartLimit, 3)
+        XCTAssertEqual(library.localChartLimit, 5)
         XCTAssertFalse(library.canCreateChart)
         XCTAssertTrue(library.canUse(.pdfExport))
         XCTAssertEqual(library.charts, charts, "Auth and billing transitions must not rewrite chart/source bytes")
@@ -209,7 +209,7 @@ final class CoordinatedProductAccessStoreTests: XCTestCase {
 
     private func accountBoundaryCharts(sourcePDFID: UUID) throws -> [Chart] {
         try [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet].flatMap { style in
-            try (1...2).map { index in
+            try (1...3).map { index in
                 var chart = Chart.blank(title: "Account boundary \(style.rawValue) \(index)", layoutStyle: style)
                 chart.sourcePDFLibraryItemID = sourcePDFID
                 chart.pageHandwrittenChordData = Data("synthetic pending chord source \(index)".utf8)
@@ -320,7 +320,7 @@ final class CoordinatedProductAccessStoreTests: XCTestCase {
         let paidBilling = IChartSubscriptionEntitlement.activePro()
         let entitlements = AppEntitlements(subscription: paidBilling, accessPolicy: fixture.store.resolvedAccessPolicy)
         XCTAssertFalse(entitlements.includes(.cloudBackup))
-        XCTAssertEqual(entitlements.localChartLimit, 3)
+        XCTAssertEqual(entitlements.localChartLimit, 5)
         XCTAssertEqual(entitlements.subscription, paidBilling)
     }
 
@@ -338,7 +338,7 @@ final class CoordinatedProductAccessStoreTests: XCTestCase {
         let basic = AppEntitlements(subscription: .basic, accessPolicy: fixture.store.resolvedAccessPolicy)
         XCTAssertEqual(basic.subscription, .basic)
         XCTAssertFalse(basic.includes(.cloudBackup))
-        XCTAssertEqual(basic.localChartLimit, 3)
+        XCTAssertEqual(basic.localChartLimit, 5)
     }
 
     func testHigherRevisionRollbackReturnsToFreePhase() async {

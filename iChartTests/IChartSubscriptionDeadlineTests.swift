@@ -115,7 +115,7 @@ final class IChartSubscriptionDeadlineTests: XCTestCase {
         let subscriptions = fixture.store(billing)
         var chart = Chart.blank(title: "Saved chart with opaque ink")
         chart.pageHandwrittenNotationData = Data([1, 4, 9, 16])
-        let charts = [chart] + (2...4).map { Chart.blank(title: "Saved \($0)") }
+        let charts = [chart] + (2...(AppEntitlements.recommendedBasicChartLimit + 1)).map { Chart.blank(title: "Saved \($0)") }
         let library = ChartLibraryStore(charts: charts,
             entitlements: AppEntitlements(subscription: billing, accessPolicy: .paidSubscription))
         let projectID = try XCTUnwrap(library.createProject(title: "Saved project", chartIDs: [chart.id]))
@@ -161,7 +161,7 @@ final class IChartSubscriptionDeadlineTests: XCTestCase {
         XCTAssertTrue(window.rootViewController === originalController)
         XCTAssertEqual(lifetime.appearances, 1)
         XCTAssertEqual(lifetime.disappearances, 0)
-        XCTAssertEqual(library.localChartLimit, 3)
+        XCTAssertEqual(library.localChartLimit, 5)
         XCTAssertFalse(library.canCreateChart)
         XCTAssertFalse(library.canUse(.cloudBackup))
         XCTAssertFalse(library.canUse(.projects))

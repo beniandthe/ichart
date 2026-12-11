@@ -90,7 +90,7 @@ final class RenderedEditTargetProvidersTests: XCTestCase {
         XCTAssertEqual(leadingDragTarget?.action, .resizeLeading)
     }
 
-    func testNarrowChordBodiesStaySelectableAndMovableOutsideControlHitAreas() throws {
+    func testNarrowChordBodyInteriorStaysSelectableAndMovableBetweenAttachedPills() throws {
         for width: CGFloat in [14, 20, 28] {
             let fixture = pageFixture(chordFrame: CGRect(x: 130, y: 128, width: width, height: 28))
             let objectID = RenderedEditObjectID.chord(fixture.chordID)
@@ -99,17 +99,29 @@ final class RenderedEditTargetProvidersTests: XCTestCase {
             let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: fixture.chordLayout)
             let deleteHit = controls.delete.insetBy(dx: -LeadSheetChordEditOverlayGeometry.controlHitOutset,
                 dy: -LeadSheetChordEditOverlayGeometry.controlHitOutset)
-            let resizeHit = LeadSheetChordEditOverlayGeometry.resizeHitFrame(for: controls.trailingResize, edge: .trailing)
             let router = RenderedEditRouter(providers: [ChordRenderedEditHitTargetProvider()])
-            for x in [fixture.chordLayout.frame.minX + 1, fixture.chordLayout.frame.midX,
-                fixture.chordLayout.frame.maxX - 1] {
-                let point = CGPoint(x: x, y: fixture.chordLayout.frame.midY)
+            let box = LeadSheetChordEditOverlayGeometry.editFrame(for: fixture.chordLayout)
+            for fraction: CGFloat in [0.25, 0.5, 0.75] {
+                let point = CGPoint(x: box.minX + box.width * fraction, y: box.midY)
                 XCTAssertFalse(deleteHit.contains(point))
-                XCTAssertFalse(resizeHit.contains(point))
+                XCTAssertFalse(controls.leadingResize.contains(point))
+                XCTAssertFalse(controls.trailingResize.contains(point))
                 XCTAssertEqual(router.tapTarget(at: point, in: context)?.action, .select)
                 let move = try XCTUnwrap(router.dragTarget(at: point, in: context))
                 XCTAssertEqual(move.objectID, objectID)
                 XCTAssertEqual(move.action, .move)
+            }
+            for (pill, edgeX, action) in [
+                (controls.leadingResize, box.minX, RenderedEditAction.resizeLeading),
+                (controls.trailingResize, box.maxX, .resizeTrailing)
+            ] {
+                XCTAssertEqual(pill.midX, edgeX, accuracy: 0.000_001)
+                XCTAssertEqual(pill.midY, box.midY, accuracy: 0.000_001)
+                XCTAssertEqual(pill.width, min(8, box.width / 3), accuracy: 0.000_001)
+                XCTAssertEqual(pill.height, 18, accuracy: 0.001)
+                let target = try XCTUnwrap(router.dragTarget(at: CGPoint(x: pill.midX, y: pill.midY), in: context))
+                XCTAssertEqual(target.objectID, objectID)
+                XCTAssertEqual(target.action, action)
             }
         }
     }
@@ -548,6 +560,52 @@ final class RenderedEditTargetProvidersTests: XCTestCase {
         XCTAssertEqual(rightTarget.action, .resizeRight)
         XCTAssertEqual(rightTarget.priority, .selectedObjectResizeHandle)
         XCTAssertEqual(rightTarget.mutationRisk, .visual)
+    }
+
+    func testShippedMeasureResizeEdgesMatchLegacyAndPaperAvailability() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for paper in [false, true] {
+                var chart = Chart.blank(title: "Measure edge availability", measureCount: 3, layoutStyle: style)
+                chart.hasCompletedInitialSetup = true
+                for row in chart.systems.indices {
+                    for index in chart.systems[row].measures.indices {
+                        chart.systems[row].measures[index].authoringState = .committed
+                    }
+                }
+                let ids = chart.measures.map(\.id)
+                if paper {
+                    XCTAssertTrue(chart.adoptPaperMeasureLayout([[
+                        ids[0]: 0...0.3, ids[1]: 0.3...0.6, ids[2]: 0.6...0.9
+                    ]]))
+                }
+                let page = LeadSheetPageLayoutEngine.pageLayout(for: chart,
+                    pageSize: CGSize(width: 900, height: 1_400))
+                let system = try XCTUnwrap(page.systems.first)
+                for index in [0, 1] {
+                    let source = try XCTUnwrap(system.measures.first { $0.sourceMeasureID == ids[index] })
+                    let measure = LeadSheetMeasureResizeGeometry.editableMeasureLayout(source, layoutStyle: style)
+                    let handles = LeadSheetMeasureResizeGeometry.handleFrames(for: measure)
+                    let left = CGPoint(x: handles.left.midX, y: handles.left.midY)
+                    let right = CGPoint(x: handles.right.midX, y: handles.right.midY)
+                    let router = RenderedEditRouter(providers: [MeasureRenderedEditHitTargetProvider()])
+                    let unselected = RenderedEditContext(pageLayout: page, layoutStyle: style)
+                    XCTAssertNil(router.dragTarget(at: left, in: unselected))
+                    XCTAssertNil(router.dragTarget(at: right, in: unselected))
+                    let selected = RenderedEditContext(pageLayout: page, layoutStyle: style,
+                        selection: RenderedEditSelectionState(selectedObjectID: .measure(ids[index])))
+                    let leadingTarget = try XCTUnwrap(router.dragTarget(at: left, in: selected))
+                    XCTAssertEqual(leadingTarget.objectID, .measure(ids[index]))
+                    XCTAssertEqual(leadingTarget.action, .resizeLeft)
+                    XCTAssertEqual(leadingTarget.priority, .selectedObjectResizeHandle)
+                    XCTAssertEqual(leadingTarget.mutationRisk, .visual)
+                    let target = try XCTUnwrap(router.dragTarget(at: right, in: selected))
+                    XCTAssertEqual(target.objectID, .measure(ids[index]))
+                    XCTAssertEqual(target.action, .resizeRight)
+                    XCTAssertEqual(target.priority, .selectedObjectResizeHandle)
+                    XCTAssertEqual(target.mutationRisk, .visual)
+                }
+            }
+        }
     }
 
     func testOpenSimpleChordRowEndMeasureResizeHitTargetMatchesDisplayedHandle() throws {

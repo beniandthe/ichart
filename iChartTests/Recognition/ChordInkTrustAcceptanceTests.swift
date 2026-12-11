@@ -208,6 +208,23 @@ final class ChordInkTrustAcceptanceTests: XCTestCase {
         )
     }
 
+    func testTwoLobeSlashBassNeverBecomesTrustedSingleBowlAfterResampling() throws {
+        let fixture = try InkFixtureLoader.load("GSlashBCaptured01", file: #filePath)
+        for variant in [Perturbation.identity, .thinnedPoints, .thinnedThenResampled] {
+            let source = transformed(fixture.strokes, by: variant)
+            let result = recognizer.recognize(strokes: source,
+                options: .includingSymbolLedgerDiagnostics)
+            let decision = ChordInkRecognitionPolicy.decision(for: result)
+            let choices = ChordInkRenderResolutionPolicy.candidateTexts(for: result)
+            let details = "\(variant.rawValue), primary=\(result.match?.displayText ?? "nil"), "
+                + "action=\(decision.action), choices=\(choices)"
+            XCTAssertTrue(decision.action != .trusted || decision.acceptedText == fixture.expectedDisplayText,
+                "A sparse two-bowl B cannot become a trusted D: \(details)")
+            XCTAssertTrue(choices.contains(fixture.expectedDisplayText),
+                "The literal slash-bass choice must remain available: \(details)")
+        }
+    }
+
     func testTrustAcceptanceFixturesNeverProduceTrustedWrongReadsUnderDeterministicPerturbations() throws {
         let fixtures = try InkFixtureLoader.loadLegacySafetyRegressionFixtures(file: #filePath)
 

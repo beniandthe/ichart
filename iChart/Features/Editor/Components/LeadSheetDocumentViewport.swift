@@ -48,6 +48,7 @@ final class LeadSheetDocumentViewport: UIScrollView, UIScrollViewDelegate {
     init(documentView: UIView) {
         self.documentView = documentView
         super.init(frame: .zero)
+        accessibilityIdentifier = "editor-document-viewport"
         verticalScrollGestureDelegate.viewport = self
         delegate = self
         backgroundColor = .clear

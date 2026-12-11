@@ -126,8 +126,18 @@ final class FreeInkChordAttachmentTests: XCTestCase {
     }
 
     func testRhythmInkBelowChordAndAboveStaffFollowsAcrossMeasuresAfterReopen() throws {
+        try assertRhythmInkBelowChordAndAboveStaffFollowsAcrossMeasuresAfterReopen(spacing: nil)
+        try assertRhythmInkBelowChordAndAboveStaffFollowsAcrossMeasuresAfterReopen(spacing: 1)
+    }
+
+    private func assertRhythmInkBelowChordAndAboveStaffFollowsAcrossMeasuresAfterReopen(
+        spacing: Double?) throws {
         var chart = Chart.blank(title: "Rhythm chord ink attachment", measureCount: 4,
             layoutStyle: .rhythmSectionSheet)
+        if let spacing {
+            chart.setCustomSystemSpacingScale(spacing)
+            XCTAssertEqual(chart.customSystemSpacingScale, spacing)
+        }
         let measureIDs = chart.measures.map(\.id)
         let movedChord = try XCTUnwrap(chart.appendRecognizedChordEvent(
             ChordSymbolParser.parse("C7"), rawInput: "C7", to: measureIDs[0], atFraction: 0
@@ -139,17 +149,45 @@ final class FreeInkChordAttachmentTests: XCTestCase {
         let chord = try chordFrame(movedChord, in: source)
         let neighbor = try chordFrame(stationaryChord, in: source)
         let staff = try XCTUnwrap(source.measureAnchors?.first { $0.measureID == measureIDs[0] }?.staffFrame).rect
-        let bottom = min(chord.maxY + 13, staff.minY - 3)
-        let overlap = min(9, chord.height / 3, bottom - chord.maxY - 3)
-        let junction = CGPoint(x: chord.midX + 2, y: chord.maxY + 4)
+        let gap = staff.minY - chord.maxY
+        XCTAssertGreaterThan(gap, 2)
+        // Keep the connected mark strictly above the actual staff in both
+        // compact/default and explicit standard spacing. The latter retains
+        // the original large-overlap regression; compact has only a tiny gap.
+        let bottom: CGFloat
+        let overlap: CGFloat
+        let junction: CGPoint
+        if spacing == 1 {
+            // Keep the original large-overlap condition instead of scaling
+            // away the regression it was written to protect.
+            // PencilKit's rendered pen bounds consume the old three-point
+            // margin here; retain a full point of actual staff clearance.
+            bottom = min(chord.maxY + 13, staff.minY - 4)
+            overlap = min(9, chord.height / 3, bottom - chord.maxY - 3)
+            junction = CGPoint(x: chord.midX + 2, y: chord.maxY + 4)
+        } else {
+            // Leave room for PencilKit's integral rendered bounds, not only
+            // the control-point path, inside the very small compact gap.
+            bottom = min(chord.maxY + 13, staff.minY - 2.2)
+            overlap = min(9, chord.height / 3, gap * 0.25,
+                max(0, bottom - chord.maxY) * 0.5)
+            junction = CGPoint(x: chord.midX + 2,
+                y: chord.maxY + min(4, (bottom - chord.maxY) * 0.5))
+        }
         let mark = [
             stroke([CGPoint(x: chord.midX - 5, y: chord.maxY - overlap), junction], seed: 61),
             stroke([junction, CGPoint(x: chord.midX + 5, y: bottom)], seed: 62)
         ]
         let markBounds = mark[0].renderBounds.union(mark[1].renderBounds)
-        XCTAssertLessThan(markBounds.minY, chord.maxY - 5)
-        XCTAssertGreaterThan(markBounds.midY, chord.maxY)
-        XCTAssertLessThan(markBounds.maxY, staff.minY)
+        let geometryContext = "spacing=\(spacing.map { String($0) } ?? "default"), gap=\(gap), "
+            + "chord=\(chord), staff=\(staff), rendered=\(markBounds)"
+        XCTAssertGreaterThan(overlap, 0, geometryContext)
+        XCTAssertLessThan(markBounds.minY, chord.maxY, geometryContext)
+        if spacing == 1 {
+            XCTAssertLessThan(markBounds.minY, chord.maxY - 5)
+        }
+        XCTAssertGreaterThan(markBounds.midY, chord.maxY, geometryContext)
+        XCTAssertLessThan(markBounds.maxY, staff.minY, geometryContext)
 
         let original = PKDrawing(strokes: mark + [
             stroke([CGPoint(x: chord.midX - 3, y: chord.minY + 1),
