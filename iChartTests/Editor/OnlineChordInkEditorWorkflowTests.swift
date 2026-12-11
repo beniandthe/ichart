@@ -542,6 +542,7 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
                 chordInkUserCorrectionMemoryStore: .init(url: directory.appendingPathComponent("corrections.json")),
                 initialCanvasMode: .chordEntry)
         }
+        .environment(\.accessibilityEnabled, true)
         .environmentObject(ChartLibraryStore(charts: [chart], selectedChartID: chart.id))
         .environmentObject(IChartPDFLibraryStore(baseDirectory: directory.appendingPathComponent("PDF Library")))
         var activeScene: UIWindowScene?
@@ -636,14 +637,41 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
 
     private func activate(_ labels: [String], host: Host) async throws {
         var action: NativeAccessibilityLookup.Node?
-        assertTrue(await eventually(timeout: 5) {
+        var lastNodes = [NativeAccessibilityLookup.Node]()
+        var lastLookupError = "none"
+        let reached = await eventually(timeout: 5) {
             host.window.layoutIfNeeded()
-            let nodes = (try? NativeAccessibilityLookup.nodes(in: host.window)) ?? []
+            do {
+                lastNodes = try NativeAccessibilityLookup.nodes(in: host.window)
+                lastLookupError = "none"
+            } catch {
+                lastNodes = []
+                lastLookupError = String(describing: error)
+            }
             action = labels.lazy.compactMap { label in
-                nodes.first { $0.isButton && $0.isEnabled && $0.element.accessibilityLabel == label }
+                lastNodes.first { $0.isButton && $0.isEnabled && $0.element.accessibilityLabel == label }
             }.first
             return action != nil
-        }, "The normal render action must remain reachable: \(labels)")
+        }
+        if !reached {
+            let publicLabels = Set(labels + ["Render", "Review Chords", "Write & Render", "Quick Actions", "Tools"])
+            let controls = lastNodes.filter(\.isButton).map { node in
+                let label = node.element.accessibilityLabel ?? ""
+                return "label=\(publicLabels.contains(label) ? label : "<other control>"), enabled=\(node.isEnabled), frame=\(node.frame(in: host.window))"
+            }
+            let detail = XCTAttachment(string: "labels=\(labels), lookupError=\(lastLookupError), nodes=\(lastNodes.count), buttons=\(controls.count), window=\(host.window.bounds), key=\(host.window.isKeyWindow), hidden=\(host.window.isHidden)\n" + controls.joined(separator: "\n"))
+            detail.name = "Missing normal render action — accessibility controls"
+            detail.lifetime = .keepAlways
+            add(detail)
+            let image = UIGraphicsImageRenderer(bounds: host.window.bounds).image { _ in
+                _ = host.window.drawHierarchy(in: host.window.bounds, afterScreenUpdates: false)
+            }
+            let screenshot = XCTAttachment(image: image)
+            screenshot.name = "Missing normal render action — fixture window"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
+        assertTrue(reached, "The normal render action must remain reachable: \(labels)")
         guard let action else { throw NSError(domain: "OnlineChordInkEditorWorkflowTests", code: 2) }
         if let button = action.element as? UIButton { button.sendActions(for: .touchUpInside) }
         else { XCTAssertTrue(action.element.accessibilityActivate()) }
