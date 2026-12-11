@@ -55,10 +55,16 @@ final class ForumBrowseLayoutTests: XCTestCase {
                     "Forum search stays a single line at standard text size")
                 XCTAssertLessThanOrEqual(search.bounds.width, 520)
                 XCTAssertGreaterThanOrEqual(search.editingRect(forBounds: search.bounds).width, 64)
+                XCTAssertGreaterThanOrEqual(search.bounds.height, 44,
+                    "The keyboard-only search body retains a complete 44-point target")
+                XCTAssertEqual(search.inputPolicy, .keyboardOnly)
+                XCTAssertNil(search.rightView)
+                XCTAssertEqual(search.rightViewMode, .never)
+                XCTAssertEqual(search.returnKeyType, .search)
+                XCTAssertNil(search.inputView, "Search uses the ordinary software keyboard, not a handwriting input view")
                 for mode in [search.keyboardModeButton, search.scribbleModeButton] {
-                    XCTAssertGreaterThanOrEqual(mode.bounds.width, 44)
-                    XCTAssertGreaterThanOrEqual(mode.bounds.height, 44)
-                    assertContained(mode.convert(mode.bounds, to: mounted.window), in: mounted.viewport)
+                    XCTAssertNil(mode.window, "Keyboard-only search must not attach retired input-mode buttons")
+                    XCTAssertFalse(mode.isDescendant(of: search))
                 }
                 assertContained(helper.frame(in: mounted.window), in: mounted.viewport)
                 let helperHeight = helper.frame(in: mounted.window).height

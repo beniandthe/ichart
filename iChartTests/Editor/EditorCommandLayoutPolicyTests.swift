@@ -3,6 +3,32 @@ import XCTest
 @testable import iChart
 
 final class EditorCommandLayoutPolicyTests: XCTestCase {
+    func testImmediateQuickActionsRequireExplicitLiveMeasuresInSupportedModes() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let chart = Chart.blank(title: "Quick Actions", measureCount: 2, layoutStyle: style)
+            let id = try XCTUnwrap(chart.measures.first?.id)
+            for mode in [EditorCanvasMode.browse, .measureEdit, .repeatEdit] {
+                XCTAssertEqual(EditorCommandLayoutPolicy.quickActionMeasureTargetID(in: chart,
+                    mode: mode, selectedMeasureID: id, hasSelectedRenderedObject: false), id)
+                for target in [nil, UUID()] as [UUID?] {
+                    XCTAssertNil(EditorCommandLayoutPolicy.quickActionMeasureTargetID(in: chart,
+                        mode: mode, selectedMeasureID: target, hasSelectedRenderedObject: false))
+                }
+                XCTAssertNil(EditorCommandLayoutPolicy.quickActionMeasureTargetID(in: chart,
+                    mode: mode, selectedMeasureID: id, hasSelectedRenderedObject: true))
+            }
+            for mode in [EditorCanvasMode.chordEntry, .freeHand, .headerEntry, .textEdit,
+                         .formMarkerEdit, .timeSignatureEdit, .rhythmicNotationEdit, .noteEdit] {
+                XCTAssertNil(EditorCommandLayoutPolicy.quickActionMeasureTargetID(in: chart,
+                    mode: mode, selectedMeasureID: id, hasSelectedRenderedObject: false))
+            }
+            var stale = chart
+            stale.systems.removeAll()
+            XCTAssertNil(EditorCommandLayoutPolicy.quickActionMeasureTargetID(in: stale,
+                mode: .browse, selectedMeasureID: id, hasSelectedRenderedObject: false))
+        }
+    }
+
     func testSelectedChordWidthControlIsContextualAndUsesTheSafeResetPolicy() throws {
         XCTAssertEqual(EditorChordWidthAdjustmentPolicy.selectionInstruction,
                        "Drag the chord to move it. Drag a handle on the side of the chord box left or right to change its width.")

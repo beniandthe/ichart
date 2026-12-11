@@ -62,8 +62,8 @@ final class CustomSystemSpacingPreviewTests: XCTestCase {
                 let sheet = CustomSystemSpacingPreviewSheet(chart: original) { probe.apply($0) }
                 let mounted = try await CustomSpacingNativeSupport.mount(sheet, width: width, textSize: textSize)
                 addTeardownBlock { @MainActor in await mounted.close() }
-                let cancel = try await CustomSpacingNativeSupport.node("custom-spacing-cancel", in: mounted.window)
-                let apply = try await CustomSpacingNativeSupport.node("custom-spacing-apply", in: mounted.window)
+                let cancel = try await CustomSpacingNativeSupport.node("custom-spacing-cancel", in: mounted.window, buttonsOnly: true)
+                let apply = try await CustomSpacingNativeSupport.node("custom-spacing-apply", in: mounted.window, buttonsOnly: true)
                 let helper = try await CustomSpacingNativeSupport.node("custom-spacing-guidance", in: mounted.window)
                 let slider = try await CustomSpacingNativeSupport.node("custom-spacing-slider", in: mounted.window)
                 let pageCount = try await CustomSpacingNativeSupport.node("custom-spacing-page-count", in: mounted.window)
@@ -163,17 +163,19 @@ enum CustomSpacingNativeSupport {
         return mounted
     }
 
-    static func node(_ id: String, in window: UIWindow) async throws -> NativeAccessibilityLookup.Node {
+    static func node(_ id: String, in window: UIWindow,
+                     buttonsOnly: Bool = false) async throws -> NativeAccessibilityLookup.Node {
         for _ in 0..<80 {
             if !window.isKeyWindow { window.makeKeyAndVisible() }
             window.layoutIfNeeded()
             if let found = try NativeAccessibilityLookup.nodes(in: window).first(where: {
-                $0.identifier == id && !$0.frame(in: window).intersection(window.bounds).isEmpty
+                $0.identifier == id && (!buttonsOnly || $0.isButton)
+                    && !$0.frame(in: window).intersection(window.bounds).isEmpty
             }) { return found }
             // A SwiftUI AX proxy can omit a native slider from its virtual
             // children. Keep the exact shipped identifier as the boundary:
             // only a real UISlider in that identified view subtree qualifies.
-            if id == "custom-spacing-slider", let slider = identifiedNativeSlider(id, in: window) {
+            if !buttonsOnly, id == "custom-spacing-slider", let slider = identifiedNativeSlider(id, in: window) {
                 return NativeAccessibilityLookup.Node(element: slider, owner: slider)
             }
             try await Task.sleep(nanoseconds: 50_000_000)
@@ -197,6 +199,7 @@ enum CustomSpacingNativeSupport {
     }
 
     static func activate(_ node: NativeAccessibilityLookup.Node) throws {
+        XCTAssertTrue(node.isButton, "Activate requires the actual semantic button, not an identifier alias")
         XCTAssertTrue(node.isEnabled)
         if let button = node.element as? UIButton { button.sendActions(for: .touchUpInside) }
         else { XCTAssertTrue(node.element.accessibilityActivate()) }

@@ -163,6 +163,8 @@ struct MeasureLayoutActionOption: Identifiable {
 struct MeasureLayoutActionsView<SidebarActions: View>: View {
     let options: [MeasureLayoutActionOption]
     let inLeftMargin: Bool
+    // Retain the initializer name for callers; this is an eligibility gate.
+    // All five controls remain visible in their fixed layout positions.
     var showsMeasureActions = true
     let onSelect: (MeasureLayoutAction) -> Void
     @ViewBuilder let sidebarActions: () -> SidebarActions
@@ -196,26 +198,19 @@ struct MeasureLayoutActionsView<SidebarActions: View>: View {
 
     private var buttons: some View {
         ForEach(options) { option in
-            if showsMeasureActions {
-                let title = option.action.title(isOnlyMeasureInRow: option.isOnlyMeasureInRow)
-                IChartTapFeedbackButton(isRaised: true) {
-                    onSelect(option.action)
-                } label: {
-                    actionLabel(option)
-                }
-                .disabled(!option.availability.isEnabled)
-                .accessibilityLabel(title)
-                .accessibilityHint(option.availability.reason
-                    ?? option.action.explanation(isOnlyMeasureInRow: option.isOnlyMeasureInRow))
-                .accessibilityIdentifier("measure-layout-action-\(option.action.rawValue)")
-            } else {
-                // Reserve the same label size without creating an invisible
-                // Button or an accessibility action behind the empty space.
+            let title = option.action.title(isOnlyMeasureInRow: option.isOnlyMeasureInRow)
+            IChartTapFeedbackButton(isRaised: true) {
+                onSelect(option.action)
+            } label: {
                 actionLabel(option)
-                    .hidden()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
             }
+            .disabled(!showsMeasureActions || !option.availability.isEnabled)
+            .accessibilityLabel(title)
+            .accessibilityHint(option.availability.reason
+                ?? (showsMeasureActions
+                    ? option.action.explanation(isOnlyMeasureInRow: option.isOnlyMeasureInRow)
+                    : "Select a measure in Select or Measures to use this action."))
+            .accessibilityIdentifier("measure-layout-action-\(option.action.rawValue)")
         }
     }
 
@@ -233,7 +228,7 @@ struct MeasureLayoutActionsView<SidebarActions: View>: View {
                 .frame(maxWidth: .infinity)
         }
         .font(.caption.weight(.semibold))
-        .foregroundStyle(isEnabled && option.availability.isEnabled ? Color.primary : Color.secondary)
+        .foregroundStyle(isEnabled && showsMeasureActions && option.availability.isEnabled ? Color.primary : Color.secondary)
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 8)

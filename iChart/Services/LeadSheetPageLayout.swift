@@ -123,7 +123,7 @@ struct LeadSheetMeasureLayout: Identifiable, Hashable {
 
 extension LeadSheetMeasureLayout {
     var isPaperWritingPlaceholder: Bool {
-        usesPaperMeasureLayout && isOpen
+        usesPaperMeasureLayout && isOpen && (sourceMeasureID == nil || leadingBarline == nil)
     }
 
     func explicitPaperLeadingBarline(after previous: LeadSheetMeasureLayout?) -> BarlineType? {
@@ -2034,10 +2034,14 @@ enum LeadSheetPageLayoutEngine {
             CGRect(x: frame.maxX - 160, y: frame.minY + 2, width: 160, height: 18)
         }
 
+        let simplePaperSource = chart.usesPaperMeasureLayout && chart.layoutStyle == .simpleChordSheet
+            ? chart.systems.first(where: { $0.id == plan.id })
+            : nil
+        let paperTrailingExtension = CGFloat(simplePaperSource?.paperTrailingExtension ?? 0)
         let paperBodyFrame = CGRect(
             x: frame.minX + plan.leadingSignatureWidth,
             y: frame.minY,
-            width: max(1, frame.width - plan.leadingSignatureWidth - systemTrailingPadding),
+            width: max(1, frame.width - plan.leadingSignatureWidth - systemTrailingPadding + paperTrailingExtension),
             height: frame.height
         )
         var measureX = measureStartX
@@ -2083,6 +2087,12 @@ enum LeadSheetPageLayoutEngine {
                 layout.usesPaperMeasureLayout = true
                 layout.leadingBarline = measurePlan.measure?.paperLayout?.leadingBarline
                 layout.preservesOpenMeasureBoundary = false
+                if simplePaperSource?.paperTrailingInset != nil, offset == plan.measures.count - 1 {
+                    // Legacy Simple's visible terminal is centered on the
+                    // contacted edge. Keep that painted center after adoption;
+                    // ordinary paper rows retain their established geometry.
+                    layout.trailingBarlineFrame.origin.x = layout.frame.maxX - layout.trailingBarlineFrame.width / 2
+                }
             }
             return layout
         }
@@ -2757,7 +2767,8 @@ enum LeadSheetPageLayoutEngine {
             guard !system.measures.isEmpty else { return nil }
             let signatureWidth = leadingSignatureWidth(
                 for: chart, visualPolicy: visualPolicy, systemIndex: systemIndex)
-            let bodyWidth = max(1, maxSystemWidth - signatureWidth - systemTrailingPadding)
+            let trailingExtension = chart.layoutStyle == .simpleChordSheet ? CGFloat(system.paperTrailingExtension) : 0
+            let bodyWidth = max(1, maxSystemWidth - signatureWidth - systemTrailingPadding + trailingExtension)
             let count = Double(system.measures.count)
             let measures = system.measures.enumerated().map { offset, measure in
                 let start = measure.paperLayout?.startFraction ?? Double(offset) / count

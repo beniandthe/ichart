@@ -62,7 +62,7 @@ final class UnusedPagesReviewTests: XCTestCase {
             XCTAssertEqual(Set(plan.removedMeasureIDs), expectedRemoved)
             XCTAssertTrue(plan.confirmationText.contains("1"))
             XCTAssertTrue(plan.confirmationText.contains("2"))
-            for word in ["music", "text", "ink", "removed"] {
+            for word in ["measures", "items", "ink", "removed"] {
                 XCTAssertTrue(plan.confirmationText.localizedCaseInsensitiveContains(word))
             }
             XCTAssertEqual(chart, original, "Requesting confirmation must not remove even a populated first page")
@@ -368,7 +368,9 @@ final class UnusedPagesReviewTests: XCTestCase {
                 let helper = try await node("unused-pages-guidance", in: mounted.window)
                 let summary = try await node("unused-pages-summary", in: mounted.window)
                 let count = try await node("unused-pages-page-count", in: mounted.window)
-                let close = try await node("unused-pages-cancel", in: mounted.window)
+                let close = try await find(in: mounted.window, description: "unused-pages-cancel button") {
+                    $0.identifier == "unused-pages-cancel" && $0.isButton
+                }
                 let delete = try await node("unused-pages-delete", in: mounted.window)
                 let page = try await node("unused-pages-page-1", in: mounted.window)
                 for control in [helper, summary, count, close, delete, page] { assertVisible(control, in: mounted.window) }
@@ -455,7 +457,10 @@ final class UnusedPagesReviewTests: XCTestCase {
             XCTAssertEqual(button.accessibilityValue, "Selected")
             XCTAssertEqual(probe.chart, original)
             XCTAssertEqual(probe.changeCount, 0)
-            try activate(try await node("unused-pages-cancel", in: mounted.window))
+            let close = try await find(in: mounted.window, description: "unused-pages-cancel button") {
+                $0.identifier == "unused-pages-cancel" && $0.isButton
+            }
+            try activate(close)
             try await wait(mounted.window) { !probe.showingReview && mounted.host.presentedViewController == nil }
             XCTAssertEqual(probe.chart, original)
             await mounted.close()

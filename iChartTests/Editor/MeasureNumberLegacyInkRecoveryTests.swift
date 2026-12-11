@@ -35,11 +35,16 @@ final class MeasureNumberLegacyInkRecoveryTests: XCTestCase {
             let visibleBefore = LeadSheetPersistentInkCoordinateSpacePolicy.drawing(raw,
                 sourceCoordinateSpace: recoveredBefore, targetCoordinateSpace: oldTarget)
 
-            chart.setShowsMeasureNumbers(true)
+            XCTAssertTrue(chart.setMeasureNumberDisplay(shows: true, interval: 4))
+            XCTAssertEqual(chart.resolvedMeasureNumberInterval, 4)
             let frozen = chart
             // Previously this re-entered number decoration from every legacy
             // recovery probe and never returned (including a coordinate-only ledger).
             let after = layout(chart)
+            XCTAssertEqual(after.systems.flatMap { $0.measureNumberLabels ?? [] }.map(\.number), [4],
+                "The fourth logical measure must retain its interval-multiple label after legacy ink recovery")
+            XCTAssertEqual(chart.displayedMeasureNumber(for: try XCTUnwrap(chart.measures.last?.id)), 4,
+                "The fourth logical measure remains available to references and decoration")
             XCTAssertEqual(after.pages.map(\.frame), before.pages.map(\.frame))
             XCTAssertEqual(after.systems.map(\.frame), before.systems.map(\.frame))
             XCTAssertEqual(after.systems.flatMap(\.measures).map(\.staffFrame),

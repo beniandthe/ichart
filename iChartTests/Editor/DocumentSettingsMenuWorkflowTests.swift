@@ -9,6 +9,32 @@ import XCTest
 /// activation checks actions and hit-box geometry, not physical Pencil taps.
 @MainActor
 final class DocumentSettingsMenuWorkflowTests: XCTestCase {
+    func testMeasureNumbersRowOpensDedicatedDraftAndCancelDoesNotToggleChart() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for width in [CGFloat(900), 420] {
+                let mounted = try await mountEditor(style: style, width: width)
+                let original = mounted.binding.wrappedValue
+                try activate(try await node("editor-document-settings", in: mounted.window))
+                try activate(try await settingsControl("document-settings-measure-numbers", in: mounted.window))
+                _ = try await settingsControl("chart-measure-numbers-instruction", in: mounted.window, buttonsOnly: false)
+                let interval = try await settingsControl("chart-measure-numbers-custom-input", in: mounted.window,
+                    buttonsOnly: false)
+                let input = try XCTUnwrap(interval.element as? UITextField)
+                XCTAssertEqual(input.text, "4")
+                XCTAssertEqual(input.keyboardType, .numbersAndPunctuation)
+                XCTAssertEqual(mounted.binding.wrappedValue, original,
+                    "The old immediate toggle must be replaced by a nonmutating draft screen")
+                input.text = "6"
+                input.sendActions(for: .editingChanged)
+                XCTAssertEqual(mounted.binding.wrappedValue, original)
+                try activate(try await node("chart-measure-numbers-cancel", in: mounted.window))
+                try await waitForMenuDismissal(in: mounted.window)
+                XCTAssertEqual(mounted.binding.wrappedValue, original)
+                await mounted.close()
+            }
+        }
+    }
+
     func testTitleSettingsKeepsFullRowsAndClosesWithoutChangingTheChart() async throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             for width in [CGFloat(900), 420] {
@@ -239,13 +265,21 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
     /// popover helper below unchanged for its independent regression fixtures.
     private func settingsControl(_ identifier: String, in window: UIWindow,
         buttonsOnly: Bool = true) async throws -> NativeAccessibilityLookup.Node {
-        let panel = presentedController(in: window.rootViewController)?.view
-        if let panel {
-            for scroll in descendants(panel).compactMap({ $0 as? UIScrollView }) {
+        var resetScrolls = Set<ObjectIdentifier>()
+        for _ in 0..<60 {
+            window.layoutIfNeeded()
+            // Resolve the current Form after presentation, rather than
+            // resetting a previous panel before the new lazy rows exist.
+            let panel = presentedController(in: window.rootViewController)?.viewIfLoaded
+            let scrolls = panel.map { descendants($0).compactMap { $0 as? UIScrollView } }
+                .map { $0.filter { $0.window === window && !$0.bounds.isEmpty } } ?? []
+            var resetThisTurn = Set<ObjectIdentifier>()
+            for scroll in scrolls where !resetScrolls.contains(ObjectIdentifier(scroll)) {
+                let key = ObjectIdentifier(scroll)
+                resetScrolls.insert(key)
+                resetThisTurn.insert(key)
                 scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: -scroll.adjustedContentInset.top), animated: false)
             }
-        }
-        for attempt in 0..<60 {
             window.layoutIfNeeded()
             if let found = try NativeAccessibilityLookup.nodes(in: window).first(where: {
                 $0.identifier == identifier && (!buttonsOnly || $0.isButton)
@@ -256,14 +290,14 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
                 if found.isButton { XCTAssertGreaterThanOrEqual(found.frame(in: window).height, 44) }
                 return found
             }
-            if attempt > 2, let panel = presentedController(in: window.rootViewController)?.view {
-                for scroll in descendants(panel).compactMap({ $0 as? UIScrollView })
-                    where scroll.contentSize.height > scroll.bounds.height + 1 {
-                    let maximum = max(-scroll.adjustedContentInset.top,
-                        scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
-                    scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x,
-                        y: min(maximum, scroll.contentOffset.y + max(44, scroll.bounds.height * 0.3))), animated: false)
-                }
+            // Give each newly reset Form one polling turn at its top before
+            // advancing, so its first lazy rows can materialize.
+            for scroll in scrolls where !resetThisTurn.contains(ObjectIdentifier(scroll))
+                && scroll.contentSize.height > scroll.bounds.height + 1 {
+                let maximum = max(-scroll.adjustedContentInset.top,
+                    scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x,
+                    y: min(maximum, scroll.contentOffset.y + max(44, scroll.bounds.height * 0.3))), animated: false)
             }
             try await Task.sleep(nanoseconds: 50_000_000)
         }

@@ -1,5 +1,18 @@
 # FIX-074 — Keyboard-only chord editing and search
 
+## Current scope and evidence boundary — December 9, 2026
+
+Use the iPad on-screen keyboard, touch selection/edit menus and intended Pencil
+input. Chord/search fields remove the mode switch and refuse native Scribble
+recognition by policy; shared Scribble machinery is not claimed to be mechanically
+removed. Header/text prose keep their intended Keyboard/Scribble choices.
+External/Command-key probes below are out-of-scope history, not blockers/retests.
+
+Earlier Header geometry, touch-menu and source-retirement outcomes are in the
+[closeout](2.1-final-closeout-20261209.md). Six AX findings remain explicit. The
+latest combined corrections need the [final checklist](2.1-final-verification-checklist-20261209.md).
+No new physical acceptance or installation is claimed.
+
 ## Scope
 
 Build 249 continues from accepted normal 2.1 (248), source
@@ -10,7 +23,7 @@ Chord entry, correction and Write & Render review, PDF chord correction and
 app searches use keyboard input directly. The redundant Keyboard/Scribble
 mode control and its reserved space leave those fields. Apple Pencil taps
 focus the native keyboard and can position the caret; native Scribble
-recognition is refused for these fields. Hardware keyboards, selection,
+recognition is refused for these fields. On-screen typing, touch selection/menu
 paste, submit/Next/Done, search clear and in-progress text must still work.
 
 Header, text cues, names, titles, ending labels and other non-search prose
@@ -35,7 +48,7 @@ and type with the keyboard. PDF chord correction explains space-separated
 chords. Search instructions must agree with their keyboard-only controls.
 Header and cue guidance continues to explain both input choices.
 
-## Verification contract and evidence
+## Historical Build 249 verification contract and evidence
 
 The implementation is ready for private iPad retesting after its exact-commit
 native, actual-app and signed-artifact checks qualify. Runtime receipts are
@@ -69,7 +82,7 @@ native field and SwiftUI binding without manual change callbacks, for both
 input policies. Prior clipboard contents stay private and are restored. This
 is native edit-action compatibility evidence, not a hardware-keyboard claim.
 
-### Retained limitations
+### Historical Build 249 limitations — later outcomes in the closeout
 
 The original 104-case run remains red with a Header geometry failure. A fresh
 preserved Build 248 binary reproduces the same whole-sheet movement from
@@ -84,8 +97,8 @@ harmlessness nor a harness-only cause nor a physical reproduction is established
 The attempted app-level Command-C/V and touch edit-menu probes remain failed
 or interrupted evidence. The shortcut probe restored a stale token; its cause
 is unresolved. Native edit-action coverage does not certify that dispatch.
-Physical hardware shortcuts, edit-menu behavior and fresh Apple Pencil input
-remain separate acceptance work. Authenticated Forum search is source-audited
+External shortcuts are out of scope. Touch edit-menu and intended Pencil checks
+remain in scope, with later outcomes recorded separately. Authenticated Forum search is source-audited
 but is absent from the offline UI fixture; its submission behavior is retained.
 
 The UI runner now explicitly sets only its disposable app Debug optimization
@@ -96,11 +109,11 @@ UI attempts and all red receipts are preserved rather than reused as passes.
 
 This is private local retest scope: `privateRetestOnly=true`,
 `allTestsPassed=false`, `releaseQualified=false`. Full release CI, the retained
-Header failure, shortcut/menu acceptance and physical iPad preservation are
-separate gates. Build 248's accepted toolbar evidence remains in
+Header/input outcomes are dated historical evidence with later results in the
+closeout. External shortcuts are not a current gate. Build 248's accepted toolbar evidence remains in
 `measure-toolbar-uniform.md`.
 
-Any iPad installation requires a fresh saved-work check, stopped backup pair
-and before/after normal-launch preservation comparisons. API recognition
+No installation is authorized in this final verification. The separate standing
+backup/preservation procedure applies to a later explicitly authorized update. API recognition
 remains parked; no backend, subscription, push or release action is part of
 this ticket.

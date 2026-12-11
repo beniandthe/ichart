@@ -1367,6 +1367,10 @@ enum ChordDraftBarlineRecognizer {
 
     private enum AcceptanceThresholds {
         static let minimumHeight: CGFloat = 22
+        // Compact public lanes are 40pt high, including their 8pt padding.
+        // Keep half-lane dividers eligible without lowering the normal floor.
+        static let compactDividerMinimumHeight: CGFloat = 20
+        static let compactDividerMinimumLaneHeightRatio: CGFloat = 0.50
         static let maximumHeightToLaneRatio: CGFloat = 1.35
         static let maximumAngleDegreesFromVertical = 18.0
         static let minimumStraightness = 0.74
@@ -1380,6 +1384,18 @@ enum ChordDraftBarlineRecognizer {
         static let gapMinimumStraightness = 0.90
         static let gapMinimumLaneCoverage = 0.78
         static let fullLaneMinimumCoverage = 0.88
+    }
+
+    // Canonical PencilKit endpoints can lie on a Float32 grid. A height is
+    // their difference, so its rounding bound is the sum of two half-ULPs.
+    // Use local source coordinates; a page translation must not enlarge it.
+    private static func compactDividerHeightRoundingBudget(localBounds: CGRect) -> CGFloat {
+        let minimumY = Float(localBounds.minY)
+        let maximumY = Float(localBounds.maxY)
+        guard minimumY.isFinite, maximumY.isFinite,
+              Double(minimumY) == Double(localBounds.minY),
+              Double(maximumY) == Double(localBounds.maxY) else { return 0 }
+        return CGFloat((Double(minimumY.ulp) + Double(maximumY.ulp)) / 2)
     }
 
     static func recognize(
@@ -1416,7 +1432,7 @@ enum ChordDraftBarlineRecognizer {
                 pageLayout: pageLayout
             )
         }
-        let barlines = combineRetracedBarlines(acceptedBarlines, strokes: strokes)
+        let barlines = combineRetracedBarlines(acceptedBarlines, strokes: strokes, pageLayout: pageLayout)
         return ChordDraftBarlineRecognition(
             barlines: barlines,
             strokeIndices: barlines.reduce(into: Set<Int>()) { $0.formUnion($1.ownedSourceStrokeIndices) }
@@ -1676,7 +1692,10 @@ enum ChordDraftBarlineRecognizer {
 
         let localBounds = stroke.bounds.cgRect
         let bounds = localBounds.offsetBy(dx: chordFrame.minX, dy: chordFrame.minY)
-        guard bounds.height >= AcceptanceThresholds.minimumHeight else {
+        let compactHeightRoundingBudget = compactDividerHeightRoundingBudget(localBounds: localBounds)
+        // Let a bounded canonical rounding deficit reach the lane-specific
+        // gate. Strict and normal-lane height comparisons below stay exact.
+        guard bounds.height + compactHeightRoundingBudget >= AcceptanceThresholds.compactDividerMinimumHeight else {
             return nil
         }
 
@@ -1725,7 +1744,16 @@ enum ChordDraftBarlineRecognizer {
                 && straightness >= AcceptanceThresholds.shortDividerMinimumStraightness
                 && coverage >= AcceptanceThresholds.shortDividerMinimumLaneCoverage
                 && !overlapsRenderedChord(for: bounds, in: candidate.system)
-            return (coverage >= minimumLaneCoverage || hasShortDividerContext)
+            let usesCompactDividerHeight = hasShortDividerContext
+                && candidate.system.layoutStyle == .rhythmSectionSheet
+                && candidate.laneFrame.height < AcceptanceThresholds.minimumHeight * 2
+            let minimumHeight = usesCompactDividerHeight
+                ? max(AcceptanceThresholds.compactDividerMinimumHeight,
+                    candidate.laneFrame.height * AcceptanceThresholds.compactDividerMinimumLaneHeightRatio)
+                : AcceptanceThresholds.minimumHeight
+            let heightRoundingBudget = usesCompactDividerHeight ? compactHeightRoundingBudget : 0
+            return bounds.height + heightRoundingBudget >= minimumHeight
+                && (coverage >= minimumLaneCoverage || hasShortDividerContext)
                 && Double(heightRatio) <= maximumHeightToLaneRatio
                 && (hasStandardBarlineShape || (
                     hasFullLaneBarlineShape
@@ -1747,7 +1775,16 @@ enum ChordDraftBarlineRecognizer {
             && straightness >= AcceptanceThresholds.shortDividerMinimumStraightness
             && laneCoverage >= AcceptanceThresholds.shortDividerMinimumLaneCoverage
             && !overlapsRenderedChord(for: bounds, in: target.system)
-        guard laneCoverage >= minimumLaneCoverage || hasShortDividerContext,
+        let usesCompactDividerHeight = hasShortDividerContext
+            && target.system.layoutStyle == .rhythmSectionSheet
+            && laneFrame.height < AcceptanceThresholds.minimumHeight * 2
+        let minimumHeight = usesCompactDividerHeight
+            ? max(AcceptanceThresholds.compactDividerMinimumHeight,
+                laneFrame.height * AcceptanceThresholds.compactDividerMinimumLaneHeightRatio)
+            : AcceptanceThresholds.minimumHeight
+        let heightRoundingBudget = usesCompactDividerHeight ? compactHeightRoundingBudget : 0
+        guard bounds.height + heightRoundingBudget >= minimumHeight,
+              laneCoverage >= minimumLaneCoverage || hasShortDividerContext,
               Double(heightToLaneRatio) <= maximumHeightToLaneRatio else {
             return nil
         }
@@ -1788,7 +1825,8 @@ enum ChordDraftBarlineRecognizer {
             ),
             layoutPageSize: pageLayout.pageBounds.size,
             metrics: metrics,
-            requiresCompleteUnmaskedSource: laneCoverage < minimumLaneCoverage
+            requiresCompleteUnmaskedSource: bounds.height < AcceptanceThresholds.minimumHeight
+                || laneCoverage < minimumLaneCoverage
                 || (!hasStandardBarlineShape && !usesExistingRenderedGapAllowance)
         )
     }
@@ -1868,7 +1906,8 @@ enum ChordDraftBarlineRecognizer {
 
     private static func combineRetracedBarlines(
         _ candidates: [(barline: DraftBarline, strokeIndex: Int)],
-        strokes: [InkStroke]
+        strokes: [InkStroke],
+        pageLayout: LeadSheetPageLayout
     ) -> [DraftBarline] {
         var retained: [DraftBarline] = []
         for pair in candidates.sorted(by: { lhs, rhs in
@@ -1902,7 +1941,20 @@ enum ChordDraftBarlineRecognizer {
                 guard existing.kind == .single,
                       existing.laneLocation?.systemIndex == barline.laneLocation?.systemIndex,
                       let anchor = existing.sourceStrokeIndex else { return false }
-                return formsDoubleDivider(strokes[anchor], strokes[pair.strokeIndex])
+                // A new compact Rhythm candidate keeps the old minimum-height
+                // pairing allowance with another accepted divider, including
+                // a taller leg. Both have passed shape, lane and neighboring-ink checks.
+                let usesCompactDividerSpacing = (
+                    (existing.metrics.height < Double(AcceptanceThresholds.minimumHeight)
+                        && existing.requiresCompleteUnmaskedSource)
+                    || (barline.metrics.height < Double(AcceptanceThresholds.minimumHeight)
+                        && barline.requiresCompleteUnmaskedSource))
+                    && pageLayout.systems.contains { system in
+                        system.index == barline.laneLocation?.systemIndex
+                            && system.layoutStyle == .rhythmSectionSheet
+                    }
+                return formsDoubleDivider(strokes[anchor], strokes[pair.strokeIndex],
+                    usesCompactDividerSpacing: usesCompactDividerSpacing)
             }), let anchor = retained[index].sourceStrokeIndex {
                 owned.formUnion(retained[index].ownedSourceStrokeIndices)
                 retained[index].kind = .double
@@ -1928,14 +1980,17 @@ enum ChordDraftBarlineRecognizer {
         return retained
     }
 
-    private static func formsDoubleDivider(_ first: InkStroke, _ second: InkStroke) -> Bool {
+    private static func formsDoubleDivider(_ first: InkStroke, _ second: InkStroke,
+        usesCompactDividerSpacing: Bool) -> Bool {
         let height = min(first.bounds.height, second.bounds.height)
         guard height > 0, max(first.bounds.height, second.bounds.height) <= height * 1.4 else { return false }
         let overlap = min(first.bounds.maxY, second.bounds.maxY) - max(first.bounds.minY, second.bounds.minY)
         let separation = abs((first.bounds.minX + first.bounds.maxX - second.bounds.minX - second.bounds.maxX) / 2)
+        let spacingReferenceHeight = usesCompactDividerSpacing
+            ? max(height, Double(AcceptanceThresholds.minimumHeight)) : height
         return overlap >= height * 0.78
             && separation > min(3, height * 0.06)
-            && separation <= min(18, max(6, height * 0.34))
+            && separation <= min(18, max(6, spacingReferenceHeight * 0.34))
     }
 
     private static func retracesDivider(_ stroke: InkStroke, _ original: InkStroke) -> Bool {

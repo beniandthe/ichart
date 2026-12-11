@@ -852,19 +852,51 @@ enum LeadSheetSimpleChordTerminalBarlineGeometry {
 enum LeadSheetMeasureResizeGeometry {
     static func showsLeadingResizeHandle(
         for measure: LeadSheetMeasureLayout, in system: LeadSheetSystemLayout
-    ) -> Bool {
-        guard system.layoutStyle == .simpleChordSheet || system.layoutStyle == .rhythmSectionSheet else {
-            return true
-        }
-        return measure.usesPaperMeasureLayout
-            || system.measures.first(where: { $0.sourceMeasureID != nil })?.sourceMeasureID != measure.sourceMeasureID
-    }
+    ) -> Bool { true }
 
     static func showsTrailingResizeHandle(
         for measure: LeadSheetMeasureLayout, in system: LeadSheetSystemLayout
+    ) -> Bool { true }
+
+    /// Legacy point widths remain useful for ordinary shared-edge precision
+    /// edits. Use explicit paper geometry whenever that representation cannot
+    /// preserve the contacted position or the entire permitted resize range.
+    static func requiresPaperLayoutForResize(
+        of measureID: UUID,
+        edge: ActiveMeasureResizeDrag.Edge,
+        displayedRowMeasures: [LeadSheetMeasureResizeMeasureSnapshot],
+        transaction: LeadSheetMeasureResizeTransaction?,
+        availableRowFrame: CGRect
     ) -> Bool {
-        !(system.layoutStyle == .rhythmSectionSheet && !measure.usesPaperMeasureLayout
-            && measure.isOpen && measure.staffFrame.width > Measure.maximumManualLayoutWidth + 0.001)
+        guard let transaction,
+              let index = displayedRowMeasures.firstIndex(where: { $0.measureID == measureID }) else { return true }
+        if edge == .left, index == 0 { return true }
+        // Terminal Simple ruling can extend beyond the legacy stored body.
+        // Its visible grip and the committed frame must share one baseline.
+        for displayed in displayedRowMeasures {
+            guard let stored = transaction.rowMeasures.first(where: { $0.measureID == displayed.measureID }),
+                  stored.frame == displayed.frame else { return true }
+        }
+        let modelScale = transaction.displayedToManualWidthScale
+        let maximum = Measure.maximumManualLayoutWidth
+        if displayedRowMeasures.contains(where: { $0.frame.width * modelScale > maximum + 0.001 }) {
+            return true
+        }
+        let selected = displayedRowMeasures[index].frame
+        let neighborIndex = edge == .right ? index + 1 : index - 1
+        let permittedWidth: CGFloat
+        if displayedRowMeasures.indices.contains(neighborIndex) {
+            let neighbor = displayedRowMeasures[neighborIndex].frame
+            let minimumNeighbor = min(neighbor.width, transaction.minimumDisplayedWidth)
+            permittedWidth = selected.width + neighbor.width - minimumNeighbor
+        } else if edge == .right {
+            // A terminal may use real empty room up to the row/page edge.
+            if availableRowFrame.maxX > selected.maxX + 0.001 { return true }
+            permittedWidth = max(selected.width, availableRowFrame.maxX - selected.minX)
+        } else {
+            permittedWidth = selected.width
+        }
+        return permittedWidth * modelScale > maximum + 0.001
     }
 
     static func baselineManualWidthsForPrecisionEdit(

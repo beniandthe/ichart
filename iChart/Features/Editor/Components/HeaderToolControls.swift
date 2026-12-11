@@ -1,16 +1,12 @@
 import SwiftUI
 
 /// Header presentation choices share one clearly selected, full-box control.
-/// Existing Typed/Handwritten actions retain their behavior. Conversion is an
-/// explicit callback into a separate review and never changes the mode here.
+/// Existing Typed/Handwritten actions retain their behavior.
 struct HeaderToolControls<Done: View>: View {
     @Binding var inkToolMode: EditorInkToolMode
     let selectedMode: ChartHeaderInputMode
     let onTyped: () -> Void
     let onHandwritten: () -> Void
-    var onConvertToText: (() -> Void)? = nil
-    var canConvertToText = false
-    var conversionMessage: String? = nil
     @ViewBuilder var done: () -> Done
 
     var body: some View {
@@ -32,28 +28,6 @@ struct HeaderToolControls<Done: View>: View {
                         done()
                     }
                     modeSelector
-                }
-            }
-            if selectedMode == .handwritten, let onConvertToText {
-                IChartTapFeedbackButton(action: onConvertToText) {
-                    Label("Convert to Text", systemImage: "text.viewfinder")
-                        .font(.system(.body, design: .default, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .padding(.horizontal, 12)
-                        .contentShape(Rectangle())
-                }
-                .disabled(!canConvertToText)
-                .accessibilityLabel("Convert to Text")
-                .accessibilityHint(canConvertToText
-                    ? "Read the saved handwriting on this device, then assign and edit the text before applying. Original handwriting stays saved."
-                    : "Write a header first, then convert its saved handwriting to text.")
-                .accessibilityIdentifier("editor-header-convert-to-text")
-                if let conversionMessage {
-                    Text(conversionMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("editor-header-conversion-message")
                 }
             }
         }

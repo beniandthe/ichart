@@ -68,6 +68,7 @@ final class ImportedChordAutomaticFitPolicyTests: XCTestCase {
 
 #if canImport(UIKit)
 import CoreText
+import PDFKit
 import UIKit
 
 @MainActor
@@ -143,6 +144,67 @@ final class ImportedChordPaintedFitTests: XCTestCase {
                         context: "\(style) \(family) next-leading wings=\(wings)")
                 }
             }
+        }
+    }
+
+    func testImpossibleImportedFitStillPaintsSavesReopensAndExportsEveryChordInBothStyles() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,
+            isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let token = "Bbmaj13(b5)(#5)(b9)(#9)(#11)(b13)/F#"
+        let cell = Array(repeating: token, count: 4).joined(separator: " ")
+        for style in styles {
+            let draft = PDFEditableChartDraft(title: "Nonblocking imported overflow",
+                rows: [[cell, "F", "G7", "C"]], drawnBarlineRows: [0], layoutStyle: style)
+            XCTAssertNil(draft.reviewIssue(forMeasure: cell, rowIndex: 0),
+                "Paint overflow cannot turn valid chord grammar into a save blocker")
+            let sourceID = UUID()
+            let preview = try PDFChartReviewPreview.make(from: draft, sourcePDFLibraryItemID: sourceID)
+            XCTAssertTrue(preview.issues.contains {
+                $0.location == PDFImportedMeasureLocation(rowIndex: 0, measureIndex: 0)
+                    && $0.message == PDFChartReviewPreview.importedFitNeedsMoreSpaceMessage
+            }, "Exercise an actual impossible canonical fit, rather than a roomy control")
+            let chart = try draft.makeChart(sourcePDFLibraryItemID: sourceID)
+            let repository = FileChartRepository(url: directory.appendingPathComponent("\(style.rawValue).json"))
+            try repository.saveSnapshot(ChartLibrarySnapshot(charts: [chart], selectedChartID: chart.id,
+                entitlements: .free))
+            let savedBytes = try Data(contentsOf: repository.url)
+            let reopened = try XCTUnwrap(repository.loadSnapshot()?.charts.first)
+            XCTAssertEqual(reopened, chart)
+            let expectedEvents = chart.measures.flatMap(\.chordEvents)
+            XCTAssertEqual(expectedEvents.count, 7)
+            XCTAssertEqual(reopened.measures.flatMap(\.chordEvents), expectedEvents)
+            XCTAssertEqual(preview.chart.measures.flatMap(\.chordEvents).map(\.symbol),
+                expectedEvents.map(\.symbol))
+
+            let exportChart = PDFChartExporter.chartForPDF(reopened)
+            let pdfRenderer = ChartPDFRenderer(chart: exportChart, exportContext: .standard)
+            let exportLayout = pdfRenderer.layout()
+            let target = try XCTUnwrap(exportLayout.systems.flatMap(\.measures).first {
+                $0.sourceMeasureID == reopened.measures[0].id
+            })
+            XCTAssertEqual(target.chordLayouts.map(\.id), reopened.measures[0].chordEvents.map(\.id))
+            let overflowing = target.chordLayouts.filter(\.importedFitNeedsMoreSpace)
+            XCTAssertFalse(overflowing.isEmpty)
+            let renderer = LeadSheetNotationRenderer(chart: exportChart)
+            XCTAssertEqual(renderer.fittedChordLayouts(target.chordLayouts), target.chordLayouts,
+                "An impossible fit must keep every chord in the editor/export paint list")
+            for glyph in target.chordLayouts {
+                let actualPaint = try alphaBounds(of: glyph, using: renderer)
+                XCTAssertGreaterThan(actualPaint.width, 0)
+                XCTAssertGreaterThan(actualPaint.height, 0)
+            }
+            for glyph in overflowing {
+                XCTAssertEqual(renderer.chordRenderFit(for: glyph).horizontalScale,
+                    ImportedChordAutomaticFitPolicy.minimumScale, accuracy: 0.00001)
+            }
+            let pdfData = pdfRenderer.render()
+            let pdf = try XCTUnwrap(PDFDocument(data: pdfData))
+            XCTAssertEqual(pdf.pageCount, exportLayout.pages.count)
+            XCTAssertGreaterThan(pdfData.count, 2_000)
+            XCTAssertEqual(try Data(contentsOf: repository.url), savedBytes,
+                "Drawing and exporting overflow must not rewrite saved music or its manual geometry")
+            XCTAssertEqual(try repository.loadSnapshot()?.charts.first, reopened)
         }
     }
 

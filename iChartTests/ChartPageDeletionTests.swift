@@ -30,7 +30,8 @@ final class ChartPageDeletionTests: XCTestCase {
                     XCTAssertEqual(chart, original, "Review and confirmation preparation are read-only")
                     XCTAssertEqual(plan.removedMeasureIDs, removed)
                     XCTAssertEqual(plan.selectedPageIndices, selected)
-                    XCTAssertTrue(plan.confirmationText.contains("All music, text and ink"))
+                    XCTAssertTrue(plan.confirmationText.contains("measures and items attached to those measures"))
+                    XCTAssertTrue(plan.confirmationText.contains("Page ink on the selected"))
                     XCTAssertTrue(plan.confirmationText.contains("handwritten header are kept"))
                     let undo = try XCTUnwrap(ChartPageDeletionPolicy.execute(in: &chart, plan: plan))
                     XCTAssertEqual(chart.measures.map(\.id), expected.map(\.id))
@@ -183,7 +184,7 @@ final class ChartPageDeletionTests: XCTestCase {
         }
     }
 
-    func testOrdinaryAndPaperClampedCuesRemainUsableButOversizedCrossPageTextRefuses() throws {
+    func testOrdinaryClampedAndOversizedCrossPageCuesFollowTheirMeasureOwnership() throws {
         for style in styles {
             var chart = try fixture(style, pages: 3)
             let id = try XCTUnwrap(chart.measures.first?.id)
@@ -202,9 +203,8 @@ final class ChartPageDeletionTests: XCTestCase {
                 "The existing cue layout clamps a large authored offset onto its actual owning paper")
             let clamped = ChartPageDeletionPolicy.plan(for: chart, review: review, selectedPageIndices: [1])
             XCTAssertNotNil(clamped.plan, clamped.reasonText ?? "paper-clamped cue must remain usable")
-            // A genuinely overlong saved cue cannot be clamped onto one page:
-            // the box itself is taller than the fixed physical paper. Establish
-            // that rendered premise before asserting the deletion safety gate.
+            // The saved cue remains attached to its retained source measure,
+            // even when its painted box is taller than a physical page.
             chart.cueTexts[cueIndex].text = Array(repeating: "Cross-page saved annotation", count: 120).joined(separator: "\n")
             let original = chart
             review = ChartPageDeletionPolicy.review(for: chart, pageSize: pageSize)
@@ -212,8 +212,45 @@ final class ChartPageDeletionTests: XCTestCase {
                 .flatMap(\.cueTextLayouts).first { $0.id == cueID })
             XCTAssertGreaterThan(oversized.frame.height, ownerPage.frame.height)
             let displaced = ChartPageDeletionPolicy.plan(for: chart, review: review, selectedPageIndices: [1])
-            XCTAssertNil(displaced.plan)
-            XCTAssertTrue(try XCTUnwrap(displaced.reasonText).contains("measure's page"))
+            let plan = try XCTUnwrap(displaced.plan, displaced.reasonText ?? "Oversized retained cue must not block deletion")
+            XCTAssertEqual(chart, original, "Planning does not mutate the retained annotation")
+            let undo = try XCTUnwrap(ChartPageDeletionPolicy.execute(in: &chart, plan: plan))
+            XCTAssertEqual(chart.cueTexts, original.cueTexts, "Unselected-measure cue bytes and offsets remain exact")
+            XCTAssertEqual(try reopened(chart), chart)
+            XCTAssertTrue(ChartPageDeletionPolicy.undo(in: &chart, undo: undo))
+            chart.updatedAt = original.updatedAt
+            XCTAssertEqual(chart, original)
+        }
+    }
+
+    func testRetiredLegacySymbolsDoNotBlockDeletionAndUndoKeepsTheirOpaqueArchives() throws {
+        for style in styles {
+            var chart = try fixture(style, pages: 3)
+            let initial = ChartPageDeletionPolicy.review(for: chart, pageSize: pageSize)
+            let retainedID = try XCTUnwrap(orderedIDs(in: [0], layout: initial.pageLayout).first)
+            let removedID = try XCTUnwrap(orderedIDs(in: [1], layout: initial.pageLayout).first)
+            chart.systems[0].paperTrailingInset = 25
+            let retained = FreehandSymbol(id: UUID(), anchorMeasureID: retainedID, lane: .aboveMeasure,
+                normalizedFrame: .init(x: 0.1, y: 0.2, width: 0.3, height: 0.1),
+                drawingData: Data([3, 5, 7]), zIndex: 2)
+            var removed = retained
+            removed.id = UUID(); removed.anchorMeasureID = removedID
+            chart.freehandSymbols = [retained, removed]
+            let original = chart
+            let review = ChartPageDeletionPolicy.review(for: chart, pageSize: pageSize)
+            let assessment = ChartPageDeletionPolicy.plan(for: chart, review: review, selectedPageIndices: [1])
+            let plan = try XCTUnwrap(assessment.plan, assessment.reasonText ?? "Legacy marks must not veto selected pages")
+            let undo = try XCTUnwrap(ChartPageDeletionPolicy.execute(in: &chart, plan: plan))
+            XCTAssertEqual(chart.freehandSymbols, [retained])
+            XCTAssertEqual(chart.systems.first?.paperTrailingInset, 25)
+            // The existing decoder intentionally retires this obsolete
+            // feature. This transaction preserves its opaque archives until
+            // that pre-existing decode boundary; do not resurrect the format.
+            var decodedExpected = chart
+            decodedExpected.freehandSymbols = []
+            XCTAssertEqual(try reopened(chart), decodedExpected)
+            XCTAssertTrue(ChartPageDeletionPolicy.undo(in: &chart, undo: undo))
+            chart.updatedAt = original.updatedAt
             XCTAssertEqual(chart, original)
         }
     }
@@ -374,5 +411,160 @@ final class ChartPageDeletionTests: XCTestCase {
 
     private func reopened(_ chart: Chart) throws -> Chart {
         try ChartPersistenceCoders.decoder.decode(Chart.self, from: ChartPersistenceCoders.encoder.encode(chart))
+    }
+}
+
+import CoreGraphics
+import Foundation
+import XCTest
+@testable import iChart
+
+/// Independent finite-edge arrangement oracle. Each elementary rectangle is
+/// proved covered by exactly one complete emitted interval, with ownership from
+/// the first original claim that encloses it. No geometry Boolean operations,
+/// point sampling, summed area, rounding or numeric tolerance are used.
+extension ChartPageDeletionTests {
+    private typealias SourceCellTestRect = ChartPageInkDeletion.SourceRect
+    private typealias SourceCellTestCell = ChartPageInkDeletion.SourceCell
+
+    func testSourceCellsFractionalSharedEdgesPreserveANextUpWideOwnershipAndRemainderStrip() throws {
+        let domain = try sourceCellRect(171.25, 181.625, 1_142.125, 1_148.875)
+        let edge: CGFloat = 175.3
+        let next = edge.nextUp
+        let splitY: CGFloat = 1_145.1
+        XCTAssertLessThan(edge, next)
+        let claims = [
+            try sourceCellRect(domain.x0, edge, domain.y0, domain.y1),
+            try sourceCellRect(next, domain.x1, domain.y0, domain.y1),
+            try sourceCellRect(edge, next, domain.y0, splitY)
+        ]
+        let cells = ChartPageInkDeletion.sourceCells(in: domain, claims: claims)
+        try sourceCellAssertExactEdgeGrid(domain: domain, claims: claims, cells: cells)
+        XCTAssertTrue(cells.contains {
+            $0.claimIndex == 2 && $0.bounds.x0 == edge && $0.bounds.x1 == next
+                && $0.bounds.y0 == domain.y0 && $0.bounds.y1 == splitY
+        }, "A positive interval only one representable value wide remains owned")
+        XCTAssertTrue(cells.contains {
+            $0.claimIndex == nil && $0.bounds.x0 == edge && $0.bounds.x1 == next
+                && $0.bounds.y0 == splitY && $0.bounds.y1 == domain.y1
+        }, "The adjoining one-nextUp-wide paper remainder cannot be rounded away")
+    }
+
+    func testSourceCellsClippedOutsideTouchingAndOverlappingClaimsRespectFirstOwnerInBothOrders() throws {
+        let domain = try sourceCellRect(-3.25, 9.75, -4.5, 7.125)
+        let claims = [
+            try sourceCellRect(-100, -4, -100, 100),                    // Entirely outside.
+            try sourceCellRect(-10, 4, -10, 1.5),                     // Clips against two domain sides.
+            try sourceCellRect(0, 15, -2, 15),                        // Overlaps the earlier owner.
+            try sourceCellRect(4, 8, 1.5, domain.y1),                 // Already claimed by owner 2.
+            try sourceCellRect(domain.x1, 10, domain.y0, domain.y1),  // Edge contact only.
+            try sourceCellRect(domain.x0, domain.x1, domain.y1, 8)    // Edge contact only.
+        ]
+        let cells = ChartPageInkDeletion.sourceCells(in: domain, claims: claims)
+        try sourceCellAssertExactEdgeGrid(domain: domain, claims: claims, cells: cells)
+        XCTAssertTrue(cells.contains { $0.claimIndex == 1 })
+        XCTAssertTrue(cells.contains { $0.claimIndex == 2 })
+        XCTAssertTrue(cells.contains { $0.claimIndex == nil })
+        for skipped in [0, 3, 4, 5] {
+            XCTAssertFalse(cells.contains { $0.claimIndex == skipped },
+                "An outside, touching or fully shadowed claim emits no owned cell")
+        }
+        let reversed = Array(claims.reversed())
+        let reverseCells = ChartPageInkDeletion.sourceCells(in: domain, claims: reversed)
+        try sourceCellAssertExactEdgeGrid(domain: domain, claims: reversed, cells: reverseCells)
+        XCTAssertTrue(reverseCells.contains { $0.claimIndex == 2 },
+            "Reversing priority gives the formerly shadowed interior claim ownership")
+    }
+
+    func testSourceCellsInvalidEndpointsAndEmptyOrDuplicateFullClaimsHaveExactCoverage() throws {
+        let invalid: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            (0, 0, 0, 1), (1, 0, 0, 1), (0, 1, 0, 0), (0, 1, 1, 0),
+            (.nan, 1, 0, 1), (0, .nan, 0, 1), (0, 1, .nan, 1), (0, 1, 0, .nan),
+            (-.infinity, 1, 0, 1), (0, .infinity, 0, 1),
+            (0, 1, -.infinity, 1), (0, 1, 0, .infinity)
+        ]
+        for values in invalid {
+            XCTAssertNil(SourceCellTestRect(x0: values.0, x1: values.1, y0: values.2, y1: values.3))
+        }
+        let domain = try sourceCellRect(-7.125, 2.375, -19.5, -0.125)
+        let unclaimed = ChartPageInkDeletion.sourceCells(in: domain, claims: [])
+        try sourceCellAssertExactEdgeGrid(domain: domain, claims: [], cells: unclaimed)
+        XCTAssertEqual(unclaimed.count, 1)
+        XCTAssertEqual(unclaimed.first?.bounds, domain)
+        XCTAssertNil(try XCTUnwrap(unclaimed.first).claimIndex)
+        let duplicateClaims = [domain, domain]
+        let claimed = ChartPageInkDeletion.sourceCells(in: domain, claims: duplicateClaims)
+        try sourceCellAssertExactEdgeGrid(domain: domain, claims: duplicateClaims, cells: claimed)
+        XCTAssertEqual(claimed.count, 1)
+        XCTAssertEqual(claimed.first?.bounds, domain)
+        XCTAssertEqual(claimed.first?.claimIndex, 0)
+    }
+
+    private func sourceCellRect(_ x0: CGFloat, _ x1: CGFloat, _ y0: CGFloat, _ y1: CGFloat,
+        file: StaticString = #filePath, line: UInt = #line) throws -> SourceCellTestRect {
+        try XCTUnwrap(SourceCellTestRect(x0: x0, x1: x1, y0: y0, y1: y1), file: file, line: line)
+    }
+
+    private func sourceCellAssertExactEdgeGrid(domain: SourceCellTestRect, claims: [SourceCellTestRect], cells: [SourceCellTestCell],
+        file: StaticString = #filePath, line: UInt = #line) throws {
+        var xEdges = [domain.x0, domain.x1]
+        var yEdges = [domain.y0, domain.y1]
+        // Clamp original claim edges individually to the domain. This never
+        // calls the implementation's intersection or subtraction routines.
+        for claim in claims {
+            xEdges += [max(domain.x0, min(domain.x1, claim.x0)),
+                max(domain.x0, min(domain.x1, claim.x1))]
+            yEdges += [max(domain.y0, min(domain.y1, claim.y0)),
+                max(domain.y0, min(domain.y1, claim.y1))]
+        }
+        for cell in cells {
+            let bounds = cell.bounds
+            XCTAssertTrue([bounds.x0, bounds.x1, bounds.y0, bounds.y1].allSatisfy(\.isFinite),
+                file: file, line: line)
+            XCTAssertLessThan(bounds.x0, bounds.x1, file: file, line: line)
+            XCTAssertLessThan(bounds.y0, bounds.y1, file: file, line: line)
+            XCTAssertGreaterThanOrEqual(bounds.x0, domain.x0, file: file, line: line)
+            XCTAssertLessThanOrEqual(bounds.x1, domain.x1, file: file, line: line)
+            XCTAssertGreaterThanOrEqual(bounds.y0, domain.y0, file: file, line: line)
+            XCTAssertLessThanOrEqual(bounds.y1, domain.y1, file: file, line: line)
+            if let index = cell.claimIndex {
+                XCTAssertTrue(claims.indices.contains(index), file: file, line: line)
+            }
+            // Output edges make the oracle detect an extra sliver or overlap
+            // even when it introduces a boundary absent from the input claims.
+            xEdges += [bounds.x0, bounds.x1].filter { domain.x0 <= $0 && $0 <= domain.x1 }
+            yEdges += [bounds.y0, bounds.y1].filter { domain.y0 <= $0 && $0 <= domain.y1 }
+        }
+        let xs = Array(Set(xEdges)).sorted()
+        let ys = Array(Set(yEdges)).sorted()
+        XCTAssertGreaterThanOrEqual(xs.count, 2, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(ys.count, 2, file: file, line: line)
+        for xi in 0..<(xs.count - 1) {
+            for yi in 0..<(ys.count - 1) {
+                let x0 = xs[xi], x1 = xs[xi + 1]
+                let y0 = ys[yi], y1 = ys[yi + 1]
+                XCTAssertLessThan(x0, x1, file: file, line: line)
+                XCTAssertLessThan(y0, y1, file: file, line: line)
+                let covering = cells.filter {
+                    sourceCellEncloses($0.bounds, x0: x0, x1: x1, y0: y0, y1: y1)
+                }
+                XCTAssertEqual(covering.count, 1,
+                    "Every full elementary interval must have exactly one emitted owner; "
+                        + "x=[\(x0),\(x1)] y=[\(y0),\(y1)]", file: file, line: line)
+                let actual = try XCTUnwrap(covering.first, file: file, line: line)
+                let expectedIndex = claims.firstIndex {
+                    sourceCellEncloses($0, x0: x0, x1: x1, y0: y0, y1: y1)
+                }
+                XCTAssertEqual(actual.claimIndex, expectedIndex,
+                    "The first original claim enclosing the complete interval wins; nil is paper remainder",
+                    file: file, line: line)
+            }
+        }
+    }
+
+    private func sourceCellEncloses(_ rectangle: SourceCellTestRect, x0: CGFloat, x1: CGFloat,
+        y0: CGFloat, y1: CGFloat) -> Bool {
+        rectangle.x0 <= x0 && x1 <= rectangle.x1
+            && rectangle.y0 <= y0 && y1 <= rectangle.y1
     }
 }

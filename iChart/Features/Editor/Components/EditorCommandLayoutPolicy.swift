@@ -38,6 +38,15 @@ struct EditorCommandLayoutPolicy {
     static let maximumPrimaryControlCount = 5
     static let navigationColumnCount: CGFloat = 3
 
+    static func quickActionMeasureTargetID(
+        in chart: Chart, mode: EditorCanvasMode, selectedMeasureID: UUID?, hasSelectedRenderedObject: Bool
+    ) -> UUID? {
+        guard chart.hasCompletedInitialSetup, !hasSelectedRenderedObject,
+              mode == .browse || mode == .measureEdit || mode == .repeatEdit,
+              let selectedMeasureID, chart.measure(id: selectedMeasureID) != nil else { return nil }
+        return selectedMeasureID
+    }
+
     static let primaryDestinations: [EditorCommandDestination] = [
         .select,
         .chords,

@@ -2135,7 +2135,9 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     private var admittedChordResizeDrag: ActiveChordResizeDrag?
     private var admittedMeasureResizeDrag: ActiveMeasureResizeDrag?
     private var measureResizeTouchStart: CGPoint?
-    private var legacyPaperMeasureResizeRows: [[UUID: ClosedRange<Double>]]?
+    private var legacyPaperMeasureResizeRows: (
+        rows: [[UUID: ClosedRange<Double>]], trailingInsetsByRow: [Int: Double]
+    )?
     private var admittedCueTextMoveDrag: ActiveCueTextMoveDrag?
     private var admittedCueTextPressDrag: ActiveCueTextMoveDrag?
     private var cueTextPressIsActive = false
@@ -4773,89 +4775,45 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         guard showsSelectedMeasureResizeHandles,
               let hitTarget = renderedEditDragTarget(at: location),
               case .measure(let measureID) = hitTarget.objectID,
-              let measureAndSystem = measureAndSystemLayout(for: measureID) else {
-            return nil
+              let measureAndSystem = measureAndSystemLayout(for: measureID),
+              let pageLayout else { return nil }
+        let edge: ActiveMeasureResizeDrag.Edge
+        switch hitTarget.action {
+        case .resizeLeft: edge = .left
+        case .resizeRight: edge = .right
+        default: return nil
         }
-
         let measure = measureAndSystem.measure
         let system = measureAndSystem.system
+        let rendered = LeadSheetSimpleChordTerminalBarlineGeometry.displayMeasure(measure,
+            in: system, paperFrame: pageLayout.paperFrame(for: system), layoutStyle: chart.layoutStyle)
+        let displayed = LeadSheetMeasureResizeGeometry.editableMeasureLayout(rendered, layoutStyle: chart.layoutStyle)
         if measure.usesPaperMeasureLayout, let rowFrame = system.paperWritingFrame {
-            let edge: ActiveMeasureResizeDrag.Edge
-            switch hitTarget.action {
-            case .resizeLeft: edge = .left
-            case .resizeRight: edge = .right
-            default: return nil
-            }
             return ActiveMeasureResizeDrag(measureID: measureID, edge: edge,
-                initialWidth: measure.frame.width, initialFrame: measure.frame,
-                currentFrame: measure.frame, paperRowFrame: rowFrame)
+                initialWidth: displayed.frame.width, initialFrame: displayed.frame,
+                currentFrame: displayed.frame, paperRowFrame: rowFrame)
         }
-        if hitTarget.action == .resizeLeft,
-           !LeadSheetMeasureResizeGeometry.showsLeadingResizeHandle(for: measure, in: system) {
-            return nil
-        }
-        if hitTarget.action == .resizeRight,
-           !LeadSheetMeasureResizeGeometry.showsTrailingResizeHandle(for: measure, in: system) {
-            return nil
-        }
-        if hitTarget.action == .resizeLeft || hitTarget.action == .resizeRight,
-           let transaction = measureResizeTransaction(for: measureID,
-               edge: hitTarget.action == .resizeLeft ? .left : .right, in: system),
-           transaction.rowMeasures.contains(where: {
-               $0.frame.width * transaction.displayedToManualWidthScale > Measure.maximumManualLayoutWidth + 0.001
-           }) {
-            // A wide automatic Rhythm body can exceed the legacy point-width
-            // cap. Preserve its exact visible geometry through the existing
-            // paper-layout representation, only when a real edit is committed.
-            guard hitTarget.action == .resizeRight,
-                  chart.layoutStyle == .rhythmSectionSheet,
-                  chart.measure(id: measureID)?.authoringState == .committed,
-                  system.measures.last?.sourceMeasureID == measureID,
-                  let pageLayout,
-                  let rowFrame = system.paperMeasurePositioningFrame(in: pageLayout.paperFrame(for: system)) else {
-                return nil
+        let transaction = measureResizeTransaction(for: measureID, edge: edge, in: system)
+        if chart.layoutStyle == .simpleChordSheet || chart.layoutStyle == .rhythmSectionSheet,
+           let rowFrame = paperMeasureResizeAdoptionFrame(for: system, in: pageLayout) {
+            let visible = system.measures.compactMap { source -> LeadSheetMeasureResizeMeasureSnapshot? in
+                guard let id = source.sourceMeasureID else { return nil }
+                let rendered = LeadSheetSimpleChordTerminalBarlineGeometry.displayMeasure(source,
+                    in: system, paperFrame: pageLayout.paperFrame(for: system), layoutStyle: chart.layoutStyle)
+                let editable = LeadSheetMeasureResizeGeometry.editableMeasureLayout(rendered, layoutStyle: chart.layoutStyle)
+                return LeadSheetMeasureResizeMeasureSnapshot(measureID: id, frame: editable.frame)
             }
-            let displayMeasure = selectedDisplayMeasureLayout() ?? measure
-            return ActiveMeasureResizeDrag(measureID: measureID, edge: .right,
-                initialWidth: displayMeasure.frame.width, initialFrame: displayMeasure.frame,
-                currentFrame: displayMeasure.frame, paperRowFrame: rowFrame)
+            if LeadSheetMeasureResizeGeometry.requiresPaperLayoutForResize(of: measureID,
+                edge: edge, displayedRowMeasures: visible, transaction: transaction, availableRowFrame: rowFrame) {
+                return ActiveMeasureResizeDrag(measureID: measureID, edge: edge,
+                    initialWidth: displayed.frame.width, initialFrame: displayed.frame,
+                    currentFrame: displayed.frame, paperRowFrame: rowFrame)
+            }
         }
-        switch hitTarget.action {
-        case .resizeLeft:
-            let displayMeasure = selectedDisplayMeasureLayout() ?? measure
-            let transaction = measureResizeTransaction(
-                for: measureID,
-                edge: .left,
-                in: system
-            )
-            return ActiveMeasureResizeDrag(
-                measureID: measureID,
-                edge: .left,
-                initialWidth: displayMeasure.frame.width,
-                initialFrame: displayMeasure.frame,
-                currentFrame: displayMeasure.frame,
-                transaction: transaction,
-                currentPreview: transaction?.preview(for: 0)
-            )
-        case .resizeRight:
-            let displayMeasure = selectedDisplayMeasureLayout() ?? measure
-            let transaction = measureResizeTransaction(
-                for: measureID,
-                edge: .right,
-                in: system
-            )
-            return ActiveMeasureResizeDrag(
-                measureID: measureID,
-                edge: .right,
-                initialWidth: displayMeasure.frame.width,
-                initialFrame: displayMeasure.frame,
-                currentFrame: displayMeasure.frame,
-                transaction: transaction,
-                currentPreview: transaction?.preview(for: 0)
-            )
-        default:
-            return nil
-        }
+        return ActiveMeasureResizeDrag(measureID: measureID, edge: edge,
+            initialWidth: displayed.frame.width, initialFrame: displayed.frame,
+            currentFrame: displayed.frame, transaction: transaction,
+            currentPreview: transaction?.preview(for: 0))
     }
 
     private func shouldDrawChordEditOverlay(for chordLayout: LeadSheetChordLayout) -> Bool {
@@ -6395,17 +6353,47 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         setNeedsDisplay()
     }
 
-    private func paperMeasureAdoptionRows(in pageLayout: LeadSheetPageLayout) -> [[UUID: ClosedRange<Double>]]? {
-        let rows = pageLayout.systems.compactMap { system -> [UUID: ClosedRange<Double>]? in
-            guard let row = system.paperMeasurePositioningFrame(in: pageLayout.paperFrame(for: system)),
+    private func paperMeasureResizeAdoptionFrame(
+        for system: LeadSheetSystemLayout, in pageLayout: LeadSheetPageLayout
+    ) -> CGRect? {
+        let paper = pageLayout.paperFrame(for: system)
+        guard var row = system.paperMeasurePositioningFrame(in: paper) else { return nil }
+        if chart.layoutStyle == .simpleChordSheet && !chart.usesPaperMeasureLayout {
+            let visibleRight = system.measures.filter { $0.sourceMeasureID != nil }.reduce(row.maxX) { right, measure in
+                let rendered = LeadSheetSimpleChordTerminalBarlineGeometry.displayMeasure(measure,
+                    in: system, paperFrame: paper, layoutStyle: chart.layoutStyle)
+                return max(right, LeadSheetMeasureResizeGeometry.editableMeasureLayout(rendered,
+                    layoutStyle: chart.layoutStyle).frame.maxX)
+            }
+            row.size.width = min(paper.maxX - 14, visibleRight) - row.minX
+        }
+        return row.width > 0 ? row : nil
+    }
+
+    private func paperMeasureAdoptionRows(in pageLayout: LeadSheetPageLayout) -> (
+        rows: [[UUID: ClosedRange<Double>]], trailingInsetsByRow: [Int: Double]
+    )? {
+        var rows: [[UUID: ClosedRange<Double>]] = []
+        var trailingInsetsByRow: [Int: Double] = [:]
+        for system in pageLayout.systems {
+            guard system.measures.contains(where: { $0.sourceMeasureID != nil }) else { continue }
+            guard let row = paperMeasureResizeAdoptionFrame(for: system, in: pageLayout),
                   row.width > 0 else { return nil }
             let positions: [UUID: ClosedRange<Double>] = Dictionary(uniqueKeysWithValues: system.measures.compactMap { measure in
                 guard let id = measure.sourceMeasureID else { return nil }
-                let left = max(0, min(1, Double((measure.staffFrame.minX - row.minX) / row.width)))
-                let right = max(left, min(1, Double((measure.staffFrame.maxX - row.minX) / row.width)))
+                let rendered = LeadSheetSimpleChordTerminalBarlineGeometry.displayMeasure(measure,
+                    in: system, paperFrame: pageLayout.paperFrame(for: system), layoutStyle: chart.layoutStyle)
+                let editable = LeadSheetMeasureResizeGeometry.editableMeasureLayout(rendered, layoutStyle: chart.layoutStyle)
+                let left = max(0, min(1, Double((editable.frame.minX - row.minX) / row.width)))
+                let right = max(left, min(1, Double((editable.frame.maxX - row.minX) / row.width)))
                 return (id, left...right)
             })
-            return positions.isEmpty ? nil : positions
+            guard !positions.isEmpty else { return nil }
+            if chart.layoutStyle == .simpleChordSheet {
+                let inset = Double(pageLayout.paperFrame(for: system).maxX - row.maxX)
+                if inset < 40 - 0.0001 { trailingInsetsByRow[rows.count] = inset }
+            }
+            rows.append(positions)
         }
         let capturedIDs = rows.flatMap { $0.keys }
         guard !rows.isEmpty, capturedIDs.count == chart.measures.count,
@@ -6414,7 +6402,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
               rows.allSatisfy({ $0.values.allSatisfy { $0.upperBound - $0.lowerBound >= 0.0001 } }) else {
             return nil
         }
-        return rows
+        return (rows, trailingInsetsByRow)
     }
 
     private func paperMeasureRequestedResizeFrame(
@@ -6701,13 +6689,13 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 // or build a modified Chart to preview a shared boundary.
                 if let rows = legacyPaperMeasureResizeRows {
                     var paperChart = chart
-                    guard paperChart.adoptPaperMeasureLayout(rows) else {
+                    guard paperChart.adoptPaperMeasureLayout(rows.rows, trailingInsetsByRow: rows.trailingInsetsByRow) else {
                         activeMeasureResizeDrag = nil
                         return
                     }
-                    paperMeasureResizeSourcePositions = paperChart.paperMeasureMovePositions(for: drag.measureID) ?? [:]
+                    paperMeasureResizeSourcePositions = paperChart.paperMeasureResizePositions(for: drag.measureID) ?? [:]
                 } else {
-                    paperMeasureResizeSourcePositions = chart.paperMeasureMovePositions(for: drag.measureID) ?? [:]
+                    paperMeasureResizeSourcePositions = chart.paperMeasureResizePositions(for: drag.measureID) ?? [:]
                 }
                 guard !paperMeasureResizeSourcePositions.isEmpty else {
                     activeMeasureResizeDrag = nil
@@ -6759,7 +6747,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                               return abs(position.startFraction - source.startFraction) > 0.000_000_1
                                   || abs(position.endFraction - source.endFraction) > 0.000_000_1
                           }),
-                          updatedChart.adoptPaperMeasureLayout(rows) else {
+                          updatedChart.adoptPaperMeasureLayout(rows.rows, trailingInsetsByRow: rows.trailingInsetsByRow) else {
                         self.activeMeasureResizeDrag = nil
                         setNeedsDisplay()
                         return

@@ -254,7 +254,7 @@ enum EditorCanvasMode: Hashable {
                 details.append(.init(
                     title: "Move a measure",
                     text: "Tap a measure, then drag its grab handle or an empty part of the selected measure with Apple Pencil. Lift to place it within the system. Chords and attached ink follow. "
-                        + (usesPaperMeasureLayout ? "Drag an edge handle to resize. " : "Use an inside handle or the row’s right handle to resize. ")
+                        + "Drag either edge handle to resize within the row and neighboring measures. "
                         + "Moving or resizing does not add measures. Moving across other measures changes their order. When measures reorder, the dashed outline shows where yours will land."
                 ))
                 if usesPaperMeasureLayout {
@@ -275,9 +275,7 @@ enum EditorCanvasMode: Hashable {
                 title: "Edit items on the chart",
                 steps: ["Use Apple Pencil to select, move, or delete items on the chart. Scroll with a finger.",
                         isLayoutMeasureSelected
-                            ? (usesPaperMeasureLayout
-                                ? "Drag the selected measure's grab handle to move it, or its edge handles to resize it."
-                                : "Drag the grab handle to move the measure. Use an inside handle or the row’s right handle to resize.")
+                            ? "Drag the selected measure's grab handle to move it, or its edge handles to resize it."
                             : "Tap a chord for handles on the sides of its box. Drag its body to move it."],
                 detailsTitle: "Select guide",
                 details: details
@@ -353,9 +351,9 @@ enum EditorCanvasMode: Hashable {
         case .headerEntry:
             return .init(
                 title: "Write the chart heading",
-                steps: ["Choose Typed or Handwritten. Write with the pencil or eraser. In Handwritten, Convert to Text opens an on-device review before anything changes."],
+                steps: ["Choose Typed or Handwritten. Write with the pencil or eraser."],
                 detailsTitle: "Header guide",
-                details: [.init(title: "Typed or handwritten", text: "Typed and Handwritten share one control; the blue half shows the current mode. Typed lets you edit the title, credit, and style note. Choose Keyboard to type, or choose Scribble and tap the field before writing. Apply saves those fields; Cancel leaves them unchanged. Handwritten lets you write directly in the page header. In Handwritten, Convert to Text reads a frozen copy on your device. Use as assigns a recognized line to a preview field; edit or combine it, then Apply. Only assigned or edited fields change. Cancel, no-read or an outdated preview keeps the chart unchanged. Original handwriting stays saved; choose Handwritten to show it again. Chart Settings offers Undo Header Conversion until the chart changes. Switching keeps both versions.")]
+                details: [.init(title: "Typed or handwritten", text: "Typed and Handwritten share one control; the blue half shows the current mode. Typed lets you edit the title, credit, and style note. Choose Keyboard to type, or choose Scribble and tap the field before writing. Apply saves those fields; Cancel leaves them unchanged. Handwritten lets you write directly in the page header. Switching keeps both versions.")]
             )
         case .chordEntry:
             return chordEntryGuidance(layoutStyle: layoutStyle, manualRenderWithPreview: manualRenderWithPreview)
@@ -443,7 +441,7 @@ enum EditorCanvasMode: Hashable {
 
     private static let layoutPlacementGuide = EditorToolGuidanceSection(
         title: "Layout actions",
-        text: "A system is one row of measures. Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows. Tap the left-pointing chevron beside Quick Actions to hide its controls, then the right-pointing chevron to show them again. Hiding the controls gives the chart more room, except at accessibility text sizes in a narrow window, where the tools scroll in their own area and the chart keeps its space. Select a measure in Select or Measures to show its layout actions. They hide when you clear the measure selection or select another object; the other Quick Actions stay available."
+        text: "A system is one row of measures. Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows. Tap the left-pointing chevron beside Quick Actions to hide its controls, then the right-pointing chevron to show them again. Hiding the controls gives the chart more room, except at accessibility text sizes in a narrow window, where the tools scroll in their own area and the chart keeps its space. The five Layout actions stay visible; gray actions are unavailable. Select a measure in Select or Measures to enable its eligible actions. Selecting a chord or another object does not enable Layout. Other tools, pending ranges and protected row, page, key or content boundaries can keep an action gray. Add Text, Form Markers and Time Signature can open before a measure is selected; choose the placement in that tool before adding anything. Rhythm works the same way when available. Start Repeat needs a selected eligible measure."
     )
 
     private static func measureRowActionsGuide(layoutStyle: ChartLayoutStyle) -> EditorToolGuidanceSection {
@@ -455,17 +453,17 @@ enum EditorCanvasMode: Hashable {
 
     private static let rhythmMeasureResizeGuide = EditorToolGuidanceSection(
         title: "Resize a Rhythm row",
-        text: "Select a measure to show its arrow handles. With Apple Pencil, drag an inside handle to adjust the two neighboring widths. Drag the last measure’s right arrow left to shorten the row. The row’s left margin stays fixed. Resizing stops at the minimum or maximum width and the system edge. When you release, a lone measure on the next row moves up if its full width fits. Manual row or page breaks and key changes keep their boundaries."
+        text: "Select a measure and drag either edge handle with Apple Pencil. Touching measures share that edge, so resizing adjusts their neighboring widths. Resizing stops at the minimum width, the system edge or a neighboring measure. In an older row, an inside-edge resize can bring up a lone measure on the next row if its full width fits. Manual row or page breaks and key changes keep their boundaries."
     )
 
     private static let simpleMeasureResizeGuide = EditorToolGuidanceSection(
         title: "Resize a Simple row",
-        text: "Select a measure and use Apple Pencil to drag an inside handle or the row’s right handle. Touching measures share an inside edge. The row’s left margin stays fixed; use the grab handle to move the measure. Resizing stops at the minimum or maximum width and the system edge."
+        text: "Select a measure and drag either edge handle with Apple Pencil. Touching measures share that edge, so resizing adjusts their neighboring widths. Resizing stops at the minimum width, the system edge or a neighboring measure. Use the grab handle to move the whole measure."
     )
 
     private static let paperMeasureResizeGuide = EditorToolGuidanceSection(
         title: "Resize a written measure",
-        text: "In Select or Measures, tap a measure and drag its edge handles with Apple Pencil. Touching measures share that edge, so resizing adjusts their neighboring widths. Resizing stops at the minimum or maximum width and the system edge. A measure drawn away from the row's left edge keeps its placement. Moving or resizing does not add measures. Space left by the edit stays empty after Done or reopening. To add a measure there, write in that space with Write & Render. Use Join Row Above or Move to Row Below to move measures between rows."
+        text: "In Select or Measures, tap a measure and drag either edge handle with Apple Pencil. Touching measures share that edge, so resizing adjusts their neighboring widths. Resizing stops at the minimum width, the system edge or a neighboring measure. A measure drawn away from the row's left edge keeps its placement. Moving or resizing does not add measures. Space left by the edit stays empty after Done or reopening. To add a measure there, write in that space with Write & Render. Use Join Row Above or Move to Row Below to move measures between rows."
     )
 
     private func chordEntryGuidance(

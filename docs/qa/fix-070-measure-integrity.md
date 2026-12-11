@@ -1,13 +1,23 @@
 # FIX-070 measure movement and resizing
 
+## Current resize correction — December 9, 2026
+
+Remove special legacy fixed-first-left, terminal-only and unfinished/oversized
+resize restrictions. Available edges use clear real page/neighbor boundaries,
+not an arbitrary legacy cap. Preserve touched-edge capture, preview/commit
+agreement, no-op/cancel behavior, musical content, identity and original ink.
+Integration/results are pending under the [final checklist](2.1-final-verification-checklist-20261209.md).
+Accepted Build 241 behavior and restrictions below are historical; they do not
+certify this correction. No installation is authorized.
+
 Target: iChart 2.1, local Build 241. Implementation branch:
 `codex/fix070-measure-integrity-20261206`, based on
 `7e49b816103c3edf3ea4ba9491c649fae9503035` (the scoped 2.1 docket atop
-accepted Build 240). Implementation HEAD: `2015fea364b135251f7a0951973b8005b3117e78`.
+Build 240 source). Implementation HEAD: `2015fea364b135251f7a0951973b8005b3117e78`.
 The user accepted moving and resizing in both chart styles on December 6.
 No App Store submission is included.
 
-## Defects and scope
+## Build 241 defects and scope — historical
 
 An intentional backward move leaves space between existing bars. The shared
 missing-measure recovery treated that space as an enclosed missing bar and

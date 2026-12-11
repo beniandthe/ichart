@@ -398,6 +398,40 @@ final class EditorPictographicSurfaceTests: XCTestCase {
             for width: CGFloat in [regularWidth, 320] {
                 let mounted = try await mountEditor(style: style, width: width)
                 let original = mounted.binding.wrappedValue
+                let targetID = original.measures[0].id
+
+                // Creation tools stay reachable without a selection, while
+                // placement actions must wait for a real measure target.
+                XCTAssertNil(mounted.canvas?.selectedMeasureID)
+                try await activate(try await node(identifier: "editor-sidebar-time-signature", in: mounted))
+                try await wait(mounted) { mounted.canvas?.interactionMode == .timeSignatureEdit }
+                for id in ["editor-time-signature-4-4", "editor-time-signature-6-8", "editor-time-signature-custom"] {
+                    let action = try await node(identifier: id, in: mounted)
+                    XCTAssertFalse(action.isEnabled); assertBox(action, in: mounted)
+                }
+                XCTAssertEqual(mounted.binding.wrappedValue, original)
+                try await activate(try await button(label: "Select", in: mounted))
+                XCTAssertNil(mounted.canvas?.selectedMeasureID)
+                try await activate(try await node(identifier: "editor-sidebar-form-markers", in: mounted))
+                try await wait(mounted) { mounted.canvas?.interactionMode == .formMarkerEdit }
+                for type in RoadmapType.navigationPointMarkerTypes {
+                    let action = try await node(identifier: "form-marker-option-\(type.rawValue)", in: mounted)
+                    XCTAssertEqual(action.element.accessibilityLabel, type.editorMenuDisplayText)
+                    XCTAssertFalse(action.isEnabled); assertBox(action, in: mounted)
+                }
+                XCTAssertEqual(mounted.binding.wrappedValue, original)
+                try await activate(try await button(label: "Select", in: mounted))
+                XCTAssertNil(mounted.canvas?.selectedMeasureID)
+                try await activate(try await node(identifier: "editor-sidebar-text", in: mounted))
+                try await wait(mounted) { mounted.canvas?.interactionMode == .textEdit }
+                for label in ["Above", "Below"] {
+                    let action = try await button(label: label, in: mounted)
+                    XCTAssertFalse(action.isEnabled); assertBox(action, in: mounted)
+                }
+                XCTAssertEqual(mounted.binding.wrappedValue, original)
+                try await activate(try await button(label: "Select", in: mounted))
+
+                try await selectMeasure(targetID, in: mounted)
                 try await activate(try await node(identifier: "editor-sidebar-time-signature", in: mounted))
                 try await wait(mounted) { mounted.canvas?.interactionMode == .timeSignatureEdit }
                 for id in ["editor-time-signature-4-4", "editor-time-signature-6-8", "editor-time-signature-custom"] {
@@ -408,6 +442,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                     attach(await screenshot(mounted.window), name: "Narrow Rhythm time signature values and custom action")
                 }
                 try await activate(try await button(label: "Select", in: mounted))
+                try await selectMeasure(targetID, in: mounted)
                 try await activate(try await node(identifier: "editor-sidebar-form-markers", in: mounted))
                 try await wait(mounted) { mounted.canvas?.interactionMode == .formMarkerEdit }
                 for type in RoadmapType.navigationPointMarkerTypes {
@@ -419,10 +454,12 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                     attach(await screenshot(mounted.window), name: "Narrow Rhythm form symbols and musical words")
                 }
                 try await activate(try await button(label: "Select", in: mounted))
+                try await selectMeasure(targetID, in: mounted)
                 try await activate(try await node(identifier: "editor-sidebar-text", in: mounted))
                 try await wait(mounted) { mounted.canvas?.interactionMode == .textEdit }
                 for label in ["Above", "Below"] {
-                    assertBox(try await button(label: label, in: mounted), in: mounted)
+                    let action = try await button(label: label, in: mounted)
+                    XCTAssertTrue(action.isEnabled); assertBox(action, in: mounted)
                 }
                 XCTAssertEqual(mounted.binding.wrappedValue, original,
                     "Opening tool choices cannot add a cue, form marker, or meter change")
@@ -586,17 +623,25 @@ final class EditorPictographicSurfaceTests: XCTestCase {
 
     func testDocumentChoicesKeepChosenDataVisibleAndWritingDisablesUnsafeActions() async throws {
         func setting(_ identifier: String, in mounted: Mounted, isAction: Bool = true) async throws -> NativeAccessibilityLookup.Node {
-            if let panel = presentedController(in: mounted.host)?.view {
-                for scroll in descendants(panel).compactMap({ $0 as? UIScrollView }) {
-                    scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: -scroll.adjustedContentInset.top), animated: false)
+            var formScans: [ObjectIdentifier: NativeScrollRevealState] = [:]
+            for _ in 0..<60 {
+                mounted.window.layoutIfNeeded()
+                // Resolve the current presented Form after it actually exists.
+                // A single reset before presentation can miss its lazy rows.
+                let formScrolls = nativeControlScrolls(in: mounted)
+                var didResetForm = false
+                for scroll in formScrolls where formScans[ObjectIdentifier(scroll)] == nil {
+                    didResetForm = true
+                    var scan = NativeScrollRevealState()
+                    advanceNativeScroll(scroll, state: &scan)
+                    formScans[ObjectIdentifier(scroll)] = scan
                 }
-            }
-            for attempt in 0..<60 {
                 mounted.window.layoutIfNeeded()
                 if let found = try NativeAccessibilityLookup.nodes(in: mounted.window).first(where: {
                     $0.identifier == identifier && !$0.frame(in: mounted.window).isEmpty
                         && (identifier != "chart-pitch-chart-key" || $0.isButton)
                         && mounted.window.bounds.insetBy(dx: -1, dy: -1).contains($0.frame(in: mounted.window))
+                        && nativeControlIsReachable($0, in: mounted)
                 }) {
                     if isAction { assertBox(found, in: mounted) }
                     else {
@@ -606,17 +651,22 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                     }
                     return found
                 }
-                if attempt > 2, let panel = presentedController(in: mounted.host)?.view {
-                    for scroll in descendants(panel).compactMap({ $0 as? UIScrollView })
-                        where scroll.contentSize.height > scroll.bounds.height + 1 {
-                        let maximum = max(-scroll.adjustedContentInset.top,
-                            scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
-                        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x,
-                            y: min(maximum, scroll.contentOffset.y + max(44, scroll.bounds.height * 0.3))), animated: false)
-                    }
+                // Give the just-reset lazy Form one existing polling turn at
+                // its top before advancing; do not scan past it immediately.
+                for scroll in formScrolls where !didResetForm {
+                    let key = ObjectIdentifier(scroll)
+                    var scan = formScans[key] ?? NativeScrollRevealState()
+                    advanceNativeScroll(scroll, state: &scan)
+                    formScans[key] = scan
                 }
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
+            await attachLookupScopeDiagnostic(in: mounted, description: "settings identifier=\(identifier)",
+                targetIdentifier: identifier, targetLabel: nil) { node in
+                    node.identifier == identifier && !node.frame(in: mounted.window).isEmpty
+                        && (identifier != "chart-pitch-chart-key" || node.isButton)
+                        && mounted.window.bounds.insetBy(dx: -1, dy: -1).contains(node.frame(in: mounted.window))
+                }
             XCTFail("Missing reachable named settings control \(identifier)")
             throw SurfaceFailure.missingControl
         }
@@ -644,7 +694,9 @@ final class EditorPictographicSurfaceTests: XCTestCase {
                 if width == 320 && style == .simpleChordSheet {
                     attach(await screenshot(mounted.window), name: "Dedicated pitch Form retains readable key and instrument values")
                 }
-                try await activate(try await node(identifier: "chart-pitch-close", in: mounted))
+                try await activate(try await find(in: mounted, description: "button identifier=chart-pitch-close") {
+                    $0.identifier == "chart-pitch-close" && $0.isButton
+                })
                 try await wait(mounted) { self.presentedController(in: mounted.host) == nil }
                 try await activate(try await node(identifier: "editor-document-settings", in: mounted))
                 try await activate(try await setting("document-settings-fonts", in: mounted))
@@ -667,6 +719,130 @@ final class EditorPictographicSurfaceTests: XCTestCase {
             XCTAssertEqual(writing.binding.wrappedValue, original)
             XCTAssertEqual(writing.canvas?.interactionMode, .chordEntry)
             await writing.close()
+        }
+    }
+
+    func testPitchMenuRowsFitActualNarrowWidthAtLargestTextWithoutChangingChart() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let mounted = try await mountEditor(style: style, width: 320, dynamicTypeSize: .accessibility5)
+            // Model the OS category on this disposable window as well as the
+            // SwiftUI root, so UIKit-backed modal controls inherit the request.
+            let category = UIContentSizeCategory.accessibilityExtraExtraExtraLarge
+            mounted.window.traitOverrides.preferredContentSizeCategory = category
+            mounted.window.updateTraitsIfNeeded()
+            await settleDisplay(mounted.window)
+            XCTAssertEqual(mounted.window.traitCollection.preferredContentSizeCategory, category)
+            let expectedBodyFont = UIFont.preferredFont(forTextStyle: .body,
+                compatibleWith: UITraitCollection(preferredContentSizeCategory: category))
+            XCTAssertEqual(mounted.window.bounds.width, 320, accuracy: 0.5,
+                "The presented pitch Form must use an actual 320-point test window")
+            // Seed one valid synthetic source archive locally so equality below
+            // checks retained ink bytes rather than only absent optional data.
+            let sourcePath = PKStrokePath(controlPoints: [
+                PKStrokePoint(location: CGPoint(x: 8, y: 8), timeOffset: 0,
+                    size: CGSize(width: 2, height: 2), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2),
+                PKStrokePoint(location: CGPoint(x: 20, y: 14), timeOffset: 0.1,
+                    size: CGSize(width: 2, height: 2), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+            ], creationDate: Date(timeIntervalSinceReferenceDate: 1))
+            let sourceInk = PKDrawing(strokes: [PKStroke(ink: PKInk(.pen, color: .black),
+                path: sourcePath, transform: .identity, mask: nil, randomSeed: 7)]).dataRepresentation()
+            var seeded = mounted.binding.wrappedValue
+            seeded.systems[0].measures[0].chordEvents[0].sourceInkData = sourceInk
+            mounted.binding.wrappedValue = seeded
+            await settleDisplay(mounted.window)
+            let original = mounted.binding.wrappedValue
+            XCTAssertFalse(sourceInk.isEmpty)
+            XCTAssertEqual(try PKDrawing(data: sourceInk).strokes.count, 1)
+
+            try await activate(try await find(in: mounted, description: "button identifier=editor-document-settings") {
+                $0.identifier == "editor-document-settings" && $0.isButton
+            })
+            try await activate(try await find(in: mounted, description: "button identifier=document-settings-key") {
+                $0.identifier == "document-settings-key" && $0.isButton
+            })
+            // Settings dismisses before Pitch opens through its onDismiss.
+            // Admit the actual pitch surface before capturing its controller.
+            _ = try await find(in: mounted, description: "button identifier=chart-pitch-chart-key") {
+                $0.identifier == "chart-pitch-chart-key" && $0.isButton
+            }
+            let panel = try XCTUnwrap(presentedController(in: mounted.host))
+            let panelView = try XCTUnwrap(panel.viewIfLoaded)
+            XCTAssertTrue(panelView.window === mounted.window)
+            panelView.updateTraitsIfNeeded()
+            await settleDisplay(mounted.window)
+            XCTAssertEqual(panel.traitCollection.preferredContentSizeCategory, category)
+            XCTAssertEqual(panelView.traitCollection.preferredContentSizeCategory, category)
+            let rows = [
+                ("chart-pitch-chart-key", "Chart Key", original.displayedDocumentKey.titleDisplayText),
+                ("chart-pitch-instrument", "Instrument",
+                    "\(original.defaultTranspositionView.displayText) (\(original.defaultTranspositionView.intervalDisplayText))"),
+                ("chart-pitch-interval", "Interval to Apply", Chart.intervalDisplayText(forNormalizedSemitones: 1))
+            ]
+            for (identifier, title, expectedValue) in rows {
+                let row = try await find(in: mounted, description: "button identifier=\(identifier)") {
+                    $0.identifier == identifier && $0.isButton
+                }
+                let frame = row.frame(in: mounted.window)
+                XCTAssertTrue(row.isButton)
+                XCTAssertTrue(row.isEnabled)
+                XCTAssertGreaterThanOrEqual(frame.width, 44)
+                XCTAssertGreaterThanOrEqual(frame.height, 44)
+                XCTAssertTrue(mounted.window.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame))
+                XCTAssertTrue(nativeControlIsReachable(row, in: mounted),
+                    "The complete native pitch action must be inside its actual clipped Form viewport")
+                // A fitting Form still owns its rows even without overflow.
+                // Discover only this presented panel's attached, visible
+                // scrollers, not the overflow-only reveal-helper inventory.
+                let formScrolls = descendants(panelView).compactMap { $0 as? UIScrollView }.filter { scroll in
+                    guard scroll.window === mounted.window, scroll.isScrollEnabled,
+                          !scroll.bounds.isEmpty,
+                          viewChain(from: scroll).allSatisfy({ !$0.isHidden && $0.alpha > 0 }) else { return false }
+                    if let canvas = mounted.canvas,
+                       scroll === canvas || canvas.isDescendant(of: scroll) || scroll.isDescendant(of: canvas) { return false }
+                    return belongsToCompactControls(row, scroll: scroll, in: mounted)
+                }
+                XCTAssertFalse(formScrolls.isEmpty,
+                    "This largest-text pitch row must belong to the presented native Form scroller")
+                for scroll in formScrolls {
+                    XCTAssertTrue(compactControlsViewport(scroll, in: mounted)
+                        .insetBy(dx: -0.5, dy: -0.5).contains(frame),
+                        "The complete pitch row must fit its verified owning Form viewport")
+                }
+                assertBox(row, in: mounted)
+                XCTAssertEqual(row.element.accessibilityLabel, title)
+                XCTAssertEqual(row.element.accessibilityValue, expectedValue)
+                // Category metadata alone is insufficient: the rendered
+                // native row must also grow to fit at least one AX5 body line.
+                XCTAssertGreaterThan(frame.height, 44)
+                XCTAssertGreaterThanOrEqual(frame.height, ceil(expectedBodyFont.lineHeight))
+                let renderedFontSizes = descendants(panelView).compactMap { $0 as? UILabel }.filter {
+                    $0.window === mounted.window && !$0.bounds.isEmpty
+                        && !($0.text ?? "").isEmpty
+                        && viewChain(from: $0).allSatisfy({ !$0.isHidden && $0.alpha > 0 })
+                }.map { $0.font.pointSize }
+                let metrics = XCTAttachment(string: "identifier=\(identifier) frame=\(frame) "
+                    + "windowCategory=\(mounted.window.traitCollection.preferredContentSizeCategory.rawValue) "
+                    + "panelCategory=\(panel.traitCollection.preferredContentSizeCategory.rawValue) "
+                    + "expectedAX5BodyPointSize=\(expectedBodyFont.pointSize) "
+                    + "expectedAX5BodyLineHeight=\(expectedBodyFont.lineHeight) "
+                    + "owningFormScrolls=\(formScrolls.count) "
+                    + "visibleUILabelFontSizes=\(Set(renderedFontSizes).sorted())")
+                metrics.name = "Genuine largest-text pitch row geometry and public font samples"
+                metrics.lifetime = .keepAlways
+                add(metrics)
+                let image = await screenshot(mounted.window)
+                try assertWordPaint(row, in: mounted, image: image, textStart: 12)
+                attach(image, name: "\(style.rawValue) 320-point accessibility5 pitch row \(identifier)")
+                XCTAssertEqual(mounted.binding.wrappedValue, original,
+                    "Reading and scrolling pitch settings cannot change chart content or source ink")
+            }
+            try await activate(try await find(in: mounted, description: "button identifier=chart-pitch-close") {
+                $0.identifier == "chart-pitch-close" && $0.isButton
+            })
+            try await wait(mounted) { self.presentedController(in: mounted.host) == nil }
+            XCTAssertEqual(mounted.binding.wrappedValue, original)
+            XCTAssertEqual(mounted.binding.wrappedValue.systems[0].measures[0].chordEvents[0].sourceInkData, sourceInk)
+            await mounted.close()
         }
     }
 
@@ -832,6 +1008,7 @@ final class EditorPictographicSurfaceTests: XCTestCase {
     private func find(in mounted: Mounted, description: String,
         matching predicate: (NativeAccessibilityLookup.Node) -> Bool) async throws -> NativeAccessibilityLookup.Node {
         var scrollDirection: CGFloat = 1
+        var nativeScans: [ObjectIdentifier: NativeScrollRevealState] = [:]
         var preservedCanvas: CompactCanvasState?
         defer {
             if let preservedCanvas { assertCompactCanvasUnchanged(preservedCanvas, in: mounted) }
@@ -868,21 +1045,171 @@ final class EditorPictographicSurfaceTests: XCTestCase {
             } else if let node = try NativeAccessibilityLookup.nodes(in: mounted.window).first(where: predicate) {
                 reveal(node, in: mounted)
                 mounted.window.layoutIfNeeded()
-                if let refreshed = try NativeAccessibilityLookup.nodes(in: mounted.window).first(where: predicate) { return refreshed }
+                if let refreshed = try NativeAccessibilityLookup.nodes(in: mounted.window).first(where: predicate),
+                   nativeControlIsReachable(refreshed, in: mounted) { return refreshed }
+            } else {
+                // SwiftUI can omit a lazy scroll's AX marker as well as its
+                // children. Locate the real native scroll without requiring
+                // that missing marker, then re-query the same exact target.
+                let scrolls = nativeControlScrolls(in: mounted)
+                if !scrolls.isEmpty && presentedController(in: mounted.host) == nil && preservedCanvas == nil {
+                    preservedCanvas = try compactCanvasState(in: mounted)
+                }
+                for scroll in scrolls {
+                    let key = ObjectIdentifier(scroll)
+                    var scan = nativeScans[key] ?? NativeScrollRevealState()
+                    advanceNativeScroll(scroll, state: &scan)
+                    nativeScans[key] = scan
+                }
             }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
-        let details = try NativeAccessibilityLookup.nodes(in: mounted.window).map {
-            "type=\(String(reflecting: type(of: $0.element))) id=\($0.identifier ?? "nil") label=\($0.element.accessibilityLabel ?? "nil") button=\($0.isButton) enabled=\($0.isEnabled) frame=\($0.frame(in: mounted.window))"
-        }.joined(separator: "\n")
+        let identifierPrefix = "identifier="
+        let labelPrefix = "button label="
+        await attachLookupScopeDiagnostic(in: mounted, description: description,
+            targetIdentifier: description.hasPrefix(identifierPrefix) ? String(description.dropFirst(identifierPrefix.count)) : nil,
+            targetLabel: description.hasPrefix(labelPrefix) ? String(description.dropFirst(labelPrefix.count)) : nil,
+            matching: predicate)
         let lifecycle = "host=\(String(reflecting: type(of: mounted.host))) loaded=\(mounted.host.isViewLoaded) hostWindowMatches=\(mounted.host.viewIfLoaded?.window === mounted.window) isKey=\(mounted.window.isKeyWindow) hidden=\(mounted.window.isHidden) rootMatches=\(mounted.window.rootViewController === mounted.host) beingPresented=\(mounted.host.isBeingPresented) beingDismissed=\(mounted.host.isBeingDismissed) presented=\(String(describing: mounted.host.presentedViewController))"
-        let diagnostic = XCTAttachment(string: "Missing \(description)\n\(lifecycle)\n\(details)")
-        diagnostic.name = "Missing control accessibility table"
-        diagnostic.lifetime = .keepAlways
-        add(diagnostic)
         attach(await screenshot(mounted.window), name: "Missing pictographic surface control \(description)")
         XCTFail("Missing rendered control: \(description); \(lifecycle)")
         throw SurfaceFailure.missingControl
+    }
+
+    /// Runs only after a lookup has already failed. Preserve that failure;
+    /// compare discovery scopes without returning a substitute control.
+    private func attachLookupScopeDiagnostic(in mounted: Mounted, description: String,
+        targetIdentifier: String?, targetLabel: String?,
+        matching predicate: (NativeAccessibilityLookup.Node) -> Bool) async {
+        let window = mounted.window
+        let panel = presentedController(in: mounted.host)?.viewIfLoaded
+        var scopes: [(String, UIView)] = [("window", window), ("host", mounted.host.view)]
+        if let panel { scopes.append(("presented", panel)) }
+        let scrolls = descendants(panel ?? mounted.host.view).compactMap { $0 as? UIScrollView }.filter { scroll in
+            guard scroll.window === window else { return false }
+            guard let canvas = mounted.canvas else { return true }
+            return scroll !== canvas && !canvas.isDescendant(of: scroll) && !scroll.isDescendant(of: canvas)
+        }
+        for (index, scroll) in scrolls.prefix(4).enumerated() {
+            scopes.append(("noncanvas-scroll-\(index)", scroll))
+        }
+        var lines = ["target=\(description)",
+            "sceneBounds=\(String(describing: window.windowScene?.coordinateSpace.bounds)) "
+                + "windowFrame=\(window.frame) windowBounds=\(window.bounds) hostFrame=\(mounted.host.view.frame) "
+                + "hostBounds=\(mounted.host.view.bounds) hostWindowMatches=\(mounted.host.view.window === window) "
+                + "key=\(window.isKeyWindow) hidden=\(window.isHidden)"]
+        let probe = UIButton(type: .system)
+        probe.frame = CGRect(x: 8, y: max(8, window.safeAreaInsets.top + 8), width: 44, height: 44)
+        probe.setTitle("Native AX probe", for: .normal)
+        probe.accessibilityIdentifier = "diagnostic-native-lookup-probe"
+        probe.isAccessibilityElement = true
+
+        @MainActor
+        func capture(_ phase: String) -> Int? {
+            var windowProbeCount: Int?
+            for (name, root) in scopes {
+                do {
+                    var observation: NativeAccessibilityLookup.RootObservation?
+                    let nodes = try NativeAccessibilityLookup.nodes(in: root, observeRoot: { observation = $0 })
+                    let targets = nodes.filter { node in
+                        if let targetIdentifier { return node.identifier == targetIdentifier }
+                        if let targetLabel { return node.element.accessibilityLabel == targetLabel }
+                        return false
+                    }
+                    let probeCount = nodes.filter { $0.element === probe }.count
+                    if name == "window" { windowProbeCount = probeCount }
+                    lines.append("phase=\(phase) scope=\(name) type=\(String(reflecting: type(of: root))) "
+                        + "frame=\(root.convert(root.bounds, to: window)) nodeCount=\(nodes.count) "
+                        + "rawTargetCount=\(targets.count) nativeProbeCount=\(probeCount) "
+                        + "rootObservation=\(String(describing: observation))")
+                    for target in targets.prefix(6) {
+                        let frame = target.frame(in: window)
+                        lines.append("target phase=\(phase) scope=\(name) "
+                            + "type=\(String(reflecting: type(of: target.element))) id=\(target.identifier ?? "nil") "
+                            + "label=\(target.element.accessibilityLabel ?? "nil") button=\(target.isButton) "
+                            + "enabled=\(target.isEnabled) frame=\(frame) predicateAccepted=\(predicate(target)) "
+                            + "insideWindow=\(window.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame)) "
+                            + "ownerWindowMatches=\(target.owner.window === window)")
+                    }
+                } catch {
+                    lines.append("phase=\(phase) scope=\(name) traversalError=\(error)")
+                }
+            }
+            return windowProbeCount
+        }
+
+        attach(await screenshot(window), name: "Lookup scope diagnostic before native probe \(description)")
+        _ = capture("before-native-probe")
+        window.addSubview(probe)
+        defer { probe.removeFromSuperview() }
+        let probeCount = capture("with-native-probe")
+        let diagnostic = XCTAttachment(string: lines.joined(separator: "\n"))
+        diagnostic.name = "Targeted accessibility scopes and scene geometry"
+        diagnostic.lifetime = .keepAlways
+        add(diagnostic)
+        XCTAssertEqual(probeCount, 1, "The native UIKit positive control must be discoverable in its attached window")
+    }
+
+    private struct NativeScrollRevealState {
+        var hasReset = false
+        var horizontalDirection: CGFloat = 1
+        var verticalDirection: CGFloat = 1
+    }
+
+    /// Only attached, visible native tool/Form scrollers. Exclude the document
+    /// viewport, canvas, and every scroll ancestor/descendant of that canvas.
+    private func nativeControlScrolls(in mounted: Mounted) -> [UIScrollView] {
+        let scope = presentedController(in: mounted.host)?.viewIfLoaded ?? mounted.host.view!
+        return descendants(scope).compactMap { $0 as? UIScrollView }.filter { scroll in
+            guard scroll.window === mounted.window, scroll.isScrollEnabled,
+                  !scroll.isHidden, scroll.alpha > 0, !scroll.bounds.isEmpty else { return false }
+            if let canvas = mounted.canvas,
+               scroll === canvas || canvas.isDescendant(of: scroll) || scroll.isDescendant(of: canvas) { return false }
+            var ancestor = scroll.superview
+            while let view = ancestor {
+                if view.isHidden || view.alpha == 0 { return false }
+                ancestor = view.superview
+            }
+            let viewport = compactControlsViewport(scroll, in: mounted)
+            return !viewport.isEmpty && (scroll.contentSize.height > scroll.bounds.height + 1
+                || scroll.contentSize.width > scroll.bounds.width + 1)
+        }
+    }
+
+    /// One bounded sweep to each end; no retries, gesture substitution, or
+    /// provider-policy change. Each next viewport is queried by the caller.
+    private func advanceNativeScroll(_ scroll: UIScrollView, state: inout NativeScrollRevealState) {
+        let minimum = CGPoint(x: -scroll.adjustedContentInset.left, y: -scroll.adjustedContentInset.top)
+        let maximum = CGPoint(
+            x: max(minimum.x, scroll.contentSize.width - scroll.bounds.width + scroll.adjustedContentInset.right),
+            y: max(minimum.y, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom))
+        if !state.hasReset {
+            state.hasReset = true
+            scroll.setContentOffset(minimum, animated: false)
+            return
+        }
+        func next(_ current: CGFloat, minimum: CGFloat, maximum: CGFloat,
+            step: CGFloat, direction: inout CGFloat) -> CGFloat {
+            guard maximum > minimum + 1 else { direction = 0; return minimum }
+            if direction > 0 && current >= maximum - 0.5 { direction = -1 }
+            if direction < 0 && current <= minimum + 0.5 { direction = 0 }
+            return min(maximum, max(minimum, current + step * direction))
+        }
+        let x = next(scroll.contentOffset.x, minimum: minimum.x, maximum: maximum.x,
+            step: max(44, scroll.bounds.width * 0.3), direction: &state.horizontalDirection)
+        let y = next(scroll.contentOffset.y, minimum: minimum.y, maximum: maximum.y,
+            step: max(44, scroll.bounds.height * 0.3), direction: &state.verticalDirection)
+        scroll.setContentOffset(CGPoint(x: x, y: y), animated: false)
+    }
+
+    private func nativeControlIsReachable(_ node: NativeAccessibilityLookup.Node, in mounted: Mounted) -> Bool {
+        let frame = node.frame(in: mounted.window)
+        guard !frame.isEmpty, mounted.window.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame) else { return false }
+        for scroll in nativeControlScrolls(in: mounted)
+            where belongsToCompactControls(node, scroll: scroll, in: mounted) {
+            guard compactControlsViewport(scroll, in: mounted).insetBy(dx: -0.5, dy: -0.5).contains(frame) else { return false }
+        }
+        return true
     }
 
     /// Resolve the actual bounded controls scroll, never the paper viewport or its PKCanvasView.
@@ -1025,10 +1352,9 @@ final class EditorPictographicSurfaceTests: XCTestCase {
 
     private func reveal(_ node: NativeAccessibilityLookup.Node, in mounted: Mounted) {
         let frame = node.frame(in: mounted.window)
-        guard !mounted.window.bounds.contains(frame) else { return }
-        let scope = presentedController(in: mounted.host)?.view ?? mounted.host.view!
-        for scroll in descendants(scope).reversed().compactMap({ $0 as? UIScrollView }) {
-            let viewport = scroll.convert(scroll.bounds, to: mounted.window)
+        for scroll in nativeControlScrolls(in: mounted).reversed() {
+            let viewport = compactControlsViewport(scroll, in: mounted)
+            guard !viewport.contains(frame) else { continue }
             let horizontal = scroll.contentSize.width > scroll.bounds.width + 1
             let vertical = scroll.contentSize.height > scroll.bounds.height + 1
             let sameRow = frame.maxY > viewport.minY && frame.minY < viewport.maxY

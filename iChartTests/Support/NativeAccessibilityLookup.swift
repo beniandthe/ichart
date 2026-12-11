@@ -39,7 +39,17 @@ enum NativeAccessibilityLookup {
 
     enum LookupError: Error { case traversalLimitExceeded }
 
-    static func nodes(in root: UIView, limit: Int = 4_096) throws -> [Node] {
+    /// Optional diagnostics for the requested root only. These values come
+    /// from getters the traversal already uses; observing adds no provider calls.
+    struct RootObservation: Equatable {
+        let reportedElementCount: Int
+        let staticElementCount: Int?
+        let automationElementCount: Int?
+        let automationSkippedForNegativeCount: Bool
+    }
+
+    static func nodes(in root: UIView, limit: Int = 4_096,
+        observeRoot: ((RootObservation) -> Void)? = nil) throws -> [Node] {
         var visited = Set<ObjectIdentifier>()
         var result: [Node] = []
 
@@ -60,7 +70,13 @@ enum NativeAccessibilityLookup {
             // internally. Never feed it an invalid negative count or an
             // oversized provider before enforcing our own traversal budget.
             let automation = count < 0 ? nil : element.automationElements
-            for children in [element.accessibilityElements, automation] {
+            let staticElements = element.accessibilityElements
+            if element === root {
+                observeRoot?(.init(reportedElementCount: count,
+                    staticElementCount: staticElements?.count, automationElementCount: automation?.count,
+                    automationSkippedForNegativeCount: count < 0))
+            }
+            for children in [staticElements, automation] {
                 guard let children else { continue }
                 guard children.count <= limit else { throw LookupError.traversalLimitExceeded }
                 for child in children {

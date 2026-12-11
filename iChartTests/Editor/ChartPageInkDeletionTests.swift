@@ -127,6 +127,24 @@ final class ChartPageInkDeletionTests: XCTestCase {
     }
 
     func testFirstPageDeletionKeepsDraftInkInItsRetainedChordLaneRatherThanTheHeader() throws {
+        // Independent public-layout oracle: real barline intervals partition
+        // the complete blue input lane, including its padding and row tail.
+        func admittedCell(for id: UUID, in page: LeadSheetPageLayout) throws -> CGRect {
+            let row = try XCTUnwrap(page.systems.first { row in
+                row.measures.contains { $0.chordInkTargetMeasureID == id }
+            })
+            let lane = try XCTUnwrap(LeadSheetActiveInkScope.chordWritingSystemInputFrame(
+                for: row, paperFrame: page.paperFrame(for: row)))
+            let targets = row.measures.filter { $0.chordInkTargetMeasureID != nil }
+                .sorted { $0.leadingBarlineX < $1.leadingBarlineX }
+            let indices = targets.indices.filter { targets[$0].chordInkTargetMeasureID == id }
+            let first = try XCTUnwrap(indices.first), last = try XCTUnwrap(indices.last)
+            XCTAssertEqual(indices, Array(first...last), "An explicit input owner occupies contiguous real cells")
+            let left = first == targets.startIndex ? lane.minX : max(lane.minX, targets[first].leadingBarlineX)
+            let right = last + 1 == targets.endIndex ? lane.maxX : min(lane.maxX, targets[last + 1].leadingBarlineX)
+            XCTAssertGreaterThan(right, left)
+            return CGRect(x: left, y: lane.minY, width: right - left, height: lane.height)
+        }
         for style in styles {
             var original = try fixture(style)
             let before = layout(original)
@@ -141,6 +159,13 @@ final class ChartPageInkDeletionTests: XCTestCase {
                 x: oldAnchor.midX + oldPageFrame.minX - oldDraftFrame.minX,
                 y: oldAnchor.midY + oldPageFrame.minY - oldDraftFrame.minY), seed: 513)]).dataRepresentation()
             original.pageHandwrittenChordCoordinateSpace = try XCTUnwrap(PersistentInkCoordinateSpace(size: oldDraftFrame.size))
+            let sourceDrawing = try PKDrawing(data: XCTUnwrap(original.pageHandwrittenChordData))
+            let sourceStroke = try XCTUnwrap(sourceDrawing.strokes.first)
+            let sourcePoints = sourceStroke.path.map { $0.location.applying(sourceStroke.transform) }
+            let sourceCenter = CGPoint(x: (sourcePoints[0].x + sourcePoints[1].x) / 2 + oldDraftFrame.minX,
+                y: (sourcePoints[0].y + sourcePoints[1].y) / 2 + oldDraftFrame.minY)
+            let sourceCell = try admittedCell(for: keptID, in: before)
+            XCTAssertTrue(sourceCell.contains(sourceDrawing.bounds.offsetBy(dx: oldDraftFrame.minX, dy: oldDraftFrame.minY)))
             let frozen = original
             var result = original
             let review = ChartPageDeletionPolicy.review(for: original, pageSize: size)
@@ -149,17 +174,35 @@ final class ChartPageInkDeletionTests: XCTestCase {
             XCTAssertNotNil(ChartPageDeletionPolicy.execute(in: &result, plan: plan))
             XCTAssertEqual(original, frozen)
             let after = layout(result)
-            let newPageFrame = LeadSheetActiveInkScope.pageWritingFrame(for: after)
             let newDraftFrame = LeadSheetActiveInkScope.chordWritingFrame(for: after)
-            let newSpace = try XCTUnwrap(LeadSheetPersistentInkCoordinateSpacePolicy.pageCoordinateSpace(for: after, relativeTo: newPageFrame))
-            let target = try XCTUnwrap(newSpace.measureAnchors?.first { $0.measureID == keptID }).frame.rect
+            let targetCell = try admittedCell(for: keptID, in: after)
+            // Drafts register full admitted cells, not inset capture frames.
+            // Continuation/first-page lanes have different vertical padding,
+            // so the capture center need not map to the new capture center.
+            let expectedCenter = CGPoint(
+                x: targetCell.minX + (sourceCenter.x - sourceCell.minX) / sourceCell.width * targetCell.width,
+                y: targetCell.minY + (sourceCenter.y - sourceCell.minY) / sourceCell.height * targetCell.height)
             let drawing = try PKDrawing(data: XCTUnwrap(result.pageHandwrittenChordData))
             XCTAssertEqual(drawing.strokes.map(\.randomSeed), [513])
             let points = drawing.strokes[0].path.map { $0.location.applying(drawing.strokes[0].transform) }
             let globalCenter = CGPoint(x: (points[0].x + points[1].x) / 2 + newDraftFrame.minX,
                 y: (points[0].y + points[1].y) / 2 + newDraftFrame.minY)
-            XCTAssertEqual(globalCenter.x, target.midX + newPageFrame.minX, accuracy: 0.001)
-            XCTAssertEqual(globalCenter.y, target.midY + newPageFrame.minY, accuracy: 0.001)
+            XCTAssertEqual(globalCenter.x, expectedCenter.x, accuracy: 0.001)
+            XCTAssertEqual(globalCenter.y, expectedCenter.y, accuracy: 0.001)
+            XCTAssertTrue(targetCell.contains(drawing.bounds.offsetBy(dx: newDraftFrame.minX, dy: newDraftFrame.minY)))
+            XCTAssertTrue(CGRect(origin: .zero, size: newDraftFrame.size).contains(drawing.bounds))
+            XCTAssertEqual(drawing.strokes[0].path.count, sourceStroke.path.count)
+            XCTAssertEqual(drawing.strokes[0].path.creationDate, sourceStroke.path.creationDate)
+            for (actual, source) in zip(drawing.strokes[0].path, sourceStroke.path) {
+                XCTAssertEqual(actual.location, source.location)
+                XCTAssertEqual(actual.timeOffset, source.timeOffset)
+                XCTAssertEqual(actual.size, source.size)
+                XCTAssertEqual(actual.opacity, source.opacity)
+                XCTAssertEqual(actual.force, source.force)
+                XCTAssertEqual(actual.azimuth, source.azimuth)
+                XCTAssertEqual(actual.altitude, source.altitude)
+                XCTAssertEqual(actual.secondaryScale, source.secondaryScale)
+            }
             XCTAssertGreaterThan(globalCenter.y, after.header.handwrittenFrame.maxY)
             XCTAssertNil(result.pageHandwrittenNotationData, "Draft ink must not become saved Free Ink")
             XCTAssertEqual(result.pageHandwrittenChordCoordinateSpace?.width, Double(newDraftFrame.width))
@@ -167,26 +210,147 @@ final class ChartPageInkDeletionTests: XCTestCase {
         }
     }
 
-    func testCrossPageConnectedInkAndUnknownSourceRejectWithoutMutatingInputs() throws {
+    func testCrossPageStrokeMasksKeepUnselectedPaperPixelsAndSourcePaths() throws {
         for style in styles {
-            for unknown in [false, true] {
+            for hasExistingMask in [false, true] {
                 var original = try fixture(style)
                 let before = layout(original)
                 let frame = LeadSheetActiveInkScope.pageWritingFrame(for: before)
-                let points = unknown ? [CGPoint(x: 30, y: 200), CGPoint(x: 38, y: 202)] : [
-                    CGPoint(x: before.pages[0].frame.midX - frame.minX, y: before.pages[0].frame.maxY - 20 - frame.minY),
-                    CGPoint(x: before.pages[1].frame.midX - frame.minX, y: before.pages[1].frame.minY + 20 - frame.minY)]
-                original.pageHandwrittenNotationData = PKDrawing(strokes: [stroke(points: points, seed: 9)]).dataRepresentation()
-                original.pageHandwrittenNotationCoordinateSpace = unknown ? nil :
+                let x = before.pages[0].frame.minX + 28 - frame.minX
+                let firstY = before.pages[0].frame.minY + 100 - frame.minY
+                let lastY = before.pages[2].frame.minY + 300 - frame.minY
+                let unmasked = stroke(points: [CGPoint(x: x, y: firstY), CGPoint(x: x, y: lastY)], seed: 901)
+                let authoredStroke: PKStroke
+                if hasExistingMask {
+                    let mask = UIBezierPath(rect: unmasked.renderBounds.insetBy(dx: -2, dy: -2))
+                    mask.append(UIBezierPath(rect: CGRect(x: x - 4, y: firstY + 70, width: 8, height: 30)))
+                    mask.usesEvenOddFillRule = true
+                    authoredStroke = PKStroke(ink: unmasked.ink, path: unmasked.path, transform: unmasked.transform,
+                        mask: mask, randomSeed: unmasked.randomSeed)
+                } else { authoredStroke = unmasked }
+                let archived = PKDrawing(strokes: [authoredStroke]).dataRepresentation()
+                original.pageHandwrittenNotationData = archived
+                // Persistence is the app's actual input. PencilKit serializes
+                // authored UIColors into its archive representation; compare
+                // exact path/ink fields against that decoded source archive.
+                let source = try PKDrawing(data: archived)
+                let sourceStroke = try XCTUnwrap(source.strokes.first)
+                original.pageHandwrittenNotationCoordinateSpace =
                     LeadSheetPersistentInkCoordinateSpacePolicy.pageCoordinateSpace(for: before, relativeTo: frame)
                 let frozen = original
-                let candidate = trimmed(original, deleting: [1], before: before)
-                let result = ChartPageInkDeletion.remap(original: original, candidate: candidate,
-                    deletedPageIndices: [1], before: before, after: layout(candidate))
-                XCTAssertNil(result.chart)
-                XCTAssertFalse(try XCTUnwrap(result.reason).isEmpty)
+                var result = original
+                let review = ChartPageDeletionPolicy.review(for: original, pageSize: size)
+                let assessment = ChartPageDeletionPolicy.plan(for: original, review: review, selectedPageIndices: [1])
+                let plan = try XCTUnwrap(assessment.plan, assessment.reasonText ?? "Cross-page ink has explicit retained page bands")
+                let undo = try XCTUnwrap(ChartPageDeletionPolicy.execute(in: &result, plan: plan))
                 XCTAssertEqual(original, frozen)
+                let after = layout(result)
+                XCTAssertEqual(after.pages.count, 2)
+                let afterFrame = LeadSheetActiveInkScope.pageWritingFrame(for: after)
+                let moved = try PKDrawing(data: XCTUnwrap(result.pageHandwrittenNotationData))
+                XCTAssertEqual(moved.strokes.count, 2)
+                for fragment in moved.strokes {
+                    XCTAssertNotNil(fragment.mask)
+                    XCTAssertEqual(fragment.randomSeed, sourceStroke.randomSeed)
+                    XCTAssertEqual(fragment.path.creationDate, sourceStroke.path.creationDate)
+                    XCTAssertEqual(fragment.path.count, sourceStroke.path.count)
+                    XCTAssertEqual(fragment.ink.inkType, sourceStroke.ink.inkType)
+                    XCTAssertTrue(fragment.ink.color.isEqual(sourceStroke.ink.color))
+                    for (a, b) in zip(fragment.path, sourceStroke.path) {
+                        XCTAssertEqual(a.location, b.location); XCTAssertEqual(a.timeOffset, b.timeOffset)
+                        XCTAssertEqual(a.force, b.force); XCTAssertEqual(a.size, b.size)
+                    }
+                }
+                for (oldIndex, newIndex) in [(0, 0), (2, 1)] {
+                    let sourceRect = before.pages[oldIndex].frame.offsetBy(dx: -frame.minX, dy: -frame.minY)
+                        .insetBy(dx: 4, dy: 4)
+                    let targetRect = after.pages[newIndex].frame.offsetBy(dx: -afterFrame.minX, dy: -afterFrame.minY)
+                        .insetBy(dx: 4, dy: 4)
+                    let beforeImage = source.image(from: sourceRect, scale: 1)
+                    let afterImage = moved.image(from: targetRect, scale: 1)
+                    let beforePixels = try XCTUnwrap(beforeImage.cgImage?.dataProvider?.data) as Data
+                    let afterPixels = try XCTUnwrap(afterImage.cgImage?.dataProvider?.data) as Data
+                    XCTAssertEqual(afterPixels, beforePixels,
+                        "Retained page pixels, including the original eraser mask, must remain exact")
+                }
+                XCTAssertEqual(try ChartPersistenceCoders.decoder.decode(Chart.self,
+                    from: ChartPersistenceCoders.encoder.encode(result)), result)
+                XCTAssertTrue(ChartPageDeletionPolicy.undo(in: &result, undo: undo))
+                result.updatedAt = original.updatedAt
+                XCTAssertEqual(result, original)
             }
+        }
+    }
+
+    func testMissingLegacyPageSpaceUsesTheSameVisibleDrawingAndCorruptArchivesStillFail() throws {
+        for style in styles {
+            var original = try fixture(style)
+            let source = stroke(at: CGPoint(x: 30, y: 200), seed: 9)
+            original.pageHandwrittenNotationData = PKDrawing(strokes: [source]).dataRepresentation()
+            original.pageHandwrittenNotationCoordinateSpace = nil
+            let result = try remap(original, deleting: [1])
+            let moved = try PKDrawing(data: XCTUnwrap(result.pageHandwrittenNotationData))
+            assertStroke(try XCTUnwrap(moved.strokes.first), source)
+            var corrupt = original
+            corrupt.pageHandwrittenNotationData = Data([0xff, 0x00, 0x7f])
+            let before = layout(corrupt)
+            let rejected = ChartPageInkDeletion.remap(original: corrupt,
+                candidate: trimmed(corrupt, deleting: [1], before: before),
+                deletedPageIndices: [1], before: before,
+                after: layout(trimmed(corrupt, deleting: [1], before: before)))
+            XCTAssertNil(rejected.chart)
+            XCTAssertNotNil(rejected.reason)
+        }
+    }
+
+    func testDeletingMusicalPagesKeepsTheAppendedInkPageWithoutChangingBarStateAndReopens() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for style in styles {
+            // fixture uses the supported appendPage() workflow. The retained
+            // page retains its normal empty writing regions and bar state;
+            // this does not claim to exercise the defensive no-original-
+            // measures neutral fallback.
+            var original = try fixture(style)
+            let musicalID = try XCTUnwrap(original.measures.first?.id)
+            XCTAssertTrue(original.appendRecognizedChord(try ChordSymbolParser.parse("C7"), rawInput: "C7",
+                to: musicalID, atFraction: 0.1))
+            let initial = layout(original)
+            let keptRows = Set(initial.pages[1].systemIDs)
+            let keptIDs = Set(initial.systems.filter { keptRows.contains($0.id) }
+                .flatMap(\.measures).compactMap(\.sourceMeasureID))
+            XCTAssertFalse(keptIDs.isEmpty)
+            let frame = LeadSheetActiveInkScope.pageWritingFrame(for: initial)
+            let ink = stroke(at: CGPoint(x: initial.pages[1].frame.minX + 32 - frame.minX,
+                y: initial.pages[1].frame.minY + 300 - frame.minY), seed: 990)
+            original.pageHandwrittenNotationData = PKDrawing(strokes: [ink]).dataRepresentation()
+            original.pageHandwrittenNotationCoordinateSpace =
+                LeadSheetPersistentInkCoordinateSpacePolicy.pageCoordinateSpace(for: initial, relativeTo: frame)
+            XCTAssertEqual(layout(original).pages.count, 3)
+            let frozen = original
+            let review = ChartPageDeletionPolicy.review(for: original, pageSize: size)
+            let assessment = ChartPageDeletionPolicy.plan(for: original, review: review, selectedPageIndices: [0, 2])
+            let plan = try XCTUnwrap(assessment.plan, assessment.reasonText ?? "Retained open ink paper must remain usable")
+            let undo = try XCTUnwrap(ChartPageDeletionPolicy.execute(in: &original, plan: plan))
+            XCTAssertEqual(Set(original.measures.map(\.id)), keptIDs)
+            XCTAssertNil(original.measure(id: musicalID))
+            for measure in original.measures {
+                let previous = try XCTUnwrap(frozen.measure(id: measure.id))
+                XCTAssertEqual(measure.authoringState, previous.authoringState)
+                XCTAssertEqual(measure.barlineAfter, previous.barlineAfter)
+                XCTAssertEqual(measure.leadingBarlineOverride, previous.leadingBarlineOverride)
+                XCTAssertTrue(measure.chordEvents.isEmpty && measure.pitchedNoteEvents.isEmpty)
+            }
+            XCTAssertEqual(layout(original).pages.count, 1)
+            let archive = try PKDrawing(data: XCTUnwrap(original.pageHandwrittenNotationData))
+            XCTAssertEqual(archive.strokes.map(\.randomSeed), [990])
+            let repository = FileChartRepository(url: directory.appendingPathComponent("\(style.rawValue).json"))
+            try repository.saveSnapshot(ChartLibrarySnapshot(charts: [original], selectedChartID: original.id, entitlements: .free))
+            original = try XCTUnwrap(repository.loadSnapshot()?.charts.first)
+            XCTAssertEqual(original, undo.expectedAfter)
+            XCTAssertTrue(ChartPageDeletionPolicy.undo(in: &original, undo: undo))
+            original.updatedAt = frozen.updatedAt
+            XCTAssertEqual(original, frozen)
         }
     }
 

@@ -103,6 +103,29 @@ final class NativeAccessibilityLookupTests: XCTestCase {
         XCTAssertThrowsError(try NativeAccessibilityLookup.nodes(in: fixture.root, limit: 2))
     }
 
+    func testRootObservationPreservesNegativeCountSafetyAndNativeSubviewDiscovery() throws {
+        let fixture = try makeFixture()
+        defer { fixture.close() }
+        fixture.root.reportedCount = -1
+        let button = UIButton(frame: CGRect(x: 20, y: 20, width: 100, height: 44))
+        button.setTitle("Native lookup control", for: .normal)
+        button.accessibilityIdentifier = "native-lookup-control"
+        fixture.root.addSubview(button)
+        var observations: [NativeAccessibilityLookup.RootObservation] = []
+        let nodes = try NativeAccessibilityLookup.nodes(in: fixture.root, observeRoot: { observations.append($0) })
+        let control = try XCTUnwrap(nodes.first { $0.element === button })
+        XCTAssertTrue(control.isButton)
+        XCTAssertTrue(control.isEnabled)
+        XCTAssertEqual(control.identifier, "native-lookup-control")
+        XCTAssertEqual(observations.count, 1, "Only the requested root is observed")
+        XCTAssertEqual(observations.first?.reportedElementCount, -1)
+        XCTAssertEqual(observations.first?.automationSkippedForNegativeCount, true)
+        XCTAssertNil(observations.first?.automationElementCount)
+        XCTAssertEqual(nodes.map { ObjectIdentifier($0.element) },
+            try NativeAccessibilityLookup.nodes(in: fixture.root).map { ObjectIdentifier($0.element) },
+            "Observation must not change traversal results or ordering")
+    }
+
     private func makeElement(in root: UIView, label: String, traits: UIAccessibilityTraits) -> UIAccessibilityElement {
         let element = UIAccessibilityElement(accessibilityContainer: root)
         element.accessibilityLabel = label

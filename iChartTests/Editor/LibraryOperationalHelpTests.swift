@@ -49,6 +49,44 @@ final class LibraryOperationalHelpTests: XCTestCase {
         XCTAssertFalse(text.contains("In text fields, Keyboard and Scribble sit together"))
     }
 
+    func testQuickActionsHelpSeparatesDisabledLayoutFromPlacementTools() throws {
+        let section = try XCTUnwrap(IChartHelpArticleSection.sections(for: .howTo,
+            presentation: presentation(.freeAllFeatures)).first { $0.id == "editor-structure-tools" })
+        let text = ([section.body] + section.bullets).joined(separator: " ")
+        XCTAssertTrue(text.contains("The five Layout actions stay visible; gray actions are unavailable."))
+        XCTAssertTrue(text.contains("Select a measure in Select or Measures to enable its eligible actions."))
+        XCTAssertTrue(text.contains("Selecting a chord or another object does not enable Layout."))
+        XCTAssertTrue(text.contains("Other tools, pending ranges and protected row, page, key or content boundaries can keep an action gray."))
+        XCTAssertTrue(text.contains("Add Text, Form Markers and Time Signature can open before a measure is selected"))
+        XCTAssertTrue(text.contains("choose the placement in that tool before adding anything."))
+        XCTAssertTrue(text.contains("Rhythm works the same way when available."))
+        XCTAssertTrue(text.contains("Start Repeat needs a selected eligible measure."))
+        XCTAssertFalse(text.contains("They hide when"))
+    }
+
+    func testMeasureNumberHelpExplainsCadenceCompatibilityAndApplyCancel() throws {
+        let section = try XCTUnwrap(IChartHelpArticleSection.sections(for: .howTo,
+            presentation: presentation(.freeAllFeatures)).first { $0.id == "editor-page-export" })
+        let text = ([section.body] + section.bullets).joined(separator: " ")
+        XCTAssertTrue(text.contains("Chart Settings → Measure Numbers opens its own settings panel."))
+        XCTAssertTrue(text.contains("Turn Show Measure Numbers on or off"))
+        XCTAssertTrue(text.contains("enter a whole number from 1 to 1000 in Show every."))
+        XCTAssertFalse(text.contains("Every 5 measures"))
+        XCTAssertFalse(text.contains("Custom with a positive whole number."))
+        XCTAssertTrue(text.contains("Tap Apply to save for this chart; Cancel keeps its current settings."))
+        XCTAssertTrue(text.contains("Turning numbers off remembers the interval."))
+        XCTAssertTrue(text.contains("Entering 4 shows 4, 8, 12… across rows and pages."))
+        XCTAssertTrue(text.contains("Measure 1 is not labeled"))
+        XCTAssertTrue(text.contains("Numbers stop at 1000 without limiting the chart's size."))
+        XCTAssertTrue(text.contains("the initial choice is every 4 measures."))
+        XCTAssertTrue(text.contains("Older charts with numbering already on keep every measure until you change it."))
+        XCTAssertTrue(text.contains("Only actual bars count; empty writing lanes are not numbered."))
+        XCTAssertTrue(text.contains("Editor and PDF use the same cadence."))
+        XCTAssertTrue(text.contains("including crowded measures"))
+        XCTAssertFalse(text.contains("Collision checks may leave a label out"))
+        XCTAssertTrue(text.contains("staffs, chords and ink stay in place."))
+    }
+
     private func presentation(_ policy: IChartProductAccessPolicy, checking: Bool = false) -> IChartPlanAccessPresentation {
         IChartPlanAccessPresentation(accessPolicy: policy, isAccessChecking: checking,
             canOfferPaidPurchases: policy == .paidSubscription && !checking,

@@ -404,6 +404,16 @@ struct Chart: Identifiable, Codable, Hashable {
     var notationReadability: NotationReadabilityPreset
     var repeatWings: Bool
     var showsMeasureNumbers: Bool
+    /// Nil retains the historical every-measure display. Only decorative
+    /// labels use this cadence; logical measure ordinals stay complete.
+    var measureNumberInterval: Int? = nil {
+        didSet { measureNumberInterval = ChartMeasureNumberDisplay.normalizedInterval(measureNumberInterval) }
+    }
+    var resolvedMeasureNumberInterval: Int {
+        min(ChartMeasureNumberDisplay.normalizedInterval(measureNumberInterval)
+            ?? ChartMeasureNumberDisplay.legacyInterval,
+            ChartMeasureNumberDisplay.intervalRange.upperBound)
+    }
     var pageHandwrittenNotationData: Data?
     var pageHandwrittenNotationCoordinateSpace: PersistentInkCoordinateSpace?
     var freeInkArticulations: [FreeInkArticulation] {
@@ -437,6 +447,23 @@ struct Chart: Identifiable, Codable, Hashable {
         guard showsMeasureNumbers != shows else { return }
         showsMeasureNumbers = shows
         updatedAt = .now
+    }
+
+    /// Validates the complete choice before changing either setting. A valid
+    /// unchanged choice succeeds without rewriting enabled legacy provenance.
+    /// An explicit Off choice still saves its future cadence. Invalid choices
+    /// never partially toggle labels or advance the timestamp.
+    @discardableResult
+    mutating func setMeasureNumberDisplay(shows: Bool, interval: Int) -> Bool {
+        guard let valid = ChartMeasureNumberDisplay.validatedInterval(interval) else { return false }
+        let needsExplicitOffPreference = !shows && measureNumberInterval == nil
+        guard showsMeasureNumbers != shows || resolvedMeasureNumberInterval != valid
+            || (measureNumberInterval != nil && measureNumberInterval != valid)
+            || needsExplicitOffPreference else { return true }
+        showsMeasureNumbers = shows
+        measureNumberInterval = valid
+        updatedAt = .now
+        return true
     }
 
     /// Display numbering is independent of historical saved measure indexes.
@@ -490,6 +517,7 @@ struct Chart: Identifiable, Codable, Hashable {
         notationReadability: NotationReadabilityPreset = .standard,
         repeatWings: Bool = false,
         showsMeasureNumbers: Bool = ChartMeasureNumberDisplay.defaultValue,
+        measureNumberInterval: Int? = nil,
         pageHandwrittenNotationData: Data? = nil,
         pageHandwrittenNotationCoordinateSpace: PersistentInkCoordinateSpace? = nil,
         freeInkArticulations: [FreeInkArticulation] = [],
@@ -539,6 +567,7 @@ struct Chart: Identifiable, Codable, Hashable {
         self.notationReadability = notationReadability
         self.repeatWings = repeatWings
         self.showsMeasureNumbers = showsMeasureNumbers
+        self.measureNumberInterval = ChartMeasureNumberDisplay.normalizedInterval(measureNumberInterval)
         self.pageHandwrittenNotationData = normalizedPersistentInkDrawingData(pageHandwrittenNotationData)
         self.pageHandwrittenNotationCoordinateSpace = LeadSheetFreeInkDocumentLayoutPolicy.retainedPageCoordinateSpace(
             pageHandwrittenNotationCoordinateSpace,
@@ -595,6 +624,7 @@ struct Chart: Identifiable, Codable, Hashable {
         case notationReadability
         case repeatWings
         case showsMeasureNumbers
+        case measureNumberInterval
         case pageHandwrittenNotationData
         case pageHandwrittenNotationCoordinateSpace
         case freeInkArticulations
@@ -666,6 +696,11 @@ struct Chart: Identifiable, Codable, Hashable {
         repeatWings = try container.decodeIfPresent(Bool.self, forKey: .repeatWings) ?? false
         showsMeasureNumbers = try container.decodeIfPresent(Bool.self, forKey: .showsMeasureNumbers)
             ?? ChartMeasureNumberDisplay.defaultValue
+        // A malformed new display preference must not make saved music or ink
+        // unreadable. All other fields retain their existing decoding rules.
+        measureNumberInterval = ChartMeasureNumberDisplay.normalizedInterval(
+            try? container.decode(Int.self, forKey: .measureNumberInterval)
+        )
         pageHandwrittenNotationData = normalizedPersistentInkDrawingData(
             try container.decodeIfPresent(Data.self, forKey: .pageHandwrittenNotationData)
         )
@@ -753,6 +788,20 @@ struct ChartSystem: Identifiable, Codable, Hashable {
     var measures: [Measure]
     // Stable import row intent; chord edits never decide measure width.
     var usesImportedFullRowWidth: Bool?
+    // A legacy Simple row can end nearer the paper edge than a new paper row.
+    // Nil retains the established 40 pt inset; this is captured geometry, not a setting.
+    var paperTrailingInset: Double? {
+        didSet { paperTrailingInset = Self.normalizedPaperTrailingInset(paperTrailingInset) }
+    }
+
+    static func normalizedPaperTrailingInset(_ value: Double?) -> Double? {
+        guard let value, value.isFinite else { return nil }
+        return min(40, max(14, value))
+    }
+
+    var paperTrailingExtension: Double {
+        40 - (Self.normalizedPaperTrailingInset(paperTrailingInset) ?? 40)
+    }
 
     init(
         id: UUID,
@@ -761,7 +810,8 @@ struct ChartSystem: Identifiable, Codable, Hashable {
         lineBreakRule: LineBreakRule,
         startsNewPage: Bool = false,
         measures: [Measure],
-        usesImportedFullRowWidth: Bool? = nil
+        usesImportedFullRowWidth: Bool? = nil,
+        paperTrailingInset: Double? = nil
     ) {
         self.id = id
         self.index = index
@@ -770,6 +820,7 @@ struct ChartSystem: Identifiable, Codable, Hashable {
         self.startsNewPage = startsNewPage
         self.measures = measures
         self.usesImportedFullRowWidth = usesImportedFullRowWidth
+        self.paperTrailingInset = Self.normalizedPaperTrailingInset(paperTrailingInset)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -780,6 +831,7 @@ struct ChartSystem: Identifiable, Codable, Hashable {
         case startsNewPage
         case measures
         case usesImportedFullRowWidth
+        case paperTrailingInset
     }
 
     init(from decoder: Decoder) throws {
@@ -791,6 +843,8 @@ struct ChartSystem: Identifiable, Codable, Hashable {
         startsNewPage = try container.decodeIfPresent(Bool.self, forKey: .startsNewPage) ?? false
         measures = try container.decode([Measure].self, forKey: .measures)
         usesImportedFullRowWidth = try container.decodeIfPresent(Bool.self, forKey: .usesImportedFullRowWidth)
+        paperTrailingInset = Self.normalizedPaperTrailingInset(
+            (try? container.decodeIfPresent(Double.self, forKey: .paperTrailingInset)) ?? nil)
     }
 }
 

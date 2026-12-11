@@ -1331,8 +1331,8 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(libraryText.contains("Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows."))
         XCTAssertTrue(libraryText.contains("Tap the left-pointing chevron beside Quick Actions to hide its controls, then the right-pointing chevron to show them again."))
         XCTAssertTrue(libraryText.contains("except at accessibility text sizes in a narrow window, where the tools scroll in their own area and the chart keeps its space."))
-        XCTAssertTrue(libraryText.contains("Select a measure in Select or Measures to show its layout actions."))
-        XCTAssertTrue(libraryText.contains("They hide when no measure is selected or another object is selected; the other Quick Actions stay available."))
+        XCTAssertTrue(libraryText.contains("Select a measure in Select or Measures to enable its eligible actions."))
+        XCTAssertTrue(libraryText.contains("The five Layout actions stay visible; gray actions are unavailable."))
         XCTAssertTrue(libraryText.contains("Even System Measures gives the measures in the selected row matching widths."))
         XCTAssertTrue(libraryText.contains("adding one measure gives the row even widths"))
         XCTAssertTrue(libraryText.contains("Add Inside Repeat includes the new measure in the loop"))
@@ -1887,13 +1887,22 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(projectText.contains("product: Supabase"))
         XCTAssertTrue(projectText.contains("path: iChart/App/Info.plist"))
         XCTAssertTrue(projectText.contains("MARKETING_VERSION: \"2.1\""))
-        XCTAssertTrue(projectText.contains("CURRENT_PROJECT_VERSION: \"249\""))
-        // The requested build identity is pinned above. Also validate the
-        // strictly positive numeric format required by the bundle contract.
-        XCTAssertNotNil(projectText.range(
-            of: #"CURRENT_PROJECT_VERSION: "[1-9][0-9]*""#,
-            options: .regularExpression
-        ))
+        // project.yml owns the current build number. Pin the host artifact
+        // to that declaration without freezing this integration test to a
+        // previous private build whenever the release number advances.
+        let buildExpression = try NSRegularExpression(
+            pattern: #"CURRENT_PROJECT_VERSION: "([1-9][0-9]*)""#
+        )
+        let buildMatches = buildExpression.matches(in: projectText,
+            range: NSRange(projectText.startIndex..., in: projectText))
+        XCTAssertEqual(buildMatches.count, 1, "The source declares one strictly positive build number")
+        let buildMatch = try XCTUnwrap(buildMatches.first)
+        let buildRange = try XCTUnwrap(Range(buildMatch.range(at: 1), in: projectText))
+        let declaredBuild = String(projectText[buildRange])
+        #if canImport(UIKit)
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+            declaredBuild, "The native host artifact must match the authoritative project.yml")
+        #endif
         XCTAssertTrue(projectText.contains("PRODUCT_BUNDLE_IDENTIFIER: com.ichart.tests"))
         XCTAssertTrue(projectText.contains("GENERATE_INFOPLIST_FILE: YES"))
         XCTAssertTrue(projectText.contains("SUPABASE_URL: https://pausvvwoazbvmzyrebwl.supabase.co"))

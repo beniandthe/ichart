@@ -503,7 +503,7 @@ struct EditorView: View {
     private static let showsChordFixtureCaptureTools = false
 
     private enum ChartSettingsPanel: String, Identifiable {
-        case settings, pitch, pageStyle
+        case settings, pitch, pageStyle, measureNumbers
         var id: String { rawValue }
     }
 
@@ -518,10 +518,6 @@ struct EditorView: View {
     @State private var showingExportAlert = false
     @State private var showingSetupSheet = false
     @State private var showingHeaderSheet = false
-    @State private var headerTextConversionSnapshot: HeaderTextConversionSnapshot?
-    @State private var headerTextConversionMessage: String?
-    @State private var showsHeaderTextConversionAlert = false
-    @State private var headerTextConversionUndo: HeaderTextConversionUndo?
     @State private var showingTypographySheet = false
     @State private var showingNotationReadabilitySheet = false
     @State private var showingCustomSystemSpacingPreview = false
@@ -661,11 +657,6 @@ struct EditorView: View {
             } message: {
                 Text(freeInkArticulationMessage)
             }
-            .alert("Header Conversion", isPresented: $showsHeaderTextConversionAlert) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(headerTextConversionMessage ?? "Your current chart is unchanged.")
-            }
             .confirmationDialog(
                 "Clear draft ink?",
                 isPresented: isChordDraftClearPresented,
@@ -804,15 +795,6 @@ struct EditorView: View {
         .sheet(isPresented: $showingHeaderSheet) {
             ChartHeaderSheetView(chart: $chart)
         }
-        .sheet(item: $headerTextConversionSnapshot) { snapshot in
-            HeaderTextConversionReviewSheet(chart: $chart, snapshot: snapshot) { undo in
-                headerTextConversionUndo = undo
-                headerTextConversionMessage = nil
-                // Typed is no longer a live header-ink session. Keep the
-                // original archive saved without showing/editing it over text.
-                activateSelectTool(clearsMeasureSelection: true)
-            }
-        }
         .sheet(isPresented: $showingTypographySheet) {
             ChartTypographySheetView(chart: $chart,
                 premiumFontAccess: { store.entitlements.canUsePremiumFonts })
@@ -829,8 +811,7 @@ struct EditorView: View {
             }
         }
         .fullScreenCover(isPresented: $showingUnusedPagesReview) {
-            UnusedPagesReviewSheet(chart: $chart, canvasCoordinator: unusedPageCanvasCoordinator,
-                deletionBlockReason: unusedPageDeletionBlockReason) {
+            UnusedPagesReviewSheet(chart: $chart, canvasCoordinator: unusedPageCanvasCoordinator) {
                 activateSelectTool(clearsMeasureSelection: true)
             }
         }
@@ -1580,13 +1561,8 @@ struct EditorView: View {
                 detail: "Edit the title, credit and style note as text. Keeps your handwritten version.", image: "textformat"),
             entry("document-settings-header-handwritten", "Handwritten Header",
                 value: chart.headerInputMode == .handwritten ? "In use" : "Saved separately",
-                detail: "Write in the header with Apple Pencil, or convert its handwriting to editable text.", image: "pencil")
+                detail: "Write in the header with Apple Pencil.", image: "pencil")
         ]
-        if let undo = headerTextConversionUndo, chart == undo.expectedAfter {
-            header.append(entry("document-settings-header-undo-conversion", "Undo Header Conversion",
-                detail: "Restore the previous typed fields and header mode. Available until this chart changes.",
-                image: "arrow.uturn.backward", disclosure: false))
-        }
         if chart.pageHandwrittenHeaderData != nil {
             header.append(entry("document-settings-header-clear", "Clear Handwritten Header",
                 detail: "Remove the saved header handwriting. Typed fields stay saved.", image: "trash",
@@ -1620,9 +1596,9 @@ struct EditorView: View {
                     detail: "Compare symbol size, line weight, repeat marks and horizontal spacing in the preview.", image: "slider.horizontal.3"),
                 entry("document-settings-spacing", "System Spacing",
                     detail: "Use a live page preview and slider to fit more rows or give them more room.", image: "arrow.up.and.down"),
-                entry("document-settings-measure-numbers", "Measure Numbers", value: chart.showsMeasureNumbers ? "On" : "Off",
-                    detail: "Number actual measures in chart order. Tap to turn \(chart.showsMeasureNumbers ? "off" : "on"). Staff positions stay fixed.",
-                    image: "number", requiresSetup: true, disclosure: false)
+                entry("document-settings-measure-numbers", "Measure Numbers", value: measureNumberSettingsValue,
+                    detail: "Enter how many measures to count between numbers. Staff positions stay fixed.",
+                    image: "number", requiresSetup: true)
             ]),
             ChartSettingsSection(id: "pages", title: "Pages", entries: pages)
         ]
@@ -1631,10 +1607,16 @@ struct EditorView: View {
             sections.append(ChartSettingsSection(id: "handwriting", title: "Handwriting", entries: [
                 ChartSettingsEntry(id: "personal.open", title: captureActive ? "Saved Chart Test" : "My Handwriting",
                     detail: "Open the handwriting tools available for this chart.", systemImage: "hand.draw",
-                    isEnabled: canChange || captureActive)
+                    isEnabled: true)
             ]))
         }
         return sections
+    }
+
+    private var measureNumberSettingsValue: String {
+        guard chart.showsMeasureNumbers else { return "Off" }
+        let interval = chart.resolvedMeasureNumberInterval
+        return interval == 1 ? "Every measure" : "Every \(interval) measures"
     }
 
     @ViewBuilder
@@ -1651,16 +1633,14 @@ struct EditorView: View {
         case .pageStyle:
             ChartAppearanceSheetView(chart: $chart, panel: .documentStyle,
                 premiumFontAccess: { store.entitlements.canUsePremiumFonts })
+        case .measureNumbers:
+            ChartMeasureNumberSettingsSheetView(chart: $chart, onClose: { chartSettingsPanel = nil })
         }
     }
 
     private func handleChartSettingSelected(_ identifier: String) {
         guard chartSettingsSourceID == chart.id,
               chartSettingsSections.flatMap(\.entries).contains(where: { $0.id == identifier && $0.isEnabled }) else { return }
-        if identifier == "document-settings-measure-numbers" {
-            chart.setShowsMeasureNumbers(!chart.showsMeasureNumbers)
-            return
-        }
         pendingChartSettingsAction = identifier
         chartSettingsPanel = nil
     }
@@ -1680,8 +1660,6 @@ struct EditorView: View {
             showingHeaderSheet = true
         case "document-settings-header-handwritten":
             activateHeaderWritingTool()
-        case "document-settings-header-undo-conversion":
-            handleUndoHeaderTextConversion()
         case "document-settings-header-clear":
             activateSelectTool(clearsMeasureSelection: true)
             chart.setPageHandwrittenHeaderDrawing(nil)
@@ -1699,6 +1677,9 @@ struct EditorView: View {
             showingNotationReadabilitySheet = true
         case "document-settings-spacing":
             showingCustomSystemSpacingPreview = true
+        case "document-settings-measure-numbers":
+            activateSelectTool(clearsMeasureSelection: false)
+            chartSettingsPanel = .measureNumbers
         case "document-settings-add-page":
             handleAddPageTapped()
         case "document-settings-delete-unused-pages":
@@ -1858,10 +1839,7 @@ struct EditorView: View {
                 onTyped: {
                     chart.setHeaderInputMode(.typed)
                     showingHeaderSheet = true
-                }, onHandwritten: activateHeaderWritingTool,
-                onConvertToText: handleConvertHeaderToText,
-                canConvertToText: chart.headerInputMode == .handwritten,
-                conversionMessage: headerTextConversionMessage) {
+                }, onHandwritten: activateHeaderWritingTool) {
                     activeToolDoneButton
                 }
                 .frame(maxWidth: minWidth)
@@ -2120,6 +2098,8 @@ struct EditorView: View {
             guidance = guidance.replacingNextAction("Horizontal arrows move, the connected arrow lengthens, and vertical arrows change height. Staff spacing stays fixed.")
         case .browse where selectedRoadmapMarker != nil:
             guidance = guidance.replacingNextAction("Drag the opposing vertical arrows to change the marker's height. Staff systems stay fixed.")
+        case .browse where isQuickActionsOpen && measureLayoutTargetID == nil && !hasSelectedRenderedObject:
+            guidance = guidance.replacingNextAction("Select a measure to enable its gray layout actions.")
         case .chordEntry:
             if let focus = draftEndingBlockerFocus, focus.matches(chart: chart, state: chordPreviewState) {
                 guidance = guidance.replacingNextAction("Use Erase on the highlighted barline. Switch to Write to redraw it, then review the ending again.")
@@ -2157,9 +2137,7 @@ struct EditorView: View {
         guard canvasMode != .chordEntry, canvasMode != .freeHand, canvasMode != .headerEntry,
               canvasMode != .browse || selectedMeasureID != nil,
               canvasMode != .browse || !hasSelectedRenderedObject,
-              let targetID = (canvasMode == .browse || canvasMode == .measureEdit)
-                ? selectedMeasureID
-                : (canvasMode == .textEdit ? selectedTextMeasureID : resolvedMeasureActionTargetID()),
+              let targetID = selectedMeasureID,
               let target = chart.measure(id: targetID) else { return nil }
         let targetNumber = chart.displayedMeasureNumber(for: targetID) ?? target.index
         if let startID = pendingDeleteStartMeasureID, let start = chart.measure(id: startID) {
@@ -3221,7 +3199,7 @@ struct EditorView: View {
     // drawing resident without letting PencilKit reclaim keyboard focus or
     // accept a stray stroke behind that panel.
     private var isPresentingEditorPanel: Bool {
-        activeSheet != nil || chartSettingsPanel != nil || headerTextConversionSnapshot != nil
+        activeSheet != nil || chartSettingsPanel != nil
             || showingSetupSheet || showingHeaderSheet
             || showingTypographySheet || showingNotationReadabilitySheet || showingPersonalHandwriting
             || showingUnusedPagesReview
@@ -3474,11 +3452,6 @@ struct EditorView: View {
         runEditorOperation("Adding page...") {
             selectedMeasureID = chart.appendPage()
         }
-    }
-
-    private var unusedPageDeletionBlockReason: String? {
-        guard manualRenderWithPreview, hasPendingChordDraftInk || pendingManualChordRender != nil else { return nil }
-        return "Finish the chord preview before deleting pages."
     }
 
     private func handleReviewUnusedPagesTapped() {
@@ -3786,21 +3759,32 @@ struct EditorView: View {
         return selectedMeasureID
     }
 
+    // Quick Actions may open a placement tool without a target, but cannot
+    // immediately edit an authoring fallback or an unrelated selected object.
+    private var quickActionMeasureTargetID: UUID? {
+        EditorCommandLayoutPolicy.quickActionMeasureTargetID(in: chart,
+            mode: canvasMode, selectedMeasureID: selectedMeasureID, hasSelectedRenderedObject: hasSelectedRenderedObject)
+    }
+
     @ViewBuilder
     private var sidebarToolActions: some View {
         let isChoosingRepeatEnd = usesQuickActionsForRepeatEnd
         let shortcutsDisabled = isPresentingEditorPanel || isMeasureDeleteContinuationActive
+            || !chart.hasCompletedInitialSetup
         activeToolButton(
             title: isChoosingRepeatEnd ? "End Repeat" : "Start Repeat",
             systemImage: nil,
             isSelected: isChoosingRepeatEnd,
             isDisabled: shortcutsDisabled || pendingEndingType != nil
-                || (pendingRepeatStart != nil && !isChoosingRepeatEnd) || resolvedMeasureActionTargetID() == nil,
+                || (pendingRepeatStart != nil && !isChoosingRepeatEnd) || quickActionMeasureTargetID == nil,
             sizingLabel: (isChoosingRepeatEnd ? "Start Repeat" : "End Repeat", nil),
             fillsAvailableWidth: true,
             showsActionName: true
         ) {
-            if isChoosingRepeatEnd {
+            guard !isPresentingEditorPanel, !isMeasureDeleteContinuationActive,
+                  quickActionMeasureTargetID != nil, pendingEndingType == nil,
+                  pendingRepeatStart == nil || usesQuickActionsForRepeatEnd else { return }
+            if usesQuickActionsForRepeatEnd {
                 handleEndRepeatHere()
             } else {
                 handleStartRepeatHere(fromQuickActions: true)
@@ -3808,7 +3792,7 @@ struct EditorView: View {
         }
         .accessibilityHint(isChoosingRepeatEnd
             ? "Finish the repeat at the selected measure."
-            : "Start a repeat at the selected measure.")
+            : "Select a measure, then start its repeat. Gray means a measure or another prerequisite is missing.")
         .accessibilityIdentifier("editor-sidebar-repeat")
 
         ForEach(EditorCommandLayoutPolicy.sidebarDestinations(
@@ -4638,14 +4622,14 @@ struct EditorView: View {
         pendingMeasureStackInsertion = nil
         clearPendingRepeatState()
         selectedNoteSelection = nil
-        selectedMeasureID = selectedTextMeasureID
+        selectedMeasureID = quickActionMeasureTargetID
         clearSelectedCanvasObjectIDs()
         if cueTextPlacement?.measureID != selectedMeasureID { cueTextPlacement = nil }
         canvasMode = .textEdit
     }
 
     private func handleFormMarkerToolTapped() {
-        let target = resolvedMeasureActionTargetID()
+        let target = quickActionMeasureTargetID
         let wasActive = canvasMode == .formMarkerEdit
         activateSelectTool()
         guard !wasActive else { return }
@@ -4655,7 +4639,7 @@ struct EditorView: View {
     }
 
     private func handleTimeSignatureTabTapped() {
-        let target = resolvedMeasureActionTargetID()
+        let target = quickActionMeasureTargetID
         let wasActive = canvasMode == .timeSignatureEdit
         activateSelectTool()
         guard !wasActive else { return }
@@ -4687,8 +4671,10 @@ struct EditorView: View {
             return
         }
 
+        let target = quickActionMeasureTargetID
+        clearSelectedCanvasObjectIDs()
         inkToolMode = .write
-        selectedMeasureID = resolvedMeasureActionTargetID()
+        selectedMeasureID = target
         canvasMode = .rhythmicNotationEdit
     }
 
@@ -5018,46 +5004,6 @@ struct EditorView: View {
         chart.setHeaderInputMode(.handwritten)
         inkToolMode = .write
         canvasMode = .headerEntry
-    }
-
-    private func handleUndoHeaderTextConversion() {
-        guard let undo = headerTextConversionUndo else { return }
-        switch unusedPageCanvasCoordinator.prepare(latestChart: chart) {
-        case .blocked:
-            headerTextConversionMessage = "Let the current stroke and handwriting update finish, then try Undo Header Conversion again. Your current work is kept."
-            showsHeaderTextConversionAlert = true
-        case .ready(let prepared):
-            guard prepared.id == chart.id else { return }
-            chart = prepared
-            guard HeaderTextConversionPolicy.undo(in: &chart, undo: undo) else {
-                headerTextConversionUndo = nil
-                headerTextConversionMessage = "The chart changed after conversion, so its earlier header cannot be restored automatically. Your current work and original handwriting are kept."
-                showsHeaderTextConversionAlert = true
-                return
-            }
-            headerTextConversionUndo = nil
-        }
-    }
-
-    private func handleConvertHeaderToText() {
-        headerTextConversionMessage = nil
-        guard canvasMode == .headerEntry, chart.headerInputMode == .handwritten else { return }
-        switch unusedPageCanvasCoordinator.prepare(latestChart: chart) {
-        case .blocked(.unavailable):
-            headerTextConversionMessage = "The header canvas is not ready yet. Try Convert to Text again in a moment."
-        case .blocked(.activeInput):
-            headerTextConversionMessage = "Finish the current stroke, then choose Convert to Text."
-        case .blocked(.pendingInk):
-            headerTextConversionMessage = "Let the current handwriting update finish, then choose Convert to Text again."
-        case .ready(let prepared):
-            guard prepared.id == chart.id else { return }
-            chart = prepared
-            guard let snapshot = HeaderTextConversionSnapshot.capture(chart: chart) else {
-                headerTextConversionMessage = "Write a header first, then choose Convert to Text."
-                return
-            }
-            headerTextConversionSnapshot = snapshot
-        }
     }
 
     private func handleHeaderAuthoringRequestedFromCanvas() {

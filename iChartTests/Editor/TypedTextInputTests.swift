@@ -545,7 +545,10 @@ final class TypedTextInputTests: XCTestCase {
             .first { $0.activationState == .foregroundActive })
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 820, height: 1180)
+        // A scene-owned input window must use its actual scene geometry.
+        // Shrinking UIWindow's frame alone does not simulate a smaller scene:
+        // UIKit still places its keyboard and adaptive sheet in that scene.
+        window.frame = scene.coordinateSpace.bounds
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer {
@@ -571,6 +574,10 @@ final class TypedTextInputTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertTrue(window.isKeyWindow, "The header's owning scene window must be key for real input presentation")
+        XCTAssertEqual(window.frame, scene.coordinateSpace.bounds,
+            "The Header input window and native keyboard must share one scene coordinate space")
+        XCTAssertEqual(window.bounds.size, scene.coordinateSpace.bounds.size,
+            "Constrain Header content separately when testing a narrow viewport")
         let presented = try XCTUnwrap(host.presentedViewController,
             "Exercise Header in a sheet, matching its editor presentation")
         XCTAssertTrue(presented.view.window === window, "The header sheet must belong to its focused test window")
@@ -828,8 +835,11 @@ final class TypedTextInputTests: XCTestCase {
         fields: [IChartTypedUITextField]) -> HeaderGeometrySample {
         let scrolls = descendants(presented.view).compactMap { $0 as? UIScrollView }
         return HeaderGeometrySample(isKey: window.isKeyWindow,
+            windowBounds: window.bounds,
+            sceneBounds: window.windowScene?.coordinateSpace.bounds,
             sheetFrame: presented.view.convert(presented.view.bounds, to: window),
             fieldFrames: fields.map { $0.convert($0.bounds, to: window) },
+            scrollInsets: scrolls.map(\.adjustedContentInset),
             scrollMetrics: scrolls.flatMap { scroll in
                 [scroll.convert(scroll.bounds, to: window),
                  CGRect(origin: scroll.contentOffset, size: scroll.contentSize),
@@ -857,7 +867,9 @@ final class TypedTextInputTests: XCTestCase {
     }
     private func captureHeaderGeometry(_ window: UIWindow, presented: UIViewController,
         fields: [IChartTypedUITextField], name: String) {
-        let attachment = XCTAttachment(string: String(describing: headerGeometry(window, presented: presented, fields: fields)))
+        let policy = "pageSizing=\(String(describing: presented.sheetPresentationController?.prefersPageSizing)); preferredContentSize=\(presented.preferredContentSize)"
+        let attachment = XCTAttachment(string: String(describing: headerGeometry(window, presented: presented, fields: fields))
+            + "\n" + policy)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
@@ -888,8 +900,11 @@ final class TypedTextInputTests: XCTestCase {
 
 private struct HeaderGeometrySample: Equatable {
     let isKey: Bool
+    let windowBounds: CGRect
+    let sceneBounds: CGRect?
     let sheetFrame: CGRect
     let fieldFrames: [CGRect]
+    let scrollInsets: [UIEdgeInsets]
     let scrollMetrics: [CGRect]
     let keyboardFrame: CGRect
 }

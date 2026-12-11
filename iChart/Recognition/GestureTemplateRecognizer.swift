@@ -1730,10 +1730,12 @@ struct GestureTemplateRecognizer {
             return true
         }
 
-        // The older sparse-curve shortcuts also accepted a flat's small
-        // lower bowl beside its tall ascender. A capital D body must cover
-        // most of the glyph height, regardless of its sampling density.
-        guard bodyStroke.bounds.height >= features.bounds.height * 0.70 else {
+        // Sparse sampling can hide per-step direction changes without
+        // removing a B's inward waist. Keep the same one-bowl contour rule
+        // used by the D paths above and below before taking a sparse shortcut.
+        // A flat's small lower bowl also cannot supply a full-height D body.
+        guard bodyStroke.bounds.height >= features.bounds.height * 0.70,
+              !hasMiddleInwardBowlTurn(bodyStroke) else {
             return false
         }
 

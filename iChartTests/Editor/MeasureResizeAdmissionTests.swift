@@ -262,65 +262,39 @@ final class MeasureResizeAdmissionTests: XCTestCase {
         }
     }
 
-    func testWideLegacyTerminalDoesNotJumpOrWriteWhenPencilMotionIsBlocked() throws {
-        for edge in [ActiveMeasureResizeDrag.Edge.left, .right] {
-            for distance: CGFloat in [0, 40] {
-                var original = Chart.blank(title: "Wide automatic Rhythm row", measureCount: 1,
-                    layoutStyle: .rhythmSectionSheet)
+    func testBothLegacyOuterEdgesAreAdmittedWithoutChangingTheBaselineAtContact() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for edge in [ActiveMeasureResizeDrag.Edge.left, .right] {
+                var original = Chart.blank(title: "Wide automatic outer edges", measureCount: 1, layoutStyle: style)
                 original.hasCompletedInitialSetup = true
                 original.systems[0].measures[0].authoringState = .committed
-                let id = original.measures[0].id
-                XCTAssertNil(original.measures[0].manualLayoutWidth)
-                XCTAssertFalse(original.usesPaperMeasureLayout)
                 let host = mount(original, documentWidth: 1_376)
                 defer { host.close() }
+                let id = original.measures[0].id
                 host.canvas.selectedMeasureID = id
                 let measure = try selectedMeasure(id, in: host.canvas)
-                XCTAssertGreaterThan(measure.frame.width, Measure.maximumManualLayoutWidth,
-                    "The supported wide viewport must produce an automatic body above the stored width maximum")
                 let handles = LeadSheetMeasureResizeGeometry.handleFrames(for: measure)
                 let handle = edge == .left ? handles.left : handles.right
                 let start = CGPoint(x: handle.midX, y: handle.midY)
                 let installedPan = try measurePan(in: host.canvas)
-                let admitted = try receives(installedPan, at: start, in: host.canvas)
-                XCTAssertEqual(admitted, edge == .right,
-                    "The leading edge of a legacy row has no preceding measure to resize")
+                XCTAssertTrue(try receives(installedPan, at: start, in: host.canvas),
+                    "Both source-backed outer edges must be reachable, including the first legacy leading edge")
+                XCTAssertTrue(host.canvas.gestureRecognizerShouldBegin(installedPan))
                 var writes = 0
                 host.canvas.onChartChanged = { _ in writes += 1 }
                 let event = MeasureResizePanFixture(point: start, coordinateView: host.canvas)
                 send(event, to: host.canvas)
-                if edge == .left {
-                    XCTAssertFalse(host.canvas.gestureRecognizerShouldBegin(installedPan))
-                    XCTAssertFalse(host.canvas.layer.sublayers?.contains {
-                        $0.name == "measureResize.preview"
-                    } ?? false)
-                    event.point.x -= distance
-                    event.simulatedState = .ended
-                    send(event, to: host.canvas)
-                    XCTAssertEqual(writes, 0)
-                    XCTAssertEqual(host.canvas.chart, original)
-                    continue
-                }
-                let overlay = try XCTUnwrap(host.canvas.layer.sublayers?.first {
-                    $0.name == "measureResize.preview"
-                })
+                let overlay = try XCTUnwrap(host.canvas.layer.sublayers?.first { $0.name == "measureResize.preview" })
                 let grips = Array(try XCTUnwrap(overlay.sublayers).suffix(2))
                 XCTAssertEqual(grips.count, 2)
-                let activeGrip = grips[edge == .left ? 0 : 1]
-                XCTAssertEqual(activeGrip.frame.midX, handle.midX, accuracy: 0.000_001,
-                    "Touching an oversized automatic body must preserve its displayed baseline")
-                let delta = edge == .left ? -distance : distance
-                event.point.x += delta
-                event.movement.x = delta
-                event.simulatedState = .changed
-                send(event, to: host.canvas)
-                XCTAssertEqual(activeGrip.frame.midX, handle.midX, accuracy: 0.000_001)
+                XCTAssertEqual(grips[0].frame.midX, measure.frame.minX, accuracy: 0.1)
+                XCTAssertEqual(grips[1].frame.midX, measure.frame.maxX, accuracy: 0.1)
+                XCTAssertEqual(host.canvas.chart, original, "Admission cannot adopt layout or normalize stored widths")
                 event.simulatedState = .ended
                 send(event, to: host.canvas)
-                XCTAssertEqual(writes, 0, "A blocked edge must not save a hidden width normalization")
+                XCTAssertEqual(writes, 0, "Stationary contact must not save a paper-layout conversion")
                 XCTAssertEqual(host.canvas.chart, original)
                 XCTAssertNil(overlay.superlayer)
-                XCTAssertEqual(try selectedMeasure(id, in: host.canvas).frame, measure.frame)
             }
         }
     }
@@ -334,31 +308,18 @@ final class MeasureResizeAdmissionTests: XCTestCase {
             requiresOversizedBody: true)
     }
 
-    func testLegacyLeadingEdgeRefusesResizeWhileSharedLeftEdgeRemainsEditable() throws {
+    func testLegacyFirstLeadingEdgeCommitsWhileNormalSharedLeftEdgeKeepsItsExistingRoute() throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             let original = try fixture(style: style, paper: false)
+            try assertInwardPreviewCommitParity(original, documentWidth: 900, edge: .left,
+                requiresOversizedBody: false, requiresPaperAdoption: true)
+            // A separate untouched chart exercises the shared left edge.
+            // Simple's visible terminal extension differs from its legacy
+            // width transaction, so that whole row requires paper adoption.
+            // Rhythm's fully representable ordinary row keeps width editing.
             let host = mount(original)
             defer { host.close() }
             let installedPan = try measurePan(in: host.canvas)
-            let leadingID = original.measures[0].id
-            host.canvas.selectedMeasureID = leadingID
-            let leading = try selectedMeasure(leadingID, in: host.canvas)
-            let leadingGrip = LeadSheetMeasureResizeGeometry.handleFrames(for: leading).left
-            let leadingStart = CGPoint(x: leadingGrip.midX, y: leadingGrip.midY)
-            XCTAssertFalse(try receives(installedPan, at: leadingStart, in: host.canvas),
-                "A legacy row's fixed leading edge must not offer an unpersistable position edit")
-            XCTAssertFalse(host.canvas.gestureRecognizerShouldBegin(installedPan))
-            var writes = 0
-            host.canvas.onChartChanged = { _ in writes += 1 }
-            let rejected = MeasureResizePanFixture(point: leadingStart, coordinateView: host.canvas)
-            send(rejected, to: host.canvas)
-            rejected.point.x += 40
-            rejected.simulatedState = .ended
-            send(rejected, to: host.canvas)
-            XCTAssertEqual(writes, 0)
-            XCTAssertEqual(host.canvas.chart, original)
-            XCTAssertFalse(host.canvas.layer.sublayers?.contains { $0.name == "measureResize.preview" } ?? false)
-
             let sharedID = original.measures[1].id
             host.canvas.selectedMeasureID = sharedID
             let shared = try selectedMeasure(sharedID, in: host.canvas)
@@ -366,6 +327,8 @@ final class MeasureResizeAdmissionTests: XCTestCase {
             let sharedStart = CGPoint(x: sharedGrip.midX, y: sharedGrip.midY)
             XCTAssertTrue(try receives(installedPan, at: sharedStart, in: host.canvas))
             XCTAssertTrue(host.canvas.gestureRecognizerShouldBegin(installedPan))
+            var writes = 0
+            host.canvas.onChartChanged = { _ in writes += 1 }
             let accepted = MeasureResizePanFixture(point: sharedStart, coordinateView: host.canvas)
             send(accepted, to: host.canvas)
             let overlay = try XCTUnwrap(host.canvas.layer.sublayers?.first { $0.name == "measureResize.preview" })
@@ -380,13 +343,22 @@ final class MeasureResizeAdmissionTests: XCTestCase {
             accepted.simulatedState = .ended
             send(accepted, to: host.canvas)
             XCTAssertEqual(writes, 1)
-            XCTAssertFalse(host.canvas.chart.usesPaperMeasureLayout,
-                "A representable shared-boundary edit must retain ordinary legacy layout")
+            XCTAssertEqual(host.canvas.chart.usesPaperMeasureLayout, style == .simpleChordSheet,
+                "Simple must preserve its visible terminal extension; representable Rhythm keeps legacy width editing")
             let committed = try selectedMeasure(sharedID, in: host.canvas)
-            XCTAssertLessThan(committed.frame.width, shared.frame.width)
             XCTAssertEqual(committed.frame.minX, previewLeft, accuracy: 0.1)
             XCTAssertEqual(committed.frame.maxX, previewRight, accuracy: 0.1)
             XCTAssertEqual(host.canvas.chart.measures.map(\.id), original.measures.map(\.id))
+            for source in original.measures {
+                XCTAssertEqual(host.canvas.chart.measure(id: source.id)?.chordEvents, source.chordEvents)
+                XCTAssertEqual(host.canvas.chart.measure(id: source.id)?.authoringState, source.authoringState)
+            }
+            let reopened = try ChartPersistenceCoders.decoder.decode(Chart.self,
+                from: ChartPersistenceCoders.encoder.encode(host.canvas.chart))
+            XCTAssertEqual(reopened, host.canvas.chart)
+            let reopenedShared = try selectedMeasure(sharedID, in: reopened, pageSize: host.canvas.bounds.size)
+            XCTAssertEqual(reopenedShared.frame.minX, previewLeft, accuracy: 0.1)
+            XCTAssertEqual(reopenedShared.frame.maxX, previewRight, accuracy: 0.1)
             XCTAssertNil(overlay.superlayer)
         }
     }
@@ -518,47 +490,308 @@ final class MeasureResizeAdmissionTests: XCTestCase {
         XCTAssertNil(overlay.superlayer)
     }
 
-    func testOversizedLegacyOpenRightEdgeRefusesConversion() throws {
-        var original = Chart.blank(title: "Wide open legacy measure", measureCount: 1,
-            layoutStyle: .rhythmSectionSheet)
-        original.hasCompletedInitialSetup = true
-        original.systems[0].measures[0].authoringState = .open
-        XCTAssertEqual(original.measures[0].authoringState, .open)
-        let host = mount(original, documentWidth: 1_376)
-        defer { host.close() }
-        let id = original.measures[0].id
-        host.canvas.selectedMeasureID = id
-        let measure = try selectedMeasure(id, in: host.canvas)
-        XCTAssertGreaterThan(measure.frame.width, Measure.maximumManualLayoutWidth)
-        let page = LeadSheetPageLayoutEngine.pageLayout(for: original, pageSize: host.canvas.bounds.size)
-        let system = try XCTUnwrap(page.systems.first {
-            $0.measures.contains { $0.sourceMeasureID == id }
+    func testLegacyOpenTerminalShowsTrailingGripAndCommitsWithoutClosingOrReplacingItsSource() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            var original = Chart.blank(title: "Wide open source-backed measure", measureCount: 1, layoutStyle: style)
+            let id = original.measures[0].id
+            XCTAssertNotNil(original.appendRecognizedChordEvent(try ChordSymbolParser.parse("C7"),
+                rawInput: "C7", to: id, atFraction: 0,
+                sourceInkData: sourceDrawing(seed: 730).dataRepresentation()))
+            original.systems[0].measures[0].authoringState = .open
+            let page = LeadSheetPageLayoutEngine.pageLayout(for: original, pageSize: CGSize(width: 1_376, height: 1_400))
+            let system = try XCTUnwrap(page.systems.first { $0.measures.contains { $0.sourceMeasureID == id } })
+            let source = try XCTUnwrap(system.measures.first { $0.sourceMeasureID == id })
+            XCTAssertTrue(source.isOpen)
+            XCTAssertTrue(LeadSheetMeasureResizeGeometry.showsTrailingResizeHandle(for: source, in: system))
+            let context = RenderedEditContext(pageLayout: page, layoutStyle: style,
+                selection: RenderedEditSelectionState(selectedObjectID: .measure(id)), allowsSelectedMeasureMove: true)
+            XCTAssertTrue(MeasureRenderedEditHitTargetProvider().hitTargets(in: context).contains {
+                $0.objectID == .measure(id) && $0.action == .resizeRight
+            }, "The visible trailing grip and installed target provider must agree for an open source measure")
+            let displayed = try selectedMeasure(id, in: original, pageSize: CGSize(width: 1_376, height: 1_400))
+            try assertInwardPreviewCommitParity(original, documentWidth: 1_376, edge: .right,
+                requiresOversizedBody: style == .rhythmSectionSheet,
+                requiresPaperAdoption: displayed.frame.width > Measure.maximumManualLayoutWidth)
+        }
+    }
+
+    func testOversizedLegacyRowAdmitsANonterminalSelectedEdgeWithoutReplacingAnyMeasure() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            var original = try fixture(style: style, paper: false)
+            original.systems[0].measures[0].manualLayoutWidth = 140
+            original.systems[0].measures[1].manualLayoutWidth = 140
+            let pageSize = CGSize(width: 4_500, height: 1_400)
+            let page = LeadSheetPageLayoutEngine.pageLayout(for: original, pageSize: pageSize)
+            let id = original.measures[0].id
+            let system = try XCTUnwrap(page.systems.first { $0.measures.contains { $0.sourceMeasureID == id } })
+            XCTAssertNotEqual(system.measures.last?.sourceMeasureID, id)
+            XCTAssertTrue(try system.measures.compactMap(\.sourceMeasureID).contains {
+                try selectedMeasure($0, in: original, pageSize: pageSize).frame.width > Measure.maximumManualLayoutWidth
+            }, "The fixture must actually exercise the oversized-row fallback, not only an ordinary boundary")
+            try assertInwardPreviewCommitParity(original, documentWidth: pageSize.width, edge: .right,
+                requiresOversizedBody: false, requiresPaperAdoption: true)
+        }
+    }
+
+    func testFirstLeadingResizePreservesAnUnselectedEmptyOpenPeerAndAllInkThroughReopen() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            var original = try fixture(style: style, paper: false)
+            let peerID = original.measures[1].id
+            original.systems[0].measures[1].chordEvents = []
+            original.systems[0].measures[1].authoringState = .open
+            let rhythmicSource = sourceDrawing(seed: 740).dataRepresentation()
+            original.systems[0].measures[0].handwrittenRhythmicNotationData = rhythmicSource
+            original.systems[0].measures[0].handwrittenRhythmicNotationCoordinateSpace =
+                PersistentInkCoordinateSpace(width: 260, height: 80)
+            let page = LeadSheetPageLayoutEngine.pageLayout(for: original, pageSize: CGSize(width: 900, height: 1_400))
+            XCTAssertTrue(original.setPageHandwrittenNotationDrawing(sourceDrawing(seed: 741).dataRepresentation(),
+                coordinateSpace: LeadSheetPersistentInkCoordinateSpacePolicy.pageCoordinateSpace(for: page,
+                    relativeTo: LeadSheetActiveInkScope.pageWritingFrame(for: page))))
+            XCTAssertTrue(original.setPageHandwrittenHeaderDrawing(sourceDrawing(seed: 742).dataRepresentation(),
+                coordinateSpace: PersistentInkCoordinateSpace(size: page.header.handwrittenFrame.size)))
+            XCTAssertEqual(original.measure(id: peerID)?.authoringState, .open)
+            XCTAssertTrue(try XCTUnwrap(original.measure(id: peerID)).chordEvents.isEmpty)
+            try assertInwardPreviewCommitParity(original, documentWidth: 900, edge: .left,
+                requiresOversizedBody: false, requiresPaperAdoption: true)
+        }
+    }
+
+    func testUndercapLegacyCellsCanUseTheirAvailableNeighborRoomPastTheOldWidthCap() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            var original = Chart.blank(title: "Available shared-boundary room", measureCount: 2, layoutStyle: style)
+            let ids = original.measures.map(\.id)
+            for index in ids.indices {
+                XCTAssertNotNil(original.appendRecognizedChordEvent(try ChordSymbolParser.parse(index == 0 ? "C7" : "F7"),
+                    rawInput: index == 0 ? "C7" : "F7", to: ids[index], atFraction: 0,
+                    sourceInkData: sourceDrawing(seed: UInt32(760 + index)).dataRepresentation()))
+                // Two 800-point cells plus the first-row signature wrapped
+                // by four points. Use 790 so this is genuinely one shared row.
+                original.systems[0].measures[index].manualLayoutWidth = 790
+            }
+            let host = mount(original, documentWidth: 1_800)
+            defer { host.close() }
+            let id = ids[0]
+            host.canvas.selectedMeasureID = id
+            let first = try selectedMeasure(id, in: host.canvas)
+            let second = try selectedMeasure(ids[1], in: host.canvas)
+            let initialPage = LeadSheetPageLayoutEngine.pageLayout(for: original, pageSize: host.canvas.bounds.size)
+            let sharedRow = try XCTUnwrap(initialPage.systems.first {
+                $0.measures.contains { $0.sourceMeasureID == id }
+            })
+            XCTAssertEqual(sharedRow.measures.compactMap(\.sourceMeasureID), ids,
+                "Both sources must occupy this same visible row before testing available shared-boundary room")
+            XCTAssertEqual(first.frame.maxX, second.frame.minX, accuracy: 0.1)
+            XCTAssertEqual(first.frame.minY, second.frame.minY, accuracy: 0.1)
+            for frame in [first.frame, second.frame] {
+                XCTAssertLessThanOrEqual(frame.width, Measure.maximumManualLayoutWidth,
+                    "This fixture must begin below the retired threshold, unlike the oversized-baseline case")
+            }
+            let desiredWidth: CGFloat = 1_000
+            XCTAssertGreaterThan(desiredWidth, Measure.maximumManualLayoutWidth)
+            XCTAssertGreaterThan(first.frame.width + second.frame.width,
+                desiredWidth + Measure.minimumManualLayoutWidth + 20,
+                "The target must fit actual neighboring room without crossing the minimum boundary")
+            let delta = desiredWidth - first.frame.width
+            XCTAssertGreaterThan(delta, 0)
+            let grip = LeadSheetMeasureResizeGeometry.handleFrames(for: first).right
+            let start = CGPoint(x: grip.midX, y: grip.midY)
+            let installedPan = try measurePan(in: host.canvas)
+            XCTAssertTrue(try receives(installedPan, at: start, in: host.canvas))
+            XCTAssertTrue(host.canvas.gestureRecognizerShouldBegin(installedPan))
+            var writes = 0
+            host.canvas.onChartChanged = { _ in writes += 1 }
+            let event = MeasureResizePanFixture(point: CGPoint(x: start.x + delta, y: start.y),
+                coordinateView: host.canvas)
+            send(event, to: host.canvas)
+            let overlay = try XCTUnwrap(host.canvas.layer.sublayers?.first { $0.name == "measureResize.preview" })
+            let grips = Array(try XCTUnwrap(overlay.sublayers).suffix(2))
+            XCTAssertEqual(grips.count, 2)
+            event.simulatedState = .changed
+            send(event, to: host.canvas)
+            let previewLeft = grips[0].frame.midX
+            let previewRight = grips[1].frame.midX
+            XCTAssertEqual(previewRight - previewLeft, desiredWidth, accuracy: 0.1,
+                "Actual available room, rather than the old stored-width ceiling, must determine this preview")
+            XCTAssertEqual(writes, 0)
+            XCTAssertEqual(host.canvas.chart, original)
+            event.simulatedState = .ended
+            send(event, to: host.canvas)
+            XCTAssertEqual(writes, 1)
+            XCTAssertNil(overlay.superlayer)
+            let saved = host.canvas.chart
+            XCTAssertTrue(saved.usesPaperMeasureLayout)
+            XCTAssertEqual(saved.measures.map(\.id), ids)
+            XCTAssertEqual(saved.measures.count, 2)
+            let committed = try selectedMeasure(id, in: host.canvas)
+            let neighbor = try selectedMeasure(ids[1], in: host.canvas)
+            XCTAssertEqual(committed.frame.minX, previewLeft, accuracy: 0.1)
+            XCTAssertEqual(committed.frame.maxX, previewRight, accuracy: 0.1)
+            XCTAssertEqual(committed.frame.width, desiredWidth, accuracy: 0.1)
+            XCTAssertEqual(neighbor.frame.minX, committed.frame.maxX, accuracy: 0.1)
+            XCTAssertEqual(neighbor.frame.maxX, second.frame.maxX, accuracy: 0.1)
+            XCTAssertGreaterThanOrEqual(neighbor.frame.width, Measure.minimumManualLayoutWidth)
+            for source in original.measures {
+                XCTAssertEqual(saved.measure(id: source.id)?.chordEvents, source.chordEvents)
+                XCTAssertEqual(saved.measure(id: source.id)?.authoringState, source.authoringState)
+            }
+            let reopened = try ChartPersistenceCoders.decoder.decode(Chart.self,
+                from: ChartPersistenceCoders.encoder.encode(saved))
+            XCTAssertEqual(reopened, saved)
+            let reopenedFrame = try selectedMeasure(id, in: reopened, pageSize: host.canvas.bounds.size).frame
+            XCTAssertEqual(reopenedFrame.minX, committed.frame.minX, accuracy: 0.1)
+            XCTAssertEqual(reopenedFrame.maxX, committed.frame.maxX, accuracy: 0.1)
+            XCTAssertEqual(reopenedFrame.minY, committed.frame.minY, accuracy: 0.1)
+            XCTAssertEqual(reopenedFrame.height, committed.frame.height, accuracy: 0.1)
+        }
+    }
+
+    func testUntouchedPaperWritingLaneDoesNotAcquireMeasureSelectionOrResizeTargets() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            var original = Chart.blank(title: "Untouched writing lane", layoutStyle: style)
+            XCTAssertTrue(original.initializePaperWritingRows(count: 1))
+            let id = try XCTUnwrap(original.measures.first?.id)
+            let host = mount(original)
+            defer { host.close() }
+            host.canvas.selectedMeasureID = id
+            let page = LeadSheetPageLayoutEngine.pageLayout(for: original, pageSize: host.canvas.bounds.size)
+            let lane = try XCTUnwrap(page.systems.flatMap(\.measures).first { $0.sourceMeasureID == id })
+            XCTAssertTrue(lane.isOpen)
+            XCTAssertNil(lane.leadingBarline)
+            XCTAssertTrue(lane.isPaperWritingPlaceholder)
+            var virtualLane = lane
+            virtualLane.sourceMeasureID = nil
+            virtualLane.leadingBarline = .single
+            XCTAssertTrue(virtualLane.isPaperWritingPlaceholder,
+                "An unknown virtual source cannot become a real measure merely because it has a drawn edge")
+            let context = RenderedEditContext(pageLayout: page, layoutStyle: style,
+                selection: RenderedEditSelectionState(selectedObjectID: .measure(id)), allowsSelectedMeasureMove: true)
+            XCTAssertFalse(MeasureRenderedEditHitTargetProvider().hitTargets(in: context).contains {
+                $0.objectID == .measure(id) && [RenderedEditAction.select, .resizeLeft, .resizeRight].contains($0.action)
+            }, "An unmeasured writing lane must remain a writing target, not become a selectable phantom bar")
+            let displayed = try selectedMeasure(id, in: host.canvas)
+            let handles = LeadSheetMeasureResizeGeometry.handleFrames(for: displayed)
+            for grip in [handles.left, handles.right] {
+                XCTAssertFalse(try receives(measurePan(in: host.canvas),
+                    at: CGPoint(x: grip.midX, y: grip.midY), in: host.canvas))
+            }
+            XCTAssertEqual(host.canvas.chart, original)
+        }
+    }
+
+    func testReopenedExplicitOpenMeasureAdmitsASecondResizeWithoutCreatingOrClosingBars() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            var original = Chart.blank(title: "Repeated open-measure edits", measureCount: 1, layoutStyle: style)
+            let id = original.measures[0].id
+            XCTAssertNotNil(original.appendRecognizedChordEvent(try ChordSymbolParser.parse("C7"),
+                rawInput: "C7", to: id, atFraction: 0,
+                sourceInkData: sourceDrawing(seed: 770).dataRepresentation()))
+            original.systems[0].measures[0].authoringState = .open
+            let reopened = try assertInwardPreviewCommitParity(original, documentWidth: 1_376, edge: .left,
+                requiresOversizedBody: false, requiresPaperAdoption: true)
+            XCTAssertEqual(reopened.measures.map(\.id), [id])
+            XCTAssertEqual(reopened.measure(id: id)?.authoringState, .open)
+            let page = LeadSheetPageLayoutEngine.pageLayout(for: reopened,
+                pageSize: CGSize(width: 1_376, height: 1_400))
+            let explicitOpen = try XCTUnwrap(page.systems.flatMap(\.measures).first { $0.sourceMeasureID == id })
+            XCTAssertTrue(explicitOpen.isOpen)
+            XCTAssertNotNil(explicitOpen.leadingBarline)
+            XCTAssertFalse(explicitOpen.isPaperWritingPlaceholder,
+                "An explicitly bounded adopted open source measure is distinct from a fresh blank writing lane")
+            let context = RenderedEditContext(pageLayout: page, layoutStyle: style,
+                selection: RenderedEditSelectionState(selectedObjectID: .measure(id)), allowsSelectedMeasureMove: true)
+            let targets = MeasureRenderedEditHitTargetProvider().hitTargets(in: context).filter { $0.objectID == .measure(id) }
+            for action in [RenderedEditAction.select, .resizeLeft, .resizeRight] {
+                XCTAssertTrue(targets.contains { $0.action == action })
+            }
+            let resizedAgain = try assertInwardPreviewCommitParity(reopened, documentWidth: 1_376, edge: .right,
+                requiresOversizedBody: false, requiresPaperAdoption: true)
+            XCTAssertEqual(resizedAgain.measures.map(\.id), [id])
+            XCTAssertEqual(resizedAgain.measure(id: id)?.authoringState, .open)
+            XCTAssertEqual(resizedAgain.measure(id: id)?.chordEvents, original.measure(id: id)?.chordEvents)
+        }
+    }
+
+    func testAdoptedSimpleTrailingInsetPreservesVisibleBoundsReopenStyleRoundTripAndSplitRows() throws {
+        var chart = try fixture(style: .simpleChordSheet, paper: false)
+        let original = chart
+        let ids = chart.measures.map(\.id)
+        let pageSize = CGSize(width: 1_376, height: 1_400)
+        let legacy = LeadSheetPageLayoutEngine.pageLayout(for: chart, pageSize: pageSize)
+        let row = try XCTUnwrap(legacy.systems.first { $0.measures.contains { $0.sourceMeasureID == ids[0] } })
+        let paper = legacy.paperFrame(for: row)
+        let captured = try ids.map { try selectedMeasure($0, in: chart, pageSize: pageSize) }
+        let first = try XCTUnwrap(captured.first)
+        let last = try XCTUnwrap(captured.last)
+        let left = first.frame.minX, right = last.frame.maxX
+        XCTAssertEqual(right, paper.maxX - 15, accuracy: 0.1,
+            "The legacy Simple terminal edge must exercise its actual fifteen-point inset")
+        XCTAssertGreaterThan(right, left)
+        let positions = Dictionary(uniqueKeysWithValues: zip(ids, captured).map { id, measure in
+            let start = Double((measure.frame.minX - left) / (right - left))
+            let end = Double((measure.frame.maxX - left) / (right - left))
+            return (id, start...end)
         })
-        let sourceMeasure = try XCTUnwrap(system.measures.first { $0.sourceMeasureID == id })
-        XCTAssertTrue(sourceMeasure.isOpen)
-        XCTAssertFalse(LeadSheetMeasureResizeGeometry.showsTrailingResizeHandle(for: sourceMeasure, in: system),
-            "An oversized open legacy body must hide the grip whose edit cannot be committed")
-        let context = RenderedEditContext(pageLayout: page, layoutStyle: original.layoutStyle,
-            selection: RenderedEditSelectionState(selectedObjectID: .measure(id)),
-            allowsSelectedMeasureMove: true)
-        XCTAssertFalse(MeasureRenderedEditHitTargetProvider().hitTargets(in: context).contains {
-            $0.objectID == .measure(id) && $0.action == .resizeRight
-        }, "The target provider must agree with the visible trailing-grip policy")
-        let grip = LeadSheetMeasureResizeGeometry.handleFrames(for: measure).right
-        let start = CGPoint(x: grip.midX, y: grip.midY)
-        let installedPan = try measurePan(in: host.canvas)
-        XCTAssertFalse(try receives(installedPan, at: start, in: host.canvas))
-        XCTAssertFalse(host.canvas.gestureRecognizerShouldBegin(installedPan))
-        var writes = 0
-        host.canvas.onChartChanged = { _ in writes += 1 }
-        let event = MeasureResizePanFixture(point: start, coordinateView: host.canvas)
-        send(event, to: host.canvas)
-        event.point.x -= 40
-        event.simulatedState = .ended
-        send(event, to: host.canvas)
-        XCTAssertEqual(writes, 0)
-        XCTAssertEqual(host.canvas.chart, original)
-        XCTAssertFalse(host.canvas.layer.sublayers?.contains { $0.name == "measureResize.preview" } ?? false)
+        XCTAssertTrue(chart.adoptPaperMeasureLayout([positions], trailingInsetsByRow: [0: 15]))
+        XCTAssertTrue(chart.usesPaperMeasureLayout)
+        XCTAssertEqual(chart.systems.count, 1)
+        XCTAssertEqual(chart.systems[0].paperTrailingInset, 15)
+
+        func assertCapturedBounds(_ value: Chart) throws {
+            XCTAssertEqual(value.measures.map(\.id), ids)
+            for (id, before) in zip(ids, captured) {
+                let after = try selectedMeasure(id, in: value, pageSize: pageSize)
+                XCTAssertEqual(after.frame.minX, before.frame.minX, accuracy: 0.1)
+                XCTAssertEqual(after.frame.maxX, before.frame.maxX, accuracy: 0.1)
+                XCTAssertEqual(after.frame.minY, before.frame.minY, accuracy: 0.1)
+                XCTAssertEqual(after.staffFrame.minX, before.staffFrame.minX, accuracy: 0.1)
+                XCTAssertEqual(after.staffFrame.maxX, before.staffFrame.maxX, accuracy: 0.1)
+                XCTAssertEqual(after.staffFrame.minY, before.staffFrame.minY, accuracy: 0.1)
+                XCTAssertEqual(after.staffFrame.height, before.staffFrame.height, accuracy: 0.1)
+                XCTAssertEqual(after.trailingBarlineFrame.midX, before.trailingBarlineFrame.midX, accuracy: 0.1)
+                XCTAssertEqual(value.measure(id: id)?.chordEvents, original.measure(id: id)?.chordEvents)
+            }
+        }
+        try assertCapturedBounds(chart)
+        let encoded = try ChartPersistenceCoders.encoder.encode(chart)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let savedRows = try XCTUnwrap(object["systems"] as? [[String: Any]])
+        XCTAssertEqual((savedRows.first?["paperTrailingInset"] as? NSNumber)?.doubleValue, 15,
+            "The captured inset must be stored, not reconstructed from a current chart-style guess")
+        var reopened = try ChartPersistenceCoders.decoder.decode(Chart.self, from: encoded)
+        XCTAssertEqual(reopened, chart)
+        try assertCapturedBounds(reopened)
+
+        reopened.layoutStyle = .rhythmSectionSheet
+        XCTAssertEqual(reopened.systems[0].paperTrailingInset, 15)
+        reopened = try ChartPersistenceCoders.decoder.decode(Chart.self,
+            from: ChartPersistenceCoders.encoder.encode(reopened))
+        XCTAssertEqual(reopened.systems[0].paperTrailingInset, 15)
+        reopened.layoutStyle = .simpleChordSheet
+        try assertCapturedBounds(reopened)
+
+        XCTAssertTrue(reopened.insertSystemBreak(before: ids[1]))
+        XCTAssertEqual(reopened.systems.count, 2)
+        XCTAssertEqual(reopened.systems.map(\.paperTrailingInset), [15, 15],
+            "Splitting an adopted row must retain its saved trailing geometry on both descendants")
+        XCTAssertEqual(reopened.measures.map(\.id), ids)
+        for source in original.measures {
+            XCTAssertEqual(reopened.measure(id: source.id)?.chordEvents, source.chordEvents)
+        }
+        let splitSaved = try ChartPersistenceCoders.decoder.decode(Chart.self,
+            from: ChartPersistenceCoders.encoder.encode(reopened))
+        XCTAssertEqual(splitSaved, reopened)
+        let split = LeadSheetPageLayoutEngine.pageLayout(for: splitSaved, pageSize: pageSize)
+        let sourceRows = split.systems.filter { system in system.measures.contains { $0.sourceMeasureID != nil } }
+        XCTAssertEqual(sourceRows.count, 2)
+        for system in sourceRows {
+            let targetRight = split.paperFrame(for: system).maxX - 15
+            XCTAssertEqual(try XCTUnwrap(system.paperWritingFrame).maxX, targetRight, accuracy: 0.1)
+            let terminalID = try XCTUnwrap(system.measures.last?.sourceMeasureID)
+            let terminal = try selectedMeasure(terminalID, in: splitSaved, pageSize: pageSize)
+            XCTAssertEqual(terminal.frame.maxX, targetRight, accuracy: 0.1)
+            XCTAssertEqual(terminal.staffFrame.maxX, targetRight, accuracy: 0.1)
+            XCTAssertEqual(terminal.trailingBarlineFrame.midX, targetRight, accuracy: 0.1)
+        }
     }
 
     private func sourceDrawing(seed: UInt32) -> PKDrawing {
@@ -571,8 +804,9 @@ final class MeasureResizeAdmissionTests: XCTestCase {
             path: path, transform: .identity, mask: nil, randomSeed: seed)])
     }
 
+    @discardableResult
     private func assertInwardPreviewCommitParity(_ original: Chart, documentWidth: CGFloat,
-        edge: ActiveMeasureResizeDrag.Edge, requiresOversizedBody: Bool) throws {
+        edge: ActiveMeasureResizeDrag.Edge, requiresOversizedBody: Bool, requiresPaperAdoption: Bool = false) throws -> Chart {
         let host = mount(original, documentWidth: documentWidth)
         defer { host.close() }
         let id = original.measures[0].id
@@ -588,16 +822,19 @@ final class MeasureResizeAdmissionTests: XCTestCase {
         XCTAssertTrue(try receives(measurePan(in: host.canvas), at: start, in: host.canvas))
         var writes = 0
         host.canvas.onChartChanged = { _ in writes += 1 }
-        let event = MeasureResizePanFixture(point: start, coordinateView: host.canvas)
+        let delta: CGFloat = edge == .left ? 40 : -40
+        let current = CGPoint(x: start.x + delta, y: start.y)
+        XCTAssertFalse(handle.insetBy(dx: -12, dy: -10).contains(current),
+            "The pan must retain the contacted edge after Pencil motion leaves its grip")
+        let event = MeasureResizePanFixture(point: current, coordinateView: host.canvas)
         send(event, to: host.canvas)
         let overlay = try XCTUnwrap(host.canvas.layer.sublayers?.first {
             $0.name == "measureResize.preview"
         })
         let grips = Array(try XCTUnwrap(overlay.sublayers).suffix(2))
         XCTAssertEqual(grips.count, 2)
-        let delta: CGFloat = edge == .left ? 40 : -40
-        event.point.x += delta
-        event.movement.x = delta
+        // A recognizer's translation can reset at admission. The original
+        // Pencil contact, not its current hit position, owns all 40 points.
         event.simulatedState = .changed
         send(event, to: host.canvas)
         let previewLeft = grips[0].frame.midX
@@ -613,14 +850,25 @@ final class MeasureResizeAdmissionTests: XCTestCase {
         XCTAssertEqual(writes, 1)
         XCTAssertNil(overlay.superlayer)
         let saved = host.canvas.chart
+        if requiresPaperAdoption { XCTAssertTrue(saved.usesPaperMeasureLayout) }
         let committed = try selectedMeasure(id, in: host.canvas)
         XCTAssertEqual(committed.frame.minX, previewLeft, accuracy: 0.1)
         XCTAssertEqual(committed.frame.maxX, previewRight, accuracy: 0.1,
             "Release must save exactly the width and placement shown by the preview")
         XCTAssertEqual(saved.measures.map(\.id), original.measures.map(\.id))
+        XCTAssertEqual(saved.measures.count, original.measures.count)
         for source in original.measures {
-            XCTAssertEqual(saved.measure(id: source.id)?.chordEvents, source.chordEvents)
+            let retained = try XCTUnwrap(saved.measure(id: source.id))
+            XCTAssertEqual(retained.chordEvents, source.chordEvents)
+            XCTAssertEqual(retained.pitchedNoteEvents, source.pitchedNoteEvents)
+            XCTAssertEqual(retained.authoringState, source.authoringState)
+            XCTAssertEqual(retained.handwrittenRhythmicNotationData, source.handwrittenRhythmicNotationData)
+            XCTAssertEqual(retained.handwrittenRhythmicNotationCoordinateSpace, source.handwrittenRhythmicNotationCoordinateSpace)
         }
+        XCTAssertEqual(saved.pageHandwrittenNotationData, original.pageHandwrittenNotationData)
+        XCTAssertEqual(saved.pageHandwrittenNotationCoordinateSpace, original.pageHandwrittenNotationCoordinateSpace)
+        XCTAssertEqual(saved.pageHandwrittenHeaderData, original.pageHandwrittenHeaderData)
+        XCTAssertEqual(saved.pageHandwrittenHeaderCoordinateSpace, original.pageHandwrittenHeaderCoordinateSpace)
         let reopened = try ChartPersistenceCoders.decoder.decode(Chart.self,
             from: ChartPersistenceCoders.encoder.encode(saved))
         XCTAssertEqual(reopened, saved)
@@ -628,6 +876,7 @@ final class MeasureResizeAdmissionTests: XCTestCase {
         XCTAssertEqual(reopenedMeasure.frame.minX, previewLeft, accuracy: 0.1)
         XCTAssertEqual(reopenedMeasure.frame.maxX, previewRight, accuracy: 0.1,
             "The reopened chart must retain the committed preview geometry")
+        return reopened
     }
 
     private func fixture(style: ChartLayoutStyle, paper: Bool, secondPage: Bool = false) throws -> Chart {
@@ -643,7 +892,8 @@ final class MeasureResizeAdmissionTests: XCTestCase {
         for (index, id) in ids.enumerated() {
             let text = ["C7", "F7", "G7"][index % 3]
             _ = chart.appendRecognizedChordEvent(try ChordSymbolParser.parse(text),
-                rawInput: text, to: id, atFraction: 0)
+                rawInput: text, to: id, atFraction: 0,
+                sourceInkData: sourceDrawing(seed: UInt32(750 + index)).dataRepresentation())
         }
         if secondPage {
             let measures = chart.measures

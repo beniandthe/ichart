@@ -2,7 +2,7 @@
 
 Date: December 6, 2026. Owner: iChart Fix Docket.
 Base: accepted Build 239, `c11c1683f5c53a1356d48cb03a390e940310f5db`.
-Branch: `codex/system-spacing-default-20261206`. Candidate: 2.0.2 (240).
+Branch: `codex/system-spacing-default-20261206`. Historical candidate: 2.0.2 (240).
 
 ## Behavior
 
@@ -43,7 +43,12 @@ recorded separately; a preservation count does not prove visible registration.
 
 ## Verification state
 
-Implementation and focused gates are in progress. Required checks cover default
+The compact-default/direct-slider follow-up was implemented and installed as
+Build 240. Initial Custom spacing was accepted on 239; no separate explicit
+physical acceptance of the full 240 default/slider matrix is recorded. The old
+implementation-in-progress state is superseded. Final integrated 2.1 evidence
+remains pending under the [checklist](2.1-final-verification-checklist-20261209.md).
+Required checks cover default
 and explicit-value resolution, missing/null Codable data, unchanged raw storage,
 legacy staff-geometry recovery and ambiguity refusal, source ink preservation,
 manual breaks, PDF parity, direct real-app entry, no-op opening, Cancel/Apply and

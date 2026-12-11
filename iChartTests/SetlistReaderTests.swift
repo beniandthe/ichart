@@ -279,10 +279,17 @@ final class SetlistReaderTests: XCTestCase {
                 let search = try XCTUnwrap(descendants(window).compactMap { $0 as? IChartTypedUITextField }
                     .first { $0.accessibilityIdentifier == "setlists.search" && isVisible($0) })
                 XCTAssertEqual(search.bounds.height, 44, accuracy: 1)
+                XCTAssertGreaterThanOrEqual(search.bounds.height, 44,
+                    "The keyboard-only search body retains a complete 44-point target")
+                XCTAssertEqual(search.inputPolicy, .keyboardOnly)
+                XCTAssertNil(search.rightView)
+                XCTAssertEqual(search.rightViewMode, .never)
+                XCTAssertEqual(search.returnKeyType, .search)
+                XCTAssertNil(search.inputView, "Search uses the ordinary software keyboard, not a handwriting input view")
                 for mode in [search.keyboardModeButton, search.scribbleModeButton] {
-                    XCTAssertTrue(isVisible(mode))
-                    XCTAssertGreaterThanOrEqual(mode.bounds.width, 44)
-                    XCTAssertTrue(search.bounds.contains(mode.convert(mode.bounds, to: search)))
+                    XCTAssertNil(mode.window, "Keyboard-only search must not attach retired input-mode buttons")
+                    XCTAssertFalse(mode.isDescendant(of: search))
+                    XCTAssertFalse(isVisible(mode))
                 }
             }
             XCTAssertTrue(descendants(window).compactMap { $0 as? UINavigationBar }.filter(isVisible).isEmpty,

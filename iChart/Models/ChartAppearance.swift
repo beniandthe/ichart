@@ -767,13 +767,38 @@ enum LeadSheetBarlineMetrics {
 /// measure indexes. Unfinished empty paper targets are writing capacity.
 enum ChartMeasureNumberDisplay {
     static let defaultValue = false
+    static let legacyInterval = 1
+    static let preferredNewInterval = 4
+    static let maximumLabelOrdinal = 1_000
+    static let intervalRange = 1...1_000
+
+    /// Retain positive saved preferences exactly, including historical values
+    /// beyond the current entry range. Resolution caps them without migration.
+    static func normalizedInterval(_ value: Int?) -> Int? {
+        guard let value, value > 0 else { return nil }
+        return value
+    }
+
+    static func validatedInterval(_ value: Int?) -> Int? {
+        guard let value, intervalRange.contains(value) else { return nil }
+        return value
+    }
+
+    /// Labels mark interval multiples (4, 8, 12...), with no label on measure
+    /// one. The display ceiling never truncates the chart or its ordinal map.
+    static func isLabelEligible(ordinal: Int, interval: Int) -> Bool {
+        guard ordinal > 1, ordinal <= maximumLabelOrdinal,
+              validatedInterval(interval) != nil else { return false }
+        return ordinal % interval == 0
+    }
 
     static func numbers(in chart: Chart) -> [UUID: Int] {
         var result: [UUID: Int] = [:]
         for measure in chart.measures {
             guard result[measure.id] == nil,
                   isNumberable(measure,
-                    isPaperWritingPlaceholder: chart.usesPaperMeasureLayout && measure.authoringState == .open)
+                    isPaperWritingPlaceholder: chart.usesPaperMeasureLayout && measure.authoringState == .open
+                        && measure.paperLayout?.leadingBarline == nil)
             else { continue }
             result[measure.id] = result.count + 1
         }

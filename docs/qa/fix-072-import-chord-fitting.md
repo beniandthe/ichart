@@ -1,5 +1,13 @@
 # FIX-072 imported chord fitting
 
+## Confirmed overflow contract — December 9, 2026
+
+After available-space fitting, every valid imported chord still renders and
+can be saved even when overlap remains. Any warning stays nonblocking; the user
+can resize measures afterward. Preserve source PDF, chord semantics, manual
+choices and original ink. The [final checklist](2.1-final-verification-checklist-20261209.md)
+requires integrated evidence; no new passing result or install is claimed here.
+
 Target: iChart 2.1, local Build 244. Base:
 `c8f7fd529f5555fb254f3b913989a5731df8be22`, including the accepted Build 243
 chord controls and their documentation closure. Actual task checkout:

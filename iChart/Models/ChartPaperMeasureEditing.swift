@@ -221,7 +221,9 @@ extension Chart {
 
     /// Capture existing displayed rows before the first free measure move.
     @discardableResult
-    mutating func adoptPaperMeasureLayout(_ rows: [[UUID: ClosedRange<Double>]]) -> Bool {
+    mutating func adoptPaperMeasureLayout(
+        _ rows: [[UUID: ClosedRange<Double>]], trailingInsetsByRow: [Int: Double] = [:]
+    ) -> Bool {
         guard !rows.isEmpty else { return false }
         let source = Dictionary(uniqueKeysWithValues: measures.map { ($0.id, $0) })
         let supplied = rows.flatMap { $0.keys }
@@ -252,7 +254,9 @@ extension Chart {
                 spacingMode: template?.spacingMode ?? .automatic,
                 lineBreakRule: rowIndex == 0 ? .automatic : .forced,
                 startsNewPage: systemID == template?.id && template?.startsNewPage == true,
-                measures: rowMeasures)
+                measures: rowMeasures,
+                usesImportedFullRowWidth: template?.usesImportedFullRowWidth,
+                paperTrailingInset: trailingInsetsByRow[rowIndex] ?? template?.paperTrailingInset)
         }
         renumberPaperMeasures()
         updatedAt = .now
@@ -518,11 +522,24 @@ extension Chart {
         })
     }
 
+    /// A resize preserves every existing row peer, including empty open
+    /// sources. Filtering those peers is appropriate for other workflows, but
+    /// would otherwise discard their IDs when applying a resize proposal.
+    func paperMeasureResizePositions(for measureID: UUID) -> [UUID: PaperMeasureLayout]? {
+        guard usesPaperMeasureLayout, let location = measureLocation(id: measureID) else { return nil }
+        let row = systems[location.systemIndex].measures
+        guard Set(row.map(\.id)).count == row.count,
+              row.allSatisfy({ $0.paperLayout?.isValid == true }) else { return nil }
+        return Dictionary(uniqueKeysWithValues: row.compactMap { measure in
+            measure.paperLayout.map { (measure.id, $0) }
+        })
+    }
+
     @discardableResult
     mutating func resizePaperMeasure(_ id: UUID, startFraction start: Double, endFraction end: Double) -> Bool {
         guard usesPaperMeasureLayout, start.isFinite, end.isFinite,
               let location = measureLocation(id: id),
-              let positions = paperMeasureMovePositions(for: id),
+              let positions = paperMeasureResizePositions(for: id),
               let proposed = PaperMeasureResizeProposal.positions(resizing: id,
                   startFraction: start, endFraction: end, among: positions) else { return false }
         let row = location.systemIndex
@@ -725,7 +742,9 @@ extension Chart {
                 spacingMode: template?.spacingMode ?? .automatic,
                 lineBreakRule: row == 0 ? .automatic : .forced,
                 startsNewPage: template?.startsNewPage ?? false,
-                measures: rowMeasures.isEmpty ? [paperOpenMeasure(inRow: row, start: 0, end: 1)] : rowMeasures)
+                measures: rowMeasures.isEmpty ? [paperOpenMeasure(inRow: row, start: 0, end: 1)] : rowMeasures,
+                usesImportedFullRowWidth: template?.usesImportedFullRowWidth,
+                paperTrailingInset: template?.paperTrailingInset)
         }
         renumberPaperMeasures()
     }
@@ -796,7 +815,10 @@ extension Chart {
                 index: row, spacingMode: .automatic, lineBreakRule: row == 0 ? .automatic : .forced,
                 startsNewPage: offset == 0 && oldSystems[lower].startsNewPage,
                 measures: packedPaperMeasures(ids.compactMap { source[$0] }, row: row,
-                    widths: Array(repeating: 1, count: ids.count)))
+                    widths: Array(repeating: 1, count: ids.count)),
+                paperTrailingInset: oldSystems.first(where: { system in
+                    system.measures.contains(where: { $0.id == ids.first })
+                })?.paperTrailingInset)
         }
         systems.replaceSubrange(lower...upper, with: replacement)
         renumberPaperMeasures()
@@ -829,7 +851,8 @@ extension Chart {
             widths: Array(repeating: 1, count: left.count))
         systems.insert(ChartSystem(id: UUID(), index: row + 1, spacingMode: .automatic,
             lineBreakRule: .forced, measures: packedPaperMeasures(right, row: row + 1,
-                widths: Array(repeating: 1, count: right.count))), at: row + 1)
+                widths: Array(repeating: 1, count: right.count)),
+            paperTrailingInset: systems[row].paperTrailingInset), at: row + 1)
         renumberPaperMeasures()
         updatedAt = .now
         return true

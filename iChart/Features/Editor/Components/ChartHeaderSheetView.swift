@@ -43,7 +43,7 @@ struct ChartHeaderSheetView: View {
                     ])
                     .accessibilityIdentifier("header-sheet-instruction")
                     if chart.pageHandwrittenHeaderData != nil {
-                        Text("Your handwritten header stays saved. Choose Handwritten in Header to show it again. Convert to Text starts from Handwritten and opens a separate review before changing these fields.")
+                        Text("Your handwritten header stays saved. Choose Handwritten in Header to show it again.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("header-sheet-saved-handwriting-note")
@@ -100,7 +100,7 @@ struct ChartHeaderSheetView: View {
                 }
             }
         }
-        .presentationDetents([.large])
+        .modifier(HeaderSheetPageSizing())
     }
 
     private func headerTextField(
@@ -148,5 +148,21 @@ struct ChartHeaderSheetView: View {
     private func normalizedText(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+/// Header inputs keep the page-sized presentation used on iOS 17. Automatic
+/// sheet sizing changed to a floating form on newer systems, which can recenter
+/// as the native Keyboard/Scribble input host changes its available area.
+struct HeaderSheetPageSizing: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content
+                .presentationSizing(.page)
+                .presentationDetents([.large])
+        } else {
+            content.presentationDetents([.large])
+        }
     }
 }

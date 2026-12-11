@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// Actual, out-of-process screens in a disposable Simulator. The existing
 /// PDF fixture has its own saved-chart/PDF namespace. Setlists created here
@@ -10,6 +11,228 @@ final class KeyboardOnlyInputUITests: XCTestCase {
     private let fixtureTitles = ["Simple Sheet UI Fixture", "Rhythm Section UI Fixture"]
 
     override func setUpWithError() throws { continueAfterFailure = false }
+
+    @MainActor
+    func testAppTouchEditMenuCopyPasteRoutesOwnedTitleToChordDraftInBothStyles() async throws {
+        try await exerciseAppTouchClipboardRouting()
+    }
+
+    @MainActor
+    private func exerciseAppTouchClipboardRouting() async throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("App clipboard routing checks require the disposable Simulator fixture.")
+        #else
+        // This lane is authorized only in the root-owned disposable QA
+        // Simulator. Do not read or snapshot unknown prior clipboard data.
+        // Cleanup removes only our still-unchanged last owned clipboard.
+        let pasteboard = UIPasteboard.general
+        var cleanupChange: Int?
+        defer {
+            if let cleanupChange, pasteboard.changeCount == cleanupChange {
+                pasteboard.items = []
+            }
+        }
+        for style in styles {
+            let sourceToken = "source" + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8)).lowercased()
+            let poisonToken = "poison-" + UUID().uuidString
+            let destinationToken = "destination" + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8)).lowercased()
+            let app = try fixtureApplication(pdf: true)
+            app.launch()
+            defer { app.terminate() }
+            openPDFReview(in: app)
+            app.buttons["pdf.editable-chart.style-\(style)"].tap()
+
+            // Use the real dual-policy title field as the source and the
+            // actual keyboard-only chord inspector as a separate destination.
+            app.buttons["pdf.editable-chart.rename"].tap()
+            let source = app.textFields["pdf.editable-chart.title"]
+            XCTAssertTrue(source.waitForExistence(timeout: 5))
+            try modeButton("Keyboard", for: source, in: app).tap()
+            try replaceText(source, with: sourceToken, in: app)
+            XCTAssertEqual(source.value as? String, sourceToken,
+                "App-dispatched typing must reach the source before Copy")
+
+            let beforePoison = pasteboard.changeCount
+            pasteboard.setItems([["public.utf8-plain-text": poisonToken]], options: [
+                .localOnly: true, .expirationDate: Date().addingTimeInterval(120)
+            ])
+            let poisonChange = pasteboard.changeCount
+            let poisoned = poisonChange > beforePoison
+            XCTAssertTrue(poisoned, "The test must write a fresh local-only poison clipboard before app Copy")
+            guard poisoned else { return }
+            cleanupChange = poisonChange
+            try tapEditableBodyTrailingEdge(source, in: app)
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 4))
+            try touchSelectOwnedText(source, in: app)
+            try nativeEditMenuAction("Copy", in: app).tap()
+            let copyChanged = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                pasteboard.changeCount > poisonChange
+            }, object: nil)
+            await fulfillment(of: [copyChanged], timeout: 5)
+            let observedAppCopy = pasteboard.changeCount > poisonChange
+            XCTAssertTrue(observedAppCopy, "The actual app Copy must replace our poison clipboard before any payload read")
+            guard observedAppCopy else { return }
+            let ownedCopyChange = pasteboard.changeCount
+            let copiedOwnedSource = await readOwnedAppCopy(pasteboard, expectedToken: sourceToken,
+                expectedChange: ownedCopyChange)
+            XCTAssertTrue(copiedOwnedSource,
+                "App Copy must replace the poison clipboard with this run's complete source token")
+            guard copiedOwnedSource else { return }
+            cleanupChange = ownedCopyChange
+            XCTAssertEqual(source.value as? String, sourceToken, "Copy must not change its source field")
+            // Return follows the title's normal submit route and commits its
+            // local draft; no test callback sets focus or updates a binding.
+            app.typeText("\n")
+            let titleClosed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                !source.exists
+            }, object: nil)
+            await fulfillment(of: [titleClosed], timeout: 4)
+            XCTAssertFalse(source.exists)
+
+            app.buttons["pdf.editable-chart.select-measure.1"].tap()
+            let destination = app.textFields["pdf.editable-chart.measure.1"]
+            XCTAssertTrue(destination.waitForExistence(timeout: 5))
+            try replaceText(destination, with: destinationToken, in: app)
+            XCTAssertEqual(destination.value as? String, destinationToken,
+                "App-dispatched typing must reach the distinct destination before Paste")
+            assertReviewSaveDisabled(in: app)
+            try touchSelectOwnedText(destination, in: app)
+            // Fail before dispatching Paste if another producer has replaced
+            // the clipboard. Unknown prior/external text must never be pasted.
+            let stillOwned = pasteboard.changeCount == ownedCopyChange
+            XCTAssertTrue(stillOwned, "Paste requires the unchanged clipboard owned by this exact app Copy")
+            guard stillOwned else { return }
+            try nativeEditMenuAction("Paste", in: app).tap()
+            let pasted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                destination.exists && destination.value as? String == sourceToken
+            }, object: nil)
+            await fulfillment(of: [pasted], timeout: 5)
+            XCTAssertEqual(destination.value as? String, sourceToken,
+                "App Paste must replace the complete destination selection, not append or restore stale clipboard text")
+            assertReviewSaveDisabled(in: app)
+            app.buttons["pdf.editable-chart.done-editing"].tap()
+            let inspectorClosed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                !destination.exists
+            }, object: nil)
+            await fulfillment(of: [inspectorClosed], timeout: 4)
+            XCTAssertFalse(destination.exists)
+            app.buttons["pdf.editable-chart.select-measure.1"].tap()
+            XCTAssertTrue(destination.waitForExistence(timeout: 5))
+            XCTAssertEqual(destination.value as? String, sourceToken,
+                "Closing and reopening the actual inspector must retain the pasted binding draft")
+            app.buttons["pdf.editable-chart.rename"].tap()
+            XCTAssertTrue(source.waitForExistence(timeout: 5))
+            XCTAssertEqual(source.value as? String, sourceToken,
+                "The separate source binding must remain unchanged after destination Paste")
+        }
+        #endif
+    }
+
+    @MainActor
+    private func readOwnedAppCopy(_ pasteboard: UIPasteboard, expectedToken: String,
+        expectedChange: Int) async -> Bool {
+        // UIKit's public SDK marks UIPasteboard NS_SWIFT_SENDABLE. The read
+        // can wait for paste consent, so keep it off the XCTest/UI main actor.
+        // Only this test-owned, newly observed Copy count may start a read.
+        guard pasteboard.changeCount == expectedChange else { return false }
+        let read = OwnedClipboardRead()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let before = pasteboard.changeCount
+            let matches = before == expectedChange && pasteboard.string == expectedToken
+            let after = pasteboard.changeCount
+            read.complete(.init(before: before, after: after, matches: matches))
+        }
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let deadline = Date().addingTimeInterval(8)
+        var consented = false
+        while Date() < deadline && !Task.isCancelled {
+            if let result = read.result {
+                return result.matches && result.before == expectedChange && result.after == expectedChange
+                    && pasteboard.changeCount == expectedChange
+            }
+            guard pasteboard.changeCount == expectedChange else { return false }
+            let alerts = springboard.alerts.allElementsBoundByIndex.filter(\.exists)
+            if !alerts.isEmpty {
+                guard alerts.count == 1 else {
+                    XCTFail("Only one known clipboard-read permission dialog is allowed after this test-owned Copy")
+                    return false
+                }
+                let alert = alerts[0]
+                let expected = "\"iChartClarityUI-Runner\" would like to paste from \"iChart\""
+                let labels = [alert.label] + alert.staticTexts.allElementsBoundByIndex.map(\.label)
+                let knownTitle = labels.contains { normalizedPermissionText($0) == expected }
+                let allow = alert.buttons.matching(NSPredicate(format: "label == %@", "Allow Paste"))
+                let deny = alert.buttons.matching(NSPredicate(format: "label IN %@",
+                    ["Don’t Allow Paste", "Don't Allow Paste"]))
+                guard knownTitle else {
+                    XCTFail("Clipboard consent is allowed only for the exact UI Runner reading its owned iChart Copy")
+                    return false
+                }
+                if !consented {
+                    guard alert.buttons.count == 2, allow.count == 1, deny.count == 1,
+                          allow.firstMatch.isHittable, pasteboard.changeCount == expectedChange else {
+                        XCTFail("The known clipboard permission dialog must expose its exact two-button shape")
+                        return false
+                    }
+                    consented = true
+                    allow.firstMatch.tap()
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        // Do not await an uncancellable synchronous OS read on timeout. A late
+        // completion has no UI callback and can never dispatch app Paste.
+        return false
+    }
+
+    private func normalizedPermissionText(_ text: String) -> String {
+        text.replacingOccurrences(of: "“", with: "\"")
+            .replacingOccurrences(of: "”", with: "\"")
+            .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    @MainActor
+    private func touchSelectOwnedText(_ field: XCUIElement, in app: XCUIApplication) throws {
+        XCTAssertTrue(field.isHittable)
+        // The owned source/destination are short, single native words. A
+        // body double tap performs real word selection and opens its edit
+        // menu, unlike a long press that can only reposition the caret.
+        try editableBodyCoordinate(field, in: app, fraction: 0.2).doubleTap()
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.nativeEditMenuCandidates("Select All", in: app).count == 1
+                || self.nativeEditMenuCandidates("Copy", in: app).count == 1
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 4), .completed,
+            "Native text selection must expose its actual edit menu")
+        let all = nativeEditMenuCandidates("Select All", in: app)
+        XCTAssertLessThanOrEqual(all.count, 1)
+        if let action = all.first { action.tap() }
+        // When the single word is already the complete selected value, UIKit
+        // may offer Copy without Select All. The exact full-copy payload and
+        // exact destination replacement oracles still reject partial ranges.
+        // This touch path never falls back to keyboard shortcuts.
+    }
+
+    @MainActor
+    private func nativeEditMenuCandidates(_ title: String, in app: XCUIApplication) -> [XCUIElement] {
+        let menuItems = app.menuItems.matching(NSPredicate(format: "label == %@", title))
+            .allElementsBoundByIndex.filter(\.isHittable)
+        if !menuItems.isEmpty { return menuItems }
+        return app.buttons.matching(NSPredicate(format: "label == %@", title))
+            .allElementsBoundByIndex.filter(\.isHittable)
+    }
+
+    @MainActor
+    private func nativeEditMenuAction(_ title: String, in app: XCUIApplication) throws -> XCUIElement {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.nativeEditMenuCandidates(title, in: app).count == 1
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 4), .completed,
+            "The real native edit menu must expose exactly one reachable \(title) action")
+        let matches = nativeEditMenuCandidates(title, in: app)
+        XCTAssertEqual(matches.count, 1)
+        return try XCTUnwrap(matches.first)
+    }
 
     @MainActor
     func testPDFKeyboardEntryAndSavedChordCorrectionInBothStyles() throws {
@@ -109,6 +332,112 @@ final class KeyboardOnlyInputUITests: XCTestCase {
                 XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
                 try selectFirstSavedChord(expected: "G7", in: app)
                 attach(app, name: "\(style) native Chart Key \(reopening ? "saved reopen" : "selection") changes C7 to G7")
+            }
+        }
+    }
+
+    @MainActor
+    func testPitchPickerFortyFourPointVerticalEdgesOpenExactMenusInBothStyles() throws {
+        // Use a fresh isolated saved conversion for every target/edge. These
+        // are real app taps around the native AX button's center, not direct
+        // accessibility activation or a substituted 52-point parent-cell box.
+        for style in styles {
+            for target in ["chart-pitch-chart-key", "chart-pitch-instrument"] {
+                for offset: CGFloat in [-21.5, 21.5] {
+                    let app = try fixtureApplication(pdf: true)
+                    app.launch()
+                    defer { app.terminate() }
+                    openPDFReview(in: app)
+                    let styleChoice = app.buttons["pdf.editable-chart.style-\(style)"]
+                    XCTAssertTrue(styleChoice.waitForExistence(timeout: 5))
+                    styleChoice.tap()
+                    XCTAssertEqual(styleChoice.value as? String, "Selected")
+                    app.buttons["pdf.editable-chart.select-measure.1"].tap()
+                    let chordInput = app.textFields["pdf.editable-chart.measure.1"]
+                    XCTAssertTrue(chordInput.waitForExistence(timeout: 5))
+                    try replaceText(chordInput, with: "C7", in: app)
+                    app.buttons["pdf.editable-chart.done-editing"].tap()
+                    waitForKeyboardDismissal(in: app)
+                    XCTAssertTrue(app.buttons["pdf.editable-chart.save"].isEnabled)
+                    app.buttons["pdf.editable-chart.save"].tap()
+                    XCTAssertTrue(app.buttons["Exit Chart"].waitForExistence(timeout: 20))
+                    try selectFirstSavedChord(expected: "C7", in: app)
+
+                    let settings = app.buttons["editor-document-settings"]
+                    XCTAssertTrue(settings.isHittable)
+                    settings.tap()
+                    let list = app.descendants(matching: .any)
+                        .matching(identifier: "chart-settings-list").firstMatch
+                    XCTAssertTrue(list.waitForExistence(timeout: 5))
+                    let pitch = app.buttons["document-settings-key"]
+                    for _ in 0..<5 {
+                        if pitch.exists && pitch.isHittable { break }
+                        list.swipeUp()
+                    }
+                    XCTAssertTrue(pitch.exists && pitch.isHittable)
+                    pitch.tap()
+                    XCTAssertTrue(app.navigationBars["Key & Transposition"].waitForExistence(timeout: 5))
+                    let key = app.buttons["chart-pitch-chart-key"]
+                    let instrument = app.buttons["chart-pitch-instrument"]
+                    XCTAssertTrue(key.waitForExistence(timeout: 5))
+                    XCTAssertTrue(instrument.waitForExistence(timeout: 5))
+                    XCTAssertTrue(key.isHittable && instrument.isHittable)
+                    XCTAssertTrue(key.isEnabled && instrument.isEnabled)
+                    let originalKey = try XCTUnwrap(key.value as? String)
+                    let originalInstrument = try XCTUnwrap(instrument.value as? String)
+                    XCTAssertEqual(originalKey, "C Major")
+                    XCTAssertEqual(originalInstrument, "Concert (No transpose)")
+                    let picker = app.buttons[target]
+                    let frame = picker.frame
+                    XCTAssertGreaterThanOrEqual(frame.width, 44)
+                    let point = CGPoint(x: frame.midX, y: frame.midY + offset)
+                    // A clipped edge is a failure, never clamped into the face.
+                    XCTAssertTrue(app.frame.insetBy(dx: 1, dy: 1).contains(point))
+                    let currentOptionTitle = target == "chart-pitch-chart-key"
+                        ? "C Major" : "Concert (No transpose)"
+                    let alternateOptionTitle = target == "chart-pitch-chart-key"
+                        ? "G Major" : "Bb Horn (+M2)"
+                    let alternateOption = app.buttons[alternateOptionTitle].firstMatch
+                    XCTAssertFalse(alternateOption.exists,
+                        "Every edge begins with a newly opened pitch sheet and no native menu")
+                    let geometry = XCTAttachment(string: "style=\(style) target=\(target) "
+                        + "offsetY=\(offset) buttonFrame=\(frame) point=\(point) appFrame=\(app.frame)")
+                    geometry.name = "Actual native picker 44-point vertical edge geometry"
+                    geometry.lifetime = .keepAlways
+                    add(geometry)
+                    picker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                        .withOffset(CGVector(dx: 0, dy: offset)).tap()
+                    // No center fallback: this exact edge must open its menu.
+                    let currentOption = app.buttons[currentOptionTitle].firstMatch
+                    let menuOpened = alternateOption.waitForExistence(timeout: 5)
+                    attach(app, name: "\(style) \(target) vertical edge \(offset) dispatched menuOpened=\(menuOpened)")
+                    XCTAssertTrue(menuOpened,
+                        "The exact native \(target) menu must open from offset \(offset)")
+                    XCTAssertTrue(currentOption.waitForExistence(timeout: 5))
+                    XCTAssertTrue(alternateOption.isHittable && currentOption.isHittable)
+                    XCTAssertTrue(alternateOption.isEnabled && currentOption.isEnabled)
+                    currentOption.tap()
+                    let unchanged = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                        !alternateOption.exists && key.exists && instrument.exists
+                            && key.value as? String == originalKey
+                            && instrument.value as? String == originalInstrument
+                    }, object: nil)
+                    XCTAssertEqual(XCTWaiter.wait(for: [unchanged], timeout: 5), .completed,
+                        "Selecting the current native option must dismiss the menu without changing pitch values")
+                    let close = app.buttons["chart-pitch-close"]
+                    XCTAssertTrue(close.isHittable)
+                    close.tap()
+                    let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                        !app.navigationBars["Key & Transposition"].exists && settings.isHittable
+                    }, object: nil)
+                    XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+                    try selectFirstSavedChord(expected: "C7", in: app)
+                    app.buttons["Exit Chart"].tap()
+                    XCTAssertTrue(savedChart(in: app).waitForExistence(timeout: 10))
+                    app.buttons["PDFs"].tap()
+                    XCTAssertTrue(app.buttons["Open \(pdfTitle)"].waitForExistence(timeout: 10),
+                        "The original synthetic PDF remains reachable after the unchanged picker selection")
+                }
             }
         }
     }
@@ -333,6 +662,25 @@ final class KeyboardOnlyInputUITests: XCTestCase {
             assertEmpty(credit)
             app.navigationBars["Header"].buttons["Cancel"].tap()
 
+            // Header keeps its two explicit input modes after retiring OCR.
+            app.buttons["editor-document-settings"].tap()
+            let handwrittenEntry = app.buttons["document-settings-header-handwritten"]
+            XCTAssertTrue(handwrittenEntry.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["document-settings-header-undo-conversion"].exists)
+            handwrittenEntry.tap()
+            let handwrittenMode = app.buttons["editor-header-mode-handwritten"]
+            let typedMode = app.buttons["editor-header-mode-typed"]
+            XCTAssertTrue(handwrittenMode.waitForExistence(timeout: 5))
+            XCTAssertTrue(handwrittenMode.isSelected)
+            XCTAssertTrue(typedMode.isEnabled && handwrittenMode.isEnabled)
+            XCTAssertFalse(app.buttons["editor-header-convert-to-text"].exists)
+            XCTAssertFalse(app.buttons["Convert to Text"].exists)
+            typedMode.tap()
+            XCTAssertTrue(app.navigationBars["Header"].waitForExistence(timeout: 5))
+            XCTAssertTrue(credit.exists)
+            assertEmpty(credit)
+            app.navigationBars["Header"].buttons["Cancel"].tap()
+
             let textTool = app.buttons["editor-sidebar-text"]
             XCTAssertTrue(textTool.waitForExistence(timeout: 5))
             textTool.tap()
@@ -532,12 +880,43 @@ final class KeyboardOnlyInputUITests: XCTestCase {
     private func replaceText(_ field: XCUIElement, with text: String, in app: XCUIApplication) throws {
         XCTAssertTrue(field.isHittable)
         let previous = try XCTUnwrap(field.value as? String)
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        try tapEditableBodyTrailingEdge(field, in: app)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 4))
         app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count))
         assertEmpty(field)
         app.typeText(text)
         XCTAssertEqual(field.value as? String, text)
+    }
+
+    @MainActor
+    private func tapEditableBodyTrailingEdge(_ field: XCUIElement, in app: XCUIApplication) throws {
+        try editableBodyCoordinate(field, in: app, fraction: 0.95).tap()
+    }
+
+    @MainActor
+    private func editableBodyCoordinate(_ field: XCUIElement, in app: XCUIApplication,
+        fraction: CGFloat) throws -> XCUICoordinate {
+        let frame = field.frame
+        let modeControls = app.buttons.matching(NSPredicate(format: "label IN %@", ["Keyboard", "Scribble"]))
+            .allElementsBoundByIndex.filter { $0.isHittable && $0.frame.intersects(frame) }
+        // The dual-mode title's native field frame includes its rightView.
+        // A 95%-of-field tap can hit Scribble after Keyboard was selected.
+        // Use the actual public mode-button frames to stop inside editable
+        // text; keyboard-only controls retain their ordinary trailing tap.
+        let bodyMaxX = min(frame.maxX, modeControls.map { $0.frame.minX }.min() ?? frame.maxX)
+        let bodyWidth = bodyMaxX - frame.minX
+        let point = CGPoint(x: min(bodyMaxX - 8, frame.minX + bodyWidth * fraction), y: frame.midY)
+        let safelyInsideBody = frame.insetBy(dx: 4, dy: 4).contains(point) && bodyWidth > 16
+            && modeControls.allSatisfy { !$0.frame.insetBy(dx: -2, dy: -2).contains(point) }
+        XCTAssertTrue(safelyInsideBody, "The typing fixture must tap the editable body, outside every input-mode control")
+        guard safelyInsideBody else {
+            attach(app, name: "Editable text body and mode-control tap admission")
+            throw NSError(domain: "KeyboardOnlyInputUITests", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "No safe editable body tap point exists"])
+        }
+        return field.coordinate(withNormalizedOffset: CGVector(
+            dx: (point.x - frame.minX) / frame.width,
+            dy: (point.y - frame.minY) / frame.height))
     }
 
     @MainActor
@@ -675,5 +1054,27 @@ final class KeyboardOnlyInputUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+/// Carries only the owned comparison and counts across the background read.
+/// No clipboard payload is retained, printed, attached or delivered to UI.
+private final class OwnedClipboardRead: @unchecked Sendable {
+    struct Result: Sendable {
+        let before: Int
+        let after: Int
+        let matches: Bool
+    }
+    private let lock = NSLock()
+    private var completed: Result?
+    var result: Result? {
+        lock.lock()
+        defer { lock.unlock() }
+        return completed
+    }
+    func complete(_ result: Result) {
+        lock.lock()
+        completed = result
+        lock.unlock()
     }
 }

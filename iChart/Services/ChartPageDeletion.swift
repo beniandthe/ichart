@@ -81,11 +81,7 @@ enum ChartPageDeletionPolicy {
         guard selectedPageIndices.count < pageIndices.count else {
             return blocked("Keep at least one page in the chart.")
         }
-        if let reason = displacedArtifactReason(in: fresh.pageLayout) { return blocked(reason) }
         let removed = Set(selectedPageIndices.flatMap { beforeOwnership[$0] ?? [] })
-        guard removed.count < chart.measures.count else {
-            return blocked("Keep a page with at least one measure in the chart.")
-        }
         guard var candidate = contentCandidate(chart, layout: fresh.pageLayout,
             selected: selectedPageIndices, removed: removed) else {
             return blocked("The remaining pages do not have safe measure ownership.")
@@ -122,11 +118,12 @@ enum ChartPageDeletionPolicy {
               validationReason(candidate, pageSize: review.pageSize) == nil else {
             return blocked("The remaining content needs another layout check. No pages were deleted.")
         }
-        if let reason = displacedArtifactReason(in: target) { return blocked(reason) }
         let numbers = selectedPageIndices.sorted().map { String($0 + 1) }.joined(separator: ", ")
         let noun = selectedPageIndices.count == 1 ? "page" : "pages"
+        let ownershipNoun = selectedPageIndices.count == 1 ? "page's" : "pages'"
         let remainingNoun = target.pages.count == 1 ? "page" : "pages"
-        let text = "Delete \(noun) \(numbers)? All music, text and ink on the selected \(noun) will be removed. "
+        let text = "Delete \(noun) \(numbers)? The selected \(ownershipNoun) measures and items attached to those measures will be removed. "
+            + "Page ink on the selected \(noun) will be removed. "
             + "The chart title, credits, style and handwritten header are kept. "
             + "The remaining content will close up into \(target.pages.count) \(remainingNoun)."
         return ChartPageDeletionAssessment(plan: ChartPageDeletionPlan(chartSnapshot: chart,
@@ -193,17 +190,34 @@ enum ChartPageDeletionPolicy {
                     startsNewPage: firstOnPage && retainedPageCount > 0,
                     measures: rowMeasures,
                     usesImportedFullRowWidth: ids.allSatisfy { owners[$0]?.usesImportedFullRowWidth == true }
-                        ? true : nil))
+                        ? true : nil, paperTrailingInset: template.paperTrailingInset))
                 firstOnPage = false
             }
-            if !firstOnPage { retainedPageCount += 1 }
+            if firstOnPage {
+                // Retained ink-only paper is still a page. Give it a neutral
+                // open writing region instead of requiring original music to
+                // survive or fabricating a closed/rendered measure.
+                let defaults = original.layoutStyle.profile.measureDefaults
+                let blank = Measure(id: UUID(), index: 1, meterOverride: nil,
+                    beatGridPreset: defaults.beatGridPreset, barlineAfter: .single,
+                    chordEvents: [], cueTextIDs: [], roadmapObjectIDs: [], authoringState: .open)
+                systems.append(ChartSystem(id: UUID(), index: systems.count,
+                    spacingMode: defaults.systemSpacingMode,
+                    lineBreakRule: systems.isEmpty ? .automatic : .forced,
+                    startsNewPage: retainedPageCount > 0, measures: [blank]))
+            }
+            retainedPageCount += 1
         }
         guard !systems.isEmpty else { return nil }
         var candidate = original
         candidate.systems = systems
         let retainedIDs = Set(candidate.measures.map(\.id))
-        guard candidate.measures.map(\.id) == measures.filter { retainedIDs.contains($0.id) }.map(\.id),
-              retainedIDs.count + removed.count == measures.count else { return nil }
+        let originalIDs = Set(measures.map(\.id))
+        let retainedOriginalIDs = retainedIDs.intersection(originalIDs)
+        let neutralIDs = retainedIDs.subtracting(originalIDs)
+        guard candidate.measures.map(\.id).filter(originalIDs.contains)
+                == measures.filter({ retainedOriginalIDs.contains($0.id) }).map(\.id),
+              retainedOriginalIDs.count + removed.count == measures.count else { return nil }
         let newOwners = Dictionary(uniqueKeysWithValues: systems.flatMap { row in row.measures.map { ($0.id, row.id) } })
         candidate.sectionLabels = original.sectionLabels.compactMap { value in
             guard let systemID = newOwners[value.anchorMeasureID] else { return nil }
@@ -237,12 +251,13 @@ enum ChartPageDeletionPolicy {
         let cueIDs = Set(candidate.cueTexts.map(\.id))
         let oldKeys = Chart.effectiveKeysByMeasureID(in: original.systems,
             documentKey: original.documentKey, keyChanges: original.keyChanges)
-        guard let first = candidate.measures.first, let firstKey = oldKeys[first.id] else { return nil }
+        guard let first = candidate.measures.first,
+              let firstKey = oldKeys[first.id] ?? (neutralIDs.contains(first.id) ? original.documentKey : nil) else { return nil }
         candidate.documentKey = firstKey
         let oldMeters = Dictionary(uniqueKeysWithValues: measures.map {
             ($0.id, $0.resolvedMeter(defaultMeter: original.defaultMeter))
         })
-        guard let firstMeter = oldMeters[first.id] else { return nil }
+        guard let firstMeter = oldMeters[first.id] ?? (neutralIDs.contains(first.id) ? original.defaultMeter : nil) else { return nil }
         candidate.defaultMeter = firstMeter
         candidate.keyChanges = []
         candidate.timeSignatureChanges = []
@@ -254,7 +269,8 @@ enum ChartPageDeletionPolicy {
         for row in candidate.systems.indices {
             for cell in candidate.systems[row].measures.indices {
                 var measure = candidate.systems[row].measures[cell]
-                guard let key = oldKeys[measure.id], let meter = oldMeters[measure.id] else { return nil }
+                guard let key = oldKeys[measure.id] ?? (neutralIDs.contains(measure.id) ? original.documentKey : nil),
+                      let meter = oldMeters[measure.id] ?? (neutralIDs.contains(measure.id) ? original.defaultMeter : nil) else { return nil }
                 if key != activeKey {
                     let previous = original.keyChanges.first { $0.measureID == measure.id && $0.key == key }
                     candidate.keyChanges.append(previous ?? KeyChange(id: measure.id, measureID: measure.id, key: key))
@@ -366,33 +382,6 @@ enum ChartPageDeletionPolicy {
         }
         guard ordered == chart.measures.map(\.id), Set(ordered).count == ordered.count else { return nil }
         return result
-    }
-
-    private static func displacedArtifactReason(in layout: LeadSheetPageLayout) -> String? {
-        let pageBySystem = Dictionary(uniqueKeysWithValues: layout.pages.flatMap { page in
-            page.systemIDs.map { ($0, page.frame) }
-        })
-        for row in layout.systems {
-            guard let page = pageBySystem[row.id] else {
-                return "A text or form marking has an unknown page. No pages were deleted."
-            }
-            // Ending spans have one segment per row. A multi-page range is
-            // valid; an individual segment displaced off its own page is not.
-            var frames = row.endingLayouts.map(\.occupiedFrame)
-            frames += row.roadmapMarkerLayouts.map {
-                $0.frame.union(LeadSheetRoadmapMarkerLabelGeometry.labelFrame(for: $0))
-            }
-            if row.sectionText != nil, let frame = row.sectionTextFrame { frames.append(frame) }
-            if row.roadmapText != nil, let frame = row.roadmapTextFrame { frames.append(frame) }
-            frames += row.measures.flatMap { $0.cueTextLayouts.map(\.frame) }
-            for frame in frames {
-                guard valid(frame), frame.minY >= page.minY - 0.01,
-                      frame.maxY <= page.maxY + 0.01 else {
-                    return "A text or form marking crosses onto another page. Move it back onto its measure's page before deleting pages."
-                }
-            }
-        }
-        return nil
     }
 
     private static func geometryMatches(_ lhs: LeadSheetPageLayout, _ rhs: LeadSheetPageLayout) -> Bool {

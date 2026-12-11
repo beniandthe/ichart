@@ -99,7 +99,8 @@ final class PaperMeasureLayoutTests: XCTestCase {
         let axis = try XCTUnwrap(system.paperWritingFrame)
         XCTAssertGreaterThan(system.measures[0].staffFrame.minX, axis.minX)
         XCTAssertNil(system.measures[1].explicitPaperLeadingBarline(after: system.measures[0]))
-        XCTAssertTrue(system.measures[1].isPaperWritingPlaceholder)
+        XCTAssertFalse(system.measures[1].isPaperWritingPlaceholder,
+            "An explicit opening boundary makes this a real open measure with editing handles; the shared boundary still paints once")
         XCTAssertEqual(system.measures[1].staffFrame.maxX, axis.maxX, accuracy: 0.001)
     }
 }

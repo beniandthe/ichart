@@ -11,6 +11,32 @@ final class ChordInkRecognizerTests: XCTestCase {
 
     private let recognizer = ChordInkRecognizer()
 
+    func testCompactSlashBassContoursKeepTheirNativeMeaning() throws {
+        // Reproduce the completed-chord sizes used by compact and full Rhythm
+        // lanes without normalizing the reader or changing the saved source.
+        for name in ["GSlashBCaptured01", "BFlatSlashDCaptured02"] {
+            let fixture = try InkFixtureLoader.load(name, file: #filePath)
+            let bounds = InkBounds.enclosing(fixture.strokes.map(\.bounds))
+            let heights = name == "GSlashBCaptured01" ? [32.0, 38.4] : [37.0, bounds.height]
+            for height in heights {
+                let scale = height / bounds.height
+                let strokes = fixture.strokes.map { stroke in
+                    InkStroke(points: stroke.points.map {
+                        InkPoint(x: 120 + ($0.x - bounds.minX) * scale,
+                            y: 64 + ($0.y - bounds.minY) * scale, timeOffset: $0.timeOffset)
+                    }, creationTimeOffset: stroke.creationTimeOffset)
+                }
+                let base = recognizer.recognize(strokes: strokes)
+                let maximum = ChordInkMaximumTrustRecognizer().recognize(strokes: strokes)
+                let clusters = StrokeClusterer().indexedClusters(strokes)
+                let details = "\(name), height=\(height), sourceCounts=\(clusters.map { $0.originalIndexes.count }), "
+                    + "base=\(base.match?.displayText ?? "nil"), maximum=\(maximum.match?.displayText ?? "nil")"
+                XCTAssertEqual(base.match?.displayText, fixture.expectedDisplayText, details)
+                XCTAssertEqual(maximum.match?.displayText, fixture.expectedDisplayText, details)
+            }
+        }
+    }
+
     func testIllegalCompleteReadsAreNotScoredChordCandidates() {
         let candidates = ["Cñ7", "J", "C?", "1"].map {
             ChordInkCandidate(text: $0, confidence: 5, glyphCandidates: [])

@@ -110,7 +110,11 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
         let first = app.buttons["pdf.editable-chart.select-measure.1"]
         let save = app.buttons["pdf.editable-chart.save"]
         waitForEnabled(save, false)
-        XCTAssertTrue((first.value as? String)?.contains("Check chords") == true)
+        let unresolvedValue = first.value as? String ?? ""
+        XCTAssertTrue(unresolvedValue.contains("Bbmaj7 Bm?"),
+            "The populated measure must retain the unresolved source text: \(unresolvedValue)")
+        XCTAssertTrue(unresolvedValue.contains("Chord 2 isn't recognized."),
+            "The measure must expose its specific unresolved-chord issue: \(unresolvedValue)")
         attach(app, name: "Narrow Simple populated chart with unresolved measure and disabled Save")
 
         // The small warning is painted on the chart. The complete native
@@ -132,7 +136,11 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
         finishMeasureEditing(in: app)
         waitForEnabled(save, true)
         let corrected = app.buttons["pdf.editable-chart.select-measure.1"]
-        XCTAssertFalse((corrected.value as? String)?.contains("Check chords") == true)
+        let correctedValue = corrected.value as? String ?? ""
+        XCTAssertFalse(correctedValue.contains("Chord 2 isn't recognized."),
+            "Correcting the chord must clear the specific issue: \(correctedValue)")
+        XCTAssertFalse(correctedValue.contains("Bm?"))
+        XCTAssertTrue(correctedValue.contains("Bb△7"))
         XCTAssertTrue((corrected.value as? String)?.contains("B-△7") == true)
         attach(app, name: "Narrow Rhythm corrected chart removes its issue marker and enables Save")
 

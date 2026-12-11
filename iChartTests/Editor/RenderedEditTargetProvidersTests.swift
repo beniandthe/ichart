@@ -593,15 +593,11 @@ final class RenderedEditTargetProvidersTests: XCTestCase {
                     XCTAssertNil(router.dragTarget(at: right, in: unselected))
                     let selected = RenderedEditContext(pageLayout: page, layoutStyle: style,
                         selection: RenderedEditSelectionState(selectedObjectID: .measure(ids[index])))
-                    if paper || index > 0 {
-                        let target = try XCTUnwrap(router.dragTarget(at: left, in: selected))
-                        XCTAssertEqual(target.objectID, .measure(ids[index]))
-                        XCTAssertEqual(target.action, .resizeLeft)
-                        XCTAssertEqual(target.priority, .selectedObjectResizeHandle)
-                        XCTAssertEqual(target.mutationRisk, .visual)
-                    } else {
-                        XCTAssertNil(router.dragTarget(at: left, in: selected))
-                    }
+                    let leadingTarget = try XCTUnwrap(router.dragTarget(at: left, in: selected))
+                    XCTAssertEqual(leadingTarget.objectID, .measure(ids[index]))
+                    XCTAssertEqual(leadingTarget.action, .resizeLeft)
+                    XCTAssertEqual(leadingTarget.priority, .selectedObjectResizeHandle)
+                    XCTAssertEqual(leadingTarget.mutationRisk, .visual)
                     let target = try XCTUnwrap(router.dragTarget(at: right, in: selected))
                     XCTAssertEqual(target.objectID, .measure(ids[index]))
                     XCTAssertEqual(target.action, .resizeRight)

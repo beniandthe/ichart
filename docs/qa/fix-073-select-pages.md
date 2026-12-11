@@ -1,8 +1,19 @@
 # FIX-073 — Select pages, delete and confirm
 
+## Confirmed populated-page contract — December 9, 2026
+
+Pages remain selectable/deletable regardless of ink, symbols, endings or other
+artifacts. Population does not disqualify a selected page. Every deletion needs
+confirmation; selection/Cancel/Close changes nothing. Preserve surviving source
+and existing at-least-one-page/stale-plan protections. Remove obsolete unused-
+trailing-only deletion code and population-refusal leftovers. Do not silently
+drop unrelated retained ink. Latest cleanup/results are pending under the
+[final checklist](2.1-final-verification-checklist-20261209.md). Build 247 selective deletion
+and Build 248 controls were accepted historically; no new install is authorized.
+
 Recorded December 7, 2026. Target normal iChart 2.1 (247). The selected-page
-source and focused automated checks passed. Physical iPad acceptance remains
-open; the signed artifact and installation have separate private receipts.
+source and focused automated checks passed; selective deletion was later
+accepted on Build 247. Those are historical receipts, not the latest gate.
 
 The user rejected Build 246's trailing-unused-only interaction. The requested
 flow is **Delete Pages → tap pages to select → Delete → confirm**. The installed
@@ -40,9 +51,10 @@ page-count subtraction. Actual resulting layout is the source of truth.
 Page Free Ink, chord draft archives, measure ink, converted marks and Restore
 Ink sources need explicit ownership and remapping. Remove only selected-page
 content; keep retained ink and its recoverable sources aligned with their
-surviving measures/chords/pages. Unknown archives, invalid geometry and
-ambiguous boundary-crossing ink must refuse the mutation with a specific
-reason. They are not an excuse to silently drop retained handwriting.
+surviving measures/chords/pages. The former refusal policy for unknown or
+boundary-crossing selected-page contents is superseded: population must not
+block confirmed deletion. Preserve surviving handwriting/source under the
+reviewed batch instead of silently dropping unrelated retained content.
 
 Use the existing explicit live-canvas preparation only for page management.
 Do not add a new stop to ordinary Write & Render, Free Ink or saving. The menu,

@@ -358,7 +358,7 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
         XCTAssertTrue(status.isEnabled)
         let statusFrame = status.frame(in: mounted.window)
         XCTAssertTrue(mounted.window.bounds.insetBy(dx: -1, dy: -1).contains(statusFrame),
-            "The actionable uncertainty status must fit within the 820-point iPad viewport")
+            "The actionable uncertainty status must fit within the actual iPad scene viewport")
         mounted.window.layoutIfNeeded()
         let canvasFrameAfter = mounted.canvas.convert(mounted.canvas.bounds, to: mounted.window)
         XCTAssertEqual(canvasFrameAfter.minX, canvasFrameBefore.minX, accuracy: 0.01)
@@ -1451,7 +1451,7 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
     }
 
     private func assertBlockedEndingRecovery(manual: Bool) async throws {
-        let pageSize = CGSize(width: 820, height: 1_180)
+        let pageSize = fixtureViewport(in: try fixtureScene())
         var chart = Chart.draft(title: "Disposable ending review", layoutStyle: .rhythmSectionSheet)
         chart.completeInitialSetup(title: chart.title, key: .cMajor,
             meter: Meter(numerator: 4, denominator: 4), staffStyle: .fiveLine, startingMeasureCount: 2)
@@ -1663,7 +1663,8 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
         chart.completeInitialSetup(title: chart.title, key: .cMajor,
             meter: Meter(numerator: 4, denominator: 4), staffStyle: .fiveLine, startingMeasureCount: 1)
         _ = chart.setPageHandwrittenChordDrawing(landscapeSourceDrawing().dataRepresentation())
-        return try await mount(manual: true, viewport: CGSize(width: 1_180, height: 820), initialChart: chart)
+        let viewport = fixtureViewport(in: try fixtureScene(), landscape: true)
+        return try await mount(manual: true, viewport: viewport, initialChart: chart)
     }
 
     private func openLandscapeReview(in mounted: Mounted) async throws -> [IChartTypedUITextField] {
@@ -2265,11 +2266,28 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
         add(attachment)
     }
 
-    private func mount(manual: Bool, viewport: CGSize = CGSize(width: 820, height: 1_180),
+    /// These workflow fixtures exercise the actual device scene. A different
+    /// simulator changes the covered dimensions; no 820-point result is inferred.
+    private func fixtureScene() throws -> UIWindowScene {
+        try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+    }
+
+    private func fixtureViewport(in scene: UIWindowScene, landscape: Bool = false) -> CGSize {
+        let size = scene.coordinateSpace.bounds.size
+        let shortSide = min(size.width, size.height)
+        let longSide = max(size.width, size.height)
+        return landscape ? CGSize(width: longSide, height: shortSide)
+            : CGSize(width: shortSide, height: longSide)
+    }
+
+    private func mount(manual: Bool, viewport requestedViewport: CGSize? = nil,
         sourceDrawing: PKDrawing? = nil, repository: ChartRepository? = nil, initialChart: Chart? = nil,
         initialCanvasMode: EditorCanvasMode = .chordEntry,
         freezesRecognition: Bool = true, dynamicTypeSize: DynamicTypeSize? = nil,
         coordinatorOverride: ((ChordInkDraftRenderCoordinator) -> Void)? = nil) async throws -> Mounted {
+        let scene = try fixtureScene()
+        let viewport = requestedViewport ?? fixtureViewport(in: scene)
         let key = ChordInkWorkflowSettings.manualRenderWithPreviewKey
         let previous = UserDefaults.standard.object(forKey: key)
         UserDefaults.standard.set(manual, forKey: key)
@@ -2316,8 +2334,6 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
                 }
             }
         }
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive })
         let previousOrientation = scene.effectiveGeometry.interfaceOrientation
         let previousWindow = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)

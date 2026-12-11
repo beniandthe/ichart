@@ -47,15 +47,17 @@ struct ChartPitchSettingsSheetView: View {
                 }
 
                 Section {
-                    Picker("Instrument", selection: Binding(
-                        get: { chart.defaultTranspositionView },
-                        set: selectInstrument
-                    )) {
-                        ForEach(TranspositionView.instrumentOptions) { view in
-                            Text("\(view.displayText) (\(view.intervalDisplayText))").tag(view)
+                    pitchMenu("Instrument", value: "\(chart.defaultTranspositionView.displayText) (\(chart.defaultTranspositionView.intervalDisplayText))") {
+                        Picker("Instrument", selection: Binding(
+                            get: { chart.defaultTranspositionView },
+                            set: selectInstrument
+                        )) {
+                            ForEach(TranspositionView.instrumentOptions) { view in
+                                Text("\(view.displayText) (\(view.intervalDisplayText))").tag(view)
+                            }
                         }
+                        .pickerStyle(.inline)
                     }
-                    .pickerStyle(.menu)
                     .accessibilityIdentifier("chart-pitch-instrument")
                     .accessibilityValue("\(chart.defaultTranspositionView.displayText) (\(chart.defaultTranspositionView.intervalDisplayText))")
                     .disabled(!chart.hasCompletedInitialSetup)
@@ -91,12 +93,14 @@ struct ChartPitchSettingsSheetView: View {
                 Section {
                     pitchAction("Up Half Step", identifier: "chart-pitch-transpose-up") { shiftChords(by: 1) }
                     pitchAction("Down Half Step", identifier: "chart-pitch-transpose-down") { shiftChords(by: -1) }
-                    Picker("Interval to Apply", selection: $intervalToApply) {
-                        ForEach(1...11, id: \.self) { semitones in
-                            Text(Chart.intervalDisplayText(forNormalizedSemitones: semitones)).tag(semitones)
+                    pitchMenu("Interval to Apply", value: Chart.intervalDisplayText(forNormalizedSemitones: intervalToApply)) {
+                        Picker("Interval to Apply", selection: $intervalToApply) {
+                            ForEach(1...11, id: \.self) { semitones in
+                                Text(Chart.intervalDisplayText(forNormalizedSemitones: semitones)).tag(semitones)
+                            }
                         }
+                        .pickerStyle(.inline)
                     }
-                    .pickerStyle(.menu)
                     .accessibilityIdentifier("chart-pitch-interval")
                     pitchAction("Apply Interval", identifier: "chart-pitch-apply-interval") {
                         applyInterval(intervalToApply)
@@ -180,21 +184,62 @@ struct ChartPitchSettingsSheetView: View {
     }
 
     private func keyPicker(_ title: String, identifier: String, selection: Binding<DocumentKey>) -> some View {
-        Picker(selection: selection) {
-            Section("Major") {
-                ForEach(DocumentKey.standardMajorKeys) { key in
-                    Text(key.titleDisplayText).tag(key)
+        pitchMenu(title, value: selection.wrappedValue.titleDisplayText) {
+            Picker(title, selection: selection) {
+                Section("Major") {
+                    ForEach(DocumentKey.standardMajorKeys) { key in
+                        Text(key.titleDisplayText).tag(key)
+                    }
+                }
+                Section("Minor") {
+                    ForEach(DocumentKey.standardMinorKeys) { key in
+                        Text(key.titleDisplayText).tag(key)
+                    }
                 }
             }
-            Section("Minor") {
-                ForEach(DocumentKey.standardMinorKeys) { key in
-                    Text(key.titleDisplayText).tag(key)
-                }
-            }
-        } label: {
-            Text(title)
-                .accessibilityIdentifier(identifier)
+            .pickerStyle(.inline)
         }
-        .pickerStyle(.menu)
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// A menu Picker in a Form exposes only its small intrinsic value button.
+    /// Give the complete labeled row a real minimum touch target instead.
+    private func pitchMenu<Options: View>(_ title: String, value: String,
+        @ViewBuilder options: () -> Options) -> some View {
+        Menu(content: options) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(title)
+                        .foregroundStyle(.primary)
+                        .fixedSize()
+                    Spacer(minLength: 8)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(value).fixedSize()
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.footnote)
+                    }
+                    .foregroundStyle(.tint)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(value)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.footnote)
+                    }
+                    .foregroundStyle(.tint)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
     }
 }

@@ -1,3 +1,218 @@
+**Reader follow-up — R23:** the current native focused run passed **6 actual / 6 passed / 0 failed / 0 skipped**, including both unchanged original blockers, complete-reader controls and sparse-contour safety. The earlier R22 full portable run failed one existing trusted-wrong-read check; that negative result remains recorded. The current repair addresses both connected geometry rules without changing confidence or trust thresholds.
+
+**Local combined verification passed — R23:** full native **4,625 total / 4,489 passed / 0 failed / 136 skipped**, and full portable **2,558 total / 2,462 passed / 0 failed / 96 skipped**, both with unchanged source and verified R23 frozen identity. Both original strict reader cases and the existing no-trusted-wrong perturbation oracle pass. Four runtime warnings match R21 (two view-update publishing, two telemetry QoS); this is not a warning-free or physical-device claim.
+
+See [the concise reader follow-up](2.1-reader-blockers-20261210.md) for exact sources, retained failures and outcomes. This prior body is preserved byte-for-byte. No physical iPad install, Git delivery or release action is claimed.
+
+---
+
+**Latest full native — R21:** **4,621 actual / 4,483 passed / 2 failed / 136 skipped**. Source remained unchanged and the frozen identity verified. The only failures are the two retained compact Rhythm reader cases; all six required retained UI/native cases passed, with none missing or skipped.
+
+**Current full portable:** 2,554 actual / 2,458 passed / 0 failed / 96 skipped. The actual 320-point AX5 settings case also passed in both styles.
+
+**Current R21 real-app UI:** the menu-edge XCTest passed all eight source-defined conditions, and the separate Chart Key transposition/save/reopen XCTest passed in both styles. Each receipt is **1 actual / 1 passed / 0 failed / 0 skipped**, with unchanged source and frozen identity verified; these are two separately executed methods, not a rerun of the earlier UI29 suite.
+
+**Not an all-green release handoff.** The agreed numbering, page-ink, input and control repairs pass their current native checks; the two strict compact Rhythm reader failures remain unresolved. Keep reader implementation unchanged pending explicit scope direction. No iPad install, commit/push or release action was performed.
+
+See the [December 10 verification report](2.1-final-verification-results-20261210.md) for source pins, named outcomes, prior failed attempts and evidence limits. The dated body below is preserved byte-for-byte and is historical where this current result supersedes it.
+
+---
+
+# December 9, 2026 — Final agreed 2.1 corrections; no install
+
+**December 9 combined verification update:** the agreed source changes and cleanup
+are integrated. Verification ran; the overall gate remains **FAILED**. See the
+[exact results and open findings](2.1-final-verification-results-20261209.md). No iPad install,
+commit, release handoff or production operation occurred. Earlier statuses below
+are retained history and do not supersede that result.
+
+## Final agreed corrections — December 9, 2026
+
+**Current contract; integration and final combined results PENDING. No install.**
+The user authorized the agreed corrections, superseded-code cleanup and final
+combined 2.1 verification. Earlier passes certify their own source/policy only.
+
+- Numbers: one **Show every [N] measures** field, whole integers **1–1000**,
+  Off/On and per-chart Cancel/Apply. No interval preset/Custom buttons. N=4 shows
+  **4, 8, 12…**; never label 0/1. Only displayed ordinals through **1000** are
+  numbered; this does not cap chart length, creation or import.
+- Remove crowded-label omission and extra chart/page/obstacle/ink suppression.
+  Keep requested labels at their owning bar without moving music or source ink.
+- Imported chords still render/save when fitting leaves overlap. Any warning
+  is nonblocking; users can resize measures afterward.
+- Populated pages remain selectable/deletable regardless of ink, symbols or
+  artifacts. Every deletion requires confirmation; Cancel changes nothing.
+- Remove special legacy resize restrictions. Use clear real page/neighbor
+  boundaries, retaining preview/commit agreement, musical content and ink.
+- Restore dormant **My Handwriting** availability to its original behavior;
+  preserve the original product gate. This does not enable the parked feature.
+
+Header conversion is already removed from source with earlier scoped removal
+checks passed; Typed/Handwritten editing, storage and source ink remain. Build
+251 alignment/readback acceptance covers the older numbering policy, not these
+corrections. Settings/Engraving have source/scoped evidence, not recorded complete
+physical acceptance. Compact-default spacing was implemented/installed as Build
+240; its full physical matrix has no separate explicit acceptance recorded.
+
+Current verification is on-screen keyboard, touch selection/edit menus and
+intended Pencil behavior. No external/Command-shortcut work, API recognition or
+FIX-081 neatness is reopened. Retain the six native AX/settings/guidance findings.
+The authoritative current contract and pending gates are in the
+[final combined checklist](2.1-final-verification-checklist-20261209.md).
+All superseded policy descriptions and receipts below are dated history.
+
+**Input-scope correction — December 9, 2026:** the user never requested an
+external physical keyboard or Command-key shortcuts. Current 2.1 verification
+covers the iPad's on-screen keyboard, touch selection/edit menus, and Apple
+Pencil where intended. Earlier shortcut probes are out-of-scope diagnostic
+history: retain their failed receipts without calling them passed or treating
+them as release requirements, blockers or retest requests. The six separate
+hosted accessibility/settings/guidance findings remain explicit. No other
+feature or parked lane is reopened by this correction.
+
+The earlier user instruction, now applied in source, removes **only handwritten Header → Convert to
+Text (FIX-080)** and keeps everything else. Typed/Handwritten Header editing,
+saved values/header storage and original source ink remain protected. Conversion
+retirement and earlier scoped removal checks passed; the new final gate remains
+pending. No final combined pass,
+commit or release handoff is claimed.
+
+FIX-081 handwriting neatness and API recognition remain parked with their
+private research preserved. Accepted editing, Quick Actions and numbering stay
+in scope. The six legacy hosted accessibility/settings/guidance findings remain
+separate from conversion withdrawal. Historical failed Command-key probes are
+out of scope and impose no current 2.1 blocker or retest requirement.
+
+Pre-removal evidence is retained: corrected regular/narrow Quick Actions and
+maximum-text UI checks passed 3/3; the later native run passed 55/56 cases,
+including all 16 typed-input cases, with one incorrect native tap fixture still
+awaiting its corrected run. Earlier failed gates remain visible. These receipts
+do not certify the post-removal candidate. See
+[the current closeout](2.1-final-closeout-20261209.md) and
+[the 2.1 docket](ichart-2.1-docket.md).
+
+All Header conversion scope and receipts below describe historical pre-removal
+work unless explicitly superseded by the current decision above.
+
+---
+
+# December 9 — Earlier pre-removal Header/input phase
+
+The user explicitly parked **FIX-081 handwriting neatness outside 2.1**. Its
+private prototype and research remain preserved and unintegrated. Neatness is
+not a completion prerequisite for this release and no further experiment is
+part of the current work.
+
+Private **2.1 (251)** is installed. Quick Actions is accepted in both styles,
+and the Build 251 numbering alignment retest is accepted in both styles.
+Both reopened charts kept On/every-four; independent saved-data copies
+preserved complete layouts, chords and original ink. See
+[the current 2.1 docket and scoped Build 251 readback](ichart-2.1-docket.md#build-251-physical-acceptance-and-saved-data-verification--december-9).
+Earlier Build 250/pending entries below describe historical phases.
+
+FIX-074 and FIX-076 through FIX-080 are source implemented with prior scoped
+combined checks. Current work, **underway and not passed**, is real-handwriting
+Header conversion/correction/Cancel/Apply/Undo/save-reopen with original ink,
+and resolution of retained Header-focus, keyboard copy/paste, touch edit-menu
+and hosted lookup issues. Prior scoped passes do not erase retained failures.
+The final combined pass must also review settings reachability, engraving in
+editor/PDF, and the Basic five-chart creation/duplication boundary with saved
+over-limit libraries preserved.
+
+The user authorized final combined verification, then the verified commit and
+exact-revision release-chat handoff. Those steps are not yet complete. Accepted
+editing and numbering changes stay intact. This status update performs no
+test, device action, commit/push, backend change or release; API work stays parked.
+
+---
+
+# December 9 — Earlier placement phase before Build 251 acceptance
+
+The user accepted FIX-082 Quick Actions in both styles on private Build 250.
+The number-settings flow was reported working; both tested charts saved and
+reopened On/every-four. Private aggregate readback preserved all 22 charts,
+516 measures, 542 chords and 565 ink archives, with byte-exact ink. Receipt
+SHA256: `7ffef20796e85013e5dfdc328e2146d90175fb2a52a84364f8aad6da1198f04a`.
+No customer chart names, IDs, chord text or ink are included here.
+
+A subsequent Rhythm number-positioning report kept FIX-083 open at this stage. The fixed
+owning-leading-edge plus 4 / bottom-above-staff by 3 source fix uses shared
+native font measurement and omits crowded labels without a side/up/down search.
+Focused local checks and both private saved-chart editor/PDF renders passed,
+with zero X/Y anchor deviation or painted-music overlap and unchanged model/ink.
+Omission is intentional; this does not guarantee every eligible number appears.
+At this stage physical placement acceptance was pending and Build 250 remained
+installed. The subsequent Build 251 install and acceptance supersede that
+pending state, without changing the original source receipts.
+
+See [the positioning follow-up](fix-083-number-placement-20261209.md) and
+[verification record](fix-082-083-verification-20261209.md). The parent owner
+recorded the final distinct-method counts and durable proof; prior baseline and
+launch failures remain retained separately.
+
+---
+
+# December 9 — Earlier FIX-082 / FIX-083 source verification
+
+Both follow-ups are implemented in source, with 55 portable and 95 native checks passed, followed by 10 affected native rechecks
+and six app UI workflows covering both chart styles. These are the original
+interval/Quick Actions checks, before the subsequent placement report. The
+[December 9 verification record](fix-082-083-verification-20261209.md)
+identifies the source and executed evidence. Historical private Build 249
+receipts remain separate from the subsequent Build 250 install and feedback.
+
+The five Layout actions stay visible and gray until a real eligible measure is
+selected in Select/Measures and structural guards permit the action. Immediate
+Repeat needs an explicit eligible measure in Select/Measures/Repeats, with no
+authoring or selected-object fallback. Add Text, Form Markers, Time Signature
+and applicable Rhythm remain reachable before selection; actual placement
+requires a target, and Form/Time/Rhythm no longer select an initial fallback.
+Pending completion and Cancel remain reachable; the common palette is retained.
+
+Measure Numbers now has a per-chart Cancel/Apply draft sheet with every-measure,
+4/5/6 or keyboard-only positive-integer Custom choices, without an arbitrary
+product maximum. Unused choices start at four, legacy enabled-without-interval
+charts keep one, and Off remembers explicit positive choices including one.
+Cadence starts at 1 (every four: 1, 5, 9…) across rows/pages. Editor/PDF share
+label eligibility; preference-only changes reuse geometry without moving ink.
+
+---
+
+# December 8 request — FIX-083 configurable measure-number intervals
+
+Requested for the **2.1** update under Measure Numbers; implemented in source
+December 9, with settings feedback and saved On/every-four verified. Placement
+has a separate locally verified fix subsequently accepted on Build 251. Let the user choose every
+measure, every four, five, six or a custom positive interval, with Off retained.
+Save the setting per chart and use the same logical cadence in the editor and
+PDF export in both chart styles. Numbers keep their actual musical ordinals;
+this filters display only and must not change staff spacing, chords or ink.
+
+See [the 2.1 docket](ichart-2.1-docket.md) and
+[FIX-083 implementation/acceptance notes](fix-083-measure-number-intervals.md).
+The chosen first-number anchor and preview are 1, 5, 9… for every four measures.
+This extends FIX-079 in private Build 250; historical Build 249 had only On/Off.
+
+---
+
+# December 8 request — FIX-082 visible disabled Quick Actions
+
+Requested for the **2.1** update; accepted in both styles on private Build 250
+December 9. Keep the Quick Actions
+palette visible in stable positions, with actions gray until their actual
+selection and existing prerequisites permit them. Preserve FIX-075's valid
+selection and stale-target protections; revise its hiding presentation only.
+Keep creation paths reachable, pending repeats/endings finishable or cancellable,
+and the paper/staff/ink geometry stable. No new Add menu or object-by-object
+replacement of the common palette is requested.
+
+See [the updated 2.1 docket](ichart-2.1-docket.md#fix-082--visible-disabled-quick-actions)
+and [implementation and acceptance notes](fix-082-quick-actions-visibility.md).
+This request led to the December 9 source/Build 250 phase and user acceptance
+above. Historical Build 249 receipts retain their original scope.
+
+---
+
 # December 6 — iChart 2.1 docket, FIX-070 through FIX-081
 
 The user supplied twelve next ticket items for version **2.1**. They are queued
@@ -23,8 +238,10 @@ Spacing now opens the slider directly. Existing explicit slider choices are
 preserved; charts without one resolve to the compact default. Stored legacy
 preset metadata remains available only for historical ink reconstruction.
 
-Build 240 is the local follow-up candidate. Default-resolution, legacy ink,
-source preservation, direct entry, Cancel/Apply and reopen gates are pending.
+Build 240 was subsequently implemented and installed. Those pending statements
+are historical; no separate explicit physical acceptance of the complete
+compact-default/slider matrix is recorded. The current checklist requires
+integrated evidence without another installation.
 See [the follow-up verification record](fix-069-system-spacing-default.md).
 The accepted Build 239 source, app and device backups remain sealed separately.
 
@@ -2290,3 +2507,43 @@ back to typing and check both words are present. Repeat in a multiline cue.
 Marcato/new mark inputs, Graph/MyScript, ML-core and dedicated reader-retry work
 remain parked. The historical ink-integrity investigation requires affected-chart
 evidence before closure; this docket makes no new saved-data-loss claim.
+
+## December 9 private Build 250 handoff
+
+Combined FIX-082/083 was installed as **2.1 (250)** with fresh independent stopped
+backups and passing pre/post-launch protected-content checks. User acceptance
+was pending at that handoff and followed below. Source is uncommitted; no release/backend/API
+action occurred. See [exact verification and device receipt](fix-082-083-verification-20261209.md#private-combined-build-250-installed--december-9).
+
+December 9 device follow-up: the alignment repair was installed as private
+**2.1 (251)** with passing fresh backup and pre/post-launch preservation checks.
+Physical alignment acceptance and saved-data readback then followed below;
+no exhaustive physical omission/font matrix is claimed.
+See [the exact install record](fix-083-number-placement-20261209.md#private-build-251-installed--december-9).
+
+## Build 251 physical acceptance and saved-data verification — December 9
+
+The user reported that measure numbers now line up in both chart styles and
+that both charts were saved and reopened. Two fresh independent read-only
+app-container copies were byte-exact for the saved library, without closing,
+restarting or modifying iChart. Against the Build 251 postlaunch baseline, all
+**22 complete chart objects** remained exact, including numbering settings,
+system/measure geometry, chord symbols and placements, appearance and ink.
+Both identified test charts retain **On / every four measures**. The Simple
+chart has 40 measures and 38 chord records; Rhythm has 20 and 30. Across the
+library, all 516 measures, 542 chord records and **565 ink archives** remain
+exact, including all **544 original source archives** (1,444,740 decoded ink
+bytes across all archive kinds). An independent child audit agrees.
+
+Only two non-chart sync clocks and the order of an unchanged deletion-record
+multiset differ. No unexpected chart/content changes were found. Physical
+alignment acceptance is the user's report; the saved-data comparison is a
+separate readback result. This closes the scoped FIX-083 retest and persistence
+check. Crowded-label omission remains the documented rendering policy; no
+additional physical omission or font-matrix claim is made.
+
+Private receipt: `/Users/benirossman/.local/share/ichart/device-readbacks/2026-12-09-build251-alignment-retest/SAVED-DATA-BOTH-STYLES-VERIFICATION.json`.
+SHA256: `eb405d7cc62f22ad2481b6acf3460315d93d49e28f4d4f9a762bec9034933a5b`.
+No feature source changes, build, install, commit, push, release or billing
+action occurred during this check. Source remains uncommitted; API recognition
+stays parked. Earlier pending statements below/above describe prior phases.

@@ -4358,12 +4358,24 @@ extension Chart {
     private struct ImportedFullRowWidthInheritance {
         var sourceRowByMeasureID: [UUID: UUID] = [:]
         var importedSourceRowIDs: Set<UUID> = []
+        var paperTrailingInsetBySourceRowID: [UUID: Double] = [:]
 
         init(systems: [ChartSystem]) {
             for system in systems {
                 if system.usesImportedFullRowWidth == true { importedSourceRowIDs.insert(system.id) }
+                if let inset = system.paperTrailingInset { paperTrailingInsetBySourceRowID[system.id] = inset }
                 for measure in system.measures { sourceRowByMeasureID[measure.id] = system.id }
             }
+        }
+
+        func paperTrailingInset(for measures: [Measure]) -> Double? {
+            let owners = Set(measures.compactMap { sourceRowByMeasureID[$0.id] })
+            guard !owners.isEmpty else { return nil }
+            let values = Set(owners.compactMap { paperTrailingInsetBySourceRowID[$0] })
+            guard values.count == 1, owners.allSatisfy({ paperTrailingInsetBySourceRowID[$0] != nil }) else {
+                return nil
+            }
+            return values.first
         }
 
         func intent(for measures: [Measure]) -> Bool? {
@@ -4489,7 +4501,8 @@ extension Chart {
                     lineBreakRule: lineBreakRule,
                     startsNewPage: startsNewPage,
                     measures: measuresChunk,
-                    usesImportedFullRowWidth: importedRowWidthInheritance.intent(for: measuresChunk)
+                    usesImportedFullRowWidth: importedRowWidthInheritance.intent(for: measuresChunk),
+                    paperTrailingInset: importedRowWidthInheritance.paperTrailingInset(for: measuresChunk)
                 )
             )
             cursor = chunkEnd
@@ -4565,7 +4578,8 @@ extension Chart {
                     lineBreakRule: systemIndex == 0 ? .automatic : currentLineBreakRule,
                     startsNewPage: startsNewPage,
                     measures: currentMeasures,
-                    usesImportedFullRowWidth: importedRowWidthInheritance.intent(for: currentMeasures)
+                    usesImportedFullRowWidth: importedRowWidthInheritance.intent(for: currentMeasures),
+                    paperTrailingInset: importedRowWidthInheritance.paperTrailingInset(for: currentMeasures)
                 )
             )
             currentMeasures = []

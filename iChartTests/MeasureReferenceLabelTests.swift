@@ -4,6 +4,84 @@ import XCTest
 @testable import iChart
 
 final class MeasureReferenceLabelTests: XCTestCase {
+    func testSparseDecorativeLabelsNeverRemoveMeasureWritingTargetCueOrFormReferences() throws {
+        for style in ChartLayoutStyle.v1NewChartOptions {
+            var chart = try fixture(style: style)
+            let ids = chart.measures.map(\.id)
+            let music = try XCTUnwrap(EditorCueTextEntryRequest.adding(in: chart,
+                placement: .init(measureID: ids[2], position: nil, beatFraction: nil),
+                position: .above, callerTool: .text))
+            let writing = try XCTUnwrap(EditorCueTextEntryRequest.adding(in: chart,
+                placement: .init(measureID: ids[1], position: nil, beatFraction: nil),
+                position: .below, callerTool: .text))
+            for interval in [1, 4, 5, 6, 17, 1000] {
+                XCTAssertTrue(chart.setMeasureNumberDisplay(shows: true, interval: interval))
+                let before = chart
+                let references = ChartMeasureReferenceLabels(chart: chart)
+                XCTAssertEqual(references.title(for: ids[0], legacyNumber: 60), "Measure 1")
+                XCTAssertEqual(references.title(for: ids[1], legacyNumber: -8), "Writing target 2")
+                XCTAssertEqual(references.title(for: ids[2], legacyNumber: 2_000), "Measure 2")
+                XCTAssertEqual(references.rangeText(sourceOffsets: 0...2), "1–2")
+                XCTAssertEqual(references.rangeText(sourceOffsets: 1...2), "Writing target 2 – Measure 2")
+                XCTAssertEqual(chart.displayedMeasureNumber(for: ids[2]), 2)
+                XCTAssertEqual(music.destinationDescription(in: chart), "Above measure 2")
+                XCTAssertEqual(writing.destinationDescription(in: chart), "Below writing target 2")
+                XCTAssertEqual(FormMarkerPlacementDraft(chart: chart, initialMeasureID: ids[2])
+                    .targetDescription(in: chart), "Add Coda to measure 2")
+                XCTAssertEqual(FormMarkerPlacementDraft(chart: chart, initialMeasureID: ids[1])
+                    .targetDescription(in: chart), "Add Coda to writing target 2")
+                XCTAssertEqual(music.placement.measureID, ids[2])
+                XCTAssertEqual(writing.placement.measureID, ids[1])
+                XCTAssertNil(references.title(for: UUID(), legacyNumber: 1))
+                XCTAssertEqual(chart, before)
+            }
+        }
+    }
+
+    func testAllCommittedMeasureReferencesRemainCompleteWhenNoNumberIsPainted() {
+        for style in ChartLayoutStyle.v1NewChartOptions {
+            var chart = Chart.blank(title: "Sparse reference coverage", measureCount: 12, layoutStyle: style)
+            XCTAssertTrue(chart.setMeasureNumberDisplay(shows: true, interval: 1000))
+            let before = chart
+            let references = ChartMeasureReferenceLabels(chart: chart)
+            let numbers = ChartMeasureNumberDisplay.numbers(in: chart)
+            XCTAssertEqual(numbers.count, 12)
+            for (offset, measure) in chart.measures.enumerated() {
+                XCTAssertEqual(numbers[measure.id], offset + 1)
+                XCTAssertEqual(references.title(for: measure.id, legacyNumber: 900 + offset),
+                    "Measure \(offset + 1)")
+                XCTAssertEqual(references.title(for: measure.id, legacyNumber: -1, capitalized: false),
+                    "measure \(offset + 1)")
+            }
+            XCTAssertEqual(references.rangeText(sourceOffsets: 2...10), "3–11")
+            XCTAssertEqual(chart, before)
+        }
+    }
+
+    func testReferencesBeyondThePaintingLimitKeepTheirLogicalNumbersAndDestinationIDs() throws {
+        for style in ChartLayoutStyle.v1NewChartOptions {
+            var chart = Chart.blank(title: "Long reference coverage", measureCount: 1004, layoutStyle: style)
+            XCTAssertTrue(chart.setMeasureNumberDisplay(shows: true, interval: 4))
+            let ids = chart.measures.map(\.id)
+            let music = try XCTUnwrap(EditorCueTextEntryRequest.adding(in: chart,
+                placement: .init(measureID: ids[1003], position: nil, beatFraction: nil),
+                position: .above, callerTool: .text))
+            let before = chart
+            let references = ChartMeasureReferenceLabels(chart: chart)
+            XCTAssertEqual(ChartMeasureNumberDisplay.numbers(in: chart).count, 1004)
+            for ordinal in [1, 999, 1000, 1001, 1004] {
+                XCTAssertEqual(chart.displayedMeasureNumber(for: ids[ordinal - 1]), ordinal)
+                XCTAssertEqual(references.title(for: ids[ordinal - 1], legacyNumber: -1), "Measure \(ordinal)")
+            }
+            XCTAssertEqual(references.rangeText(sourceOffsets: 998...1003), "999–1004")
+            XCTAssertEqual(music.destinationDescription(in: chart), "Above measure 1004")
+            XCTAssertEqual(music.placement.measureID, ids[1003])
+            XCTAssertEqual(FormMarkerPlacementDraft(chart: chart, initialMeasureID: ids[1000])
+                .targetDescription(in: chart), "Add Coda to measure 1001")
+            XCTAssertEqual(chart, before)
+        }
+    }
+
     func testFlagOffRetainsEachCallersHistoricalNumberConvention() throws {
         let chart = try fixture(style: .simpleChordSheet)
         let references = ChartMeasureReferenceLabels(chart: chart)
@@ -102,15 +180,17 @@ final class MeasureReferenceLabelTests: XCTestCase {
             let ids = chart.measures.map(\.id)
             let endingID = try XCTUnwrap(chart.addEndingSpan(.ending1, startMeasureID: ids[0],
                 endMeasureID: ids[2], displayText: "1.", endStyle: .closed))
-            chart.setShowsMeasureNumbers(true)
-            let before = chart
-            let page = LeadSheetPageLayoutEngine.pageLayout(for: chart, pageSize: CGSize(width: 932, height: 1_100))
-            let display = LeadSheetEndingEditOverlay.presentation(for: endingID, chart: chart, pageLayout: page,
-                dragFeedback: .init(action: .resizeTrailing, range: 0...2, sourceSystemIndex: 0))
-            XCTAssertEqual(display.rangeCaption, "1–2")
-            XCTAssertEqual(display.coverage.map(\.measureIndex), [0, 1, 2])
-            if let callout = display.callout { XCTAssertEqual(callout.rangeText, "1–2") }
-            XCTAssertEqual(chart, before)
+            for interval in [1, 4, 5, 6, 17, 1000] {
+                XCTAssertTrue(chart.setMeasureNumberDisplay(shows: true, interval: interval))
+                let before = chart
+                let page = LeadSheetPageLayoutEngine.pageLayout(for: chart, pageSize: CGSize(width: 932, height: 1_100))
+                let display = LeadSheetEndingEditOverlay.presentation(for: endingID, chart: chart, pageLayout: page,
+                    dragFeedback: .init(action: .resizeTrailing, range: 0...2, sourceSystemIndex: 0))
+                XCTAssertEqual(display.rangeCaption, "1–2")
+                XCTAssertEqual(display.coverage.map(\.measureIndex), [0, 1, 2])
+                if let callout = display.callout { XCTAssertEqual(callout.rangeText, "1–2") }
+                XCTAssertEqual(chart, before)
+            }
         }
     }
     #endif

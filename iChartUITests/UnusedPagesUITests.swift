@@ -57,8 +57,8 @@ final class UnusedPagesUITests: XCTestCase {
                 XCTAssertTrue(menu.waitForExistence(timeout: 5))
                 XCTAssertTrue(app.staticTexts["Choose Done before changing other document settings."]
                     .waitForExistence(timeout: 5))
-                for identifier in ["document-settings-add-page", "document-settings-delete-unused-pages",
-                                   "document-settings-header"] {
+                for identifier in ["document-settings-header-typed", "document-settings-header-handwritten",
+                                   "document-settings-add-page", "document-settings-delete-unused-pages"] {
                     let action = app.buttons[identifier]
                     for _ in 0..<3 {
                         if action.exists && action.frame.intersects(menu.frame) { break }
@@ -461,8 +461,10 @@ final class UnusedPagesUITests: XCTestCase {
         let numbers = selectedPages.map(String.init).joined(separator: ", ")
         XCTAssertTrue(message.contains("delete \(pageWord) \(numbers)?"),
             "Confirmation must identify the exact selected pages")
-        XCTAssertTrue(message.contains("all music, text and ink on the selected \(pageWord) will be removed."),
-            "Confirmation must explain that the selected pages' contents are removed")
+        XCTAssertTrue(message.contains("measures and items attached to those measures will be removed."),
+            "Confirmation must explain that selected measures and their attached items are removed")
+        XCTAssertTrue(message.contains("page ink on the selected \(pageWord) will be removed."),
+            "Confirmation must explain the selected page-ink removal")
         XCTAssertTrue(message.contains("the chart title, credits, style and handwritten header are kept."),
             "Confirmation must explain the retained chart header")
         guard let result = message.range(of: "the remaining content will close up into [0-9]+ pages?\\.",
