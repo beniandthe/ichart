@@ -293,7 +293,7 @@ jobs:
   pdf-keyboard-app-ui:
     name: PDF keyboard actual-app controls
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 45
 
     steps:
       - name: Check out repository
@@ -311,8 +311,10 @@ jobs:
       - name: Select exact iPad simulator
         run: .github/scripts/select-ipad-simulator.sh
 
+      # Allow a cold build plus both real UI controls and XCTest idle waits.
+      # Keep the tests' own assertions, selections and deadlines unchanged.
       - name: Run isolated offline actual-app PDF Keyboard controls
-        timeout-minutes: 20
+        timeout-minutes: 35
         run: >-
           python3 -B .github/scripts/run_pdf_keyboard_app_ui.py run
           --source "$GITHUB_WORKSPACE"

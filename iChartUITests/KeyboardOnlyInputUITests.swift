@@ -770,7 +770,10 @@ final class KeyboardOnlyInputUITests: XCTestCase {
         // before every bounded attempt if a prior tap chose another tool.
         let selected = app.staticTexts["editor-selected-chord"]
         let select = app.buttons["Select"]
-        for y: CGFloat in [200, 150, 250, 300, 350] {
+        // The smaller iPad viewport places Rhythm's first chord between the
+        // original 150/200 bands. Include that midpoint while retaining every
+        // original fallback and requiring the exact selected chord below.
+        for y: CGFloat in [175, 200, 150, 250, 300, 350] {
             for x: CGFloat in [0.18, 0.20] {
                 XCTAssertTrue(select.waitForExistence(timeout: 5))
                 XCTAssertTrue(select.isHittable)
