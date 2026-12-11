@@ -84,6 +84,14 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
             canvas.interactionMode = .browse
             canvas.selectedMeasureID = initialID
             let viewport = LeadSheetDocumentViewport(documentView: canvas)
+            func documentPoint(forVisibleOffset offset: CGPoint) -> CGPoint {
+                // Match the UI driver's window-space coordinate, not the
+                // scroll view's local coordinates whose origin includes offset.
+                let visibleFrame = viewport.convert(viewport.bounds, to: window)
+                let point = CGPoint(x: visibleFrame.minX + offset.x,
+                    y: visibleFrame.minY + offset.y)
+                return canvas.convert(point, from: window)
+            }
             viewport.frame = CGRect(origin: .zero, size: beforeToolbarSize)
             controller.view.addSubview(viewport)
             window.makeKeyAndVisible()
@@ -113,7 +121,7 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
             let logicalPixel = 1 / window.screen.scale / scale
             let firstPointWithoutNavigation = CGPoint(x: afterToolbarSize.width * 0.47,
                 y: 225 * scale)
-            let retainedOffsetPoint = canvas.convert(firstPointWithoutNavigation, from: viewport)
+            let retainedOffsetPoint = documentPoint(forVisibleOffset: firstPointWithoutNavigation)
             XCTAssertGreaterThan(retainedOffsetPoint.y, 225 + logicalPixel,
                 "The old top-of-paper formula must reproduce the retained-offset mismatch")
             XCTAssertFalse(firstSystem.measures.contains { $0.writableFrame.contains(retainedOffsetPoint) })
@@ -126,8 +134,8 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
             let chartBefore = canvas.chart
             let xBefore = viewport.contentOffset.x
             let vertical = try verticalPan(in: viewport)
-            let marginStart = canvas.convert(CGPoint(x: afterToolbarSize.width * 0.02,
-                y: afterToolbarSize.height * 0.1), from: viewport)
+            let marginStart = documentPoint(forVisibleOffset: CGPoint(x: afterToolbarSize.width * 0.02,
+                y: afterToolbarSize.height * 0.1))
             XCTAssertTrue(try receives(vertical, touchType: .direct, at: marginStart, in: canvas),
                 "The installed live delegate must admit the UI driver's ordinary blank-margin drag")
             let drag = NavigationPanFixture()
@@ -166,7 +174,7 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
                 }
                 let viewportPoint = CGPoint(x: afterToolbarSize.width * fraction,
                     y: max(0, (afterToolbarSize.height - actualSize.height * scale) / 2) + logical.y * scale)
-                let actual = canvas.convert(viewportPoint, from: viewport)
+                let actual = documentPoint(forVisibleOffset: viewportPoint)
                 XCTAssertEqual(actual.x, logical.x, accuracy: logicalPixel)
                 XCTAssertEqual(actual.y, logical.y, accuracy: logicalPixel)
                 let context = RenderedEditContext(pageLayout: pageLayout, layoutStyle: style,
