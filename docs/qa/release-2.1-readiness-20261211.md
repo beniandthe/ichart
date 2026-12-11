@@ -14,6 +14,8 @@ Readiness source through `39ea5e6a87651c01be6d3172d86811b464c03c87` additionally
 - Makes native fixtures reveal existing sidebar controls and the notation footer using their legal inset-aware scroll ranges. Exact visibility, target-size, disabled-state, canvas-stability and saved-content checks remain.
 - Preserves the earlier real chord-tap fixture correction and bounded observation of completed PDF keyboard deletion. Neither inserts selection nor bypasses real editing or save/reopen assertions.
 
+The PDF review tests observe Review Done through one accessibility query covering keyboards and the exact active measure field. Before the tap, positive controls prove that the query includes the field and, when required, the keyboard. After one Done tap, the same query must contain neither within the original four-second bound. This avoids two serial accessibility lookups consuming the observation budget; it does not extend the deadline, change app dismissal behavior or replace typing, style, save/reopen or source-PDF checks. The earlier hosted failure remains recorded as a failure.
+
 ## Qualification boundaries
 
 These source changes and a successful compile are preparation, not distribution qualification. Fresh hosted native, SwiftPM, CodeQL, dependency, telemetry and exact PDF interaction gates must pass on the final candidate. The full original 30-method actual-app gate remains required; partial or failed runs and their passing methods are diagnostic evidence, not a rewritten whole-suite pass. Run the source-bound paid/free validation separately and verify the normal signed archive and export from the same qualified source.

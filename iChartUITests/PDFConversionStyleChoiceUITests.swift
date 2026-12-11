@@ -421,13 +421,25 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
         let done = app.buttons["pdf.editable-chart.done-editing"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         XCTAssertTrue(done.isHittable)
+        let keyboardPredicate = NSPredicate(format: "elementType == %@",
+            NSNumber(value: XCUIElement.ElementType.keyboard.rawValue))
+        let measureFieldPredicate = NSPredicate(format: "elementType == %@ AND identifier == %@",
+            NSNumber(value: XCUIElement.ElementType.textField.rawValue), "pdf.editable-chart.measure.1")
+        let activeInputs = app.descendants(matching: .any).matching(
+            NSCompoundPredicate(orPredicateWithSubpredicates: [keyboardPredicate, measureFieldPredicate]))
+        XCTAssertEqual(activeInputs.matching(measureFieldPredicate).count, 1,
+            "The dismissal query must include the exact active measure field before Done")
         if requiresActiveKeyboard {
             XCTAssertTrue(app.keyboards.firstMatch.exists,
                 "The dedicated admission check must tap review Done with its keyboard still active")
+            XCTAssertGreaterThan(activeInputs.matching(keyboardPredicate).count, 0,
+                "The dismissal query must include the active keyboard before Done")
         }
         done.tap()
+        // Poll both targets through one query; serial global accessibility
+        // lookups can consume the bound after the controls visibly dismiss.
         let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            !app.keyboards.firstMatch.exists && !app.textFields["pdf.editable-chart.measure.1"].exists
+            activeInputs.count == 0
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 4), .completed,
             "Review Done must dismiss both the active keyboard and inspector within one four-second bound")
