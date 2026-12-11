@@ -387,6 +387,15 @@ final class PDFConversionStyleChoiceUITests: XCTestCase {
         app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: original.count))
         let expectedPlaceholder = "Chords separated by spaces"
         XCTAssertEqual(field.placeholderValue, expectedPlaceholder)
+        // Keyboard delivery can finish before the accessibility value catches
+        // up. Observe the exact empty state before typing a replacement; do
+        // not refocus, send extra deletes, or bypass the real editing path.
+        let cleared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard let value = field.value as? String else { return false }
+            return value.isEmpty || value == expectedPlaceholder
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 4), .completed,
+            "The actual field must finish clearing before replacement")
         let clearedValue = try XCTUnwrap(field.value as? String)
         XCTAssertTrue(clearedValue.isEmpty || clearedValue == expectedPlaceholder,
             "Real delete keystrokes must clear both existing chords before replacement")
