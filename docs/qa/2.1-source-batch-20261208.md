@@ -1,3 +1,7 @@
+**Verified Build 252 source committed — release handoff:** implementation `9a9ce9a64cb03c42f0a40df9a230354ea765df5d` contains the final verified tree. The user reports the hands-on retest working. See [the authoritative cumulative source handoff](2.1-build252-release-handoff-20261210.md), including all earlier 2.1 commits, current evidence and remaining release-owner gates. API recognition and handwriting neatness remain parked. Earlier statuses below are retained dated history.
+
+---
+
 **Reader follow-up — R23:** the current native focused run passed **6 actual / 6 passed / 0 failed / 0 skipped**, including both unchanged original blockers, complete-reader controls and sparse-contour safety. The earlier R22 full portable run failed one existing trusted-wrong-read check; that negative result remains recorded. The current repair addresses both connected geometry rules without changing confidence or trust thresholds.
 
 **Local combined verification passed — R23:** full native **4,625 total / 4,489 passed / 0 failed / 136 skipped**, and full portable **2,558 total / 2,462 passed / 0 failed / 96 skipped**, both with unchanged source and verified R23 frozen identity. Both original strict reader cases and the existing no-trusted-wrong perturbation oracle pass. Four runtime warnings match R21 (two view-update publishing, two telemetry QoS); this is not a warning-free or physical-device claim.
