@@ -346,7 +346,7 @@ final class ChordInkNaturalWritingCadenceWorkflowTests: XCTestCase {
             let firstCommitLimit = min(firstDeadline.addingTimeInterval(0.60), earliestLastDeadline.addingTimeInterval(-0.25))
             var firstObservedCompletionAt: Date?
             var setupObservedAt: Date?
-            assertTrue(await eventually(timeout: max(0.01, firstCommitLimit.timeIntervalSinceNow)) {
+            let setupReady = await eventually(timeout: max(0.01, firstCommitLimit.timeIntervalSinceNow)) {
                 // A complete census can be consumed between two polling turns.
                 // Record a partial result immediately; exact source checks below
                 // remain mandatory before this test can pass.
@@ -359,7 +359,14 @@ final class ChordInkNaturalWritingCadenceWorkflowTests: XCTestCase {
                     && host.view.chordPreviewState.draftChords.count == 2)
                 if ready, setupObservedAt == nil { setupObservedAt = observedAt }
                 return ready && observedAt <= firstCommitLimit && observedAt < earliestLastDeadline
-            }, "A fresh census or the already-correct earlier partial commit must be observed by the original completion limit")
+            }
+            if !setupReady {
+                diagnoseMaturityWaitFailure("leading-closing-pair-setup", host: host,
+                    firstDeadline: firstDeadline, lastWrittenAt: lastWrittenAt,
+                    firstCommitLimit: firstCommitLimit, earliestLastDeadline: earliestLastDeadline)
+            }
+            assertTrue(setupReady,
+                "A fresh census or the already-correct earlier partial commit must be observed by the original completion limit")
             let setupCompletedAt = try XCTUnwrap(setupObservedAt)
             XCTAssertLessThanOrEqual(setupCompletedAt, firstCommitLimit,
                 "Setup observation must not extend the original completion deadline")
@@ -379,6 +386,11 @@ final class ChordInkNaturalWritingCadenceWorkflowTests: XCTestCase {
                     if completed, firstObservedCompletionAt == nil { firstObservedCompletionAt = observedAt }
                     return completed
                 }
+            }
+            if !completedFirst {
+                diagnoseMaturityWaitFailure("leading-closing-pair-completion", host: host,
+                    firstDeadline: firstDeadline, lastWrittenAt: lastWrittenAt,
+                    firstCommitLimit: firstCommitLimit, earliestLastDeadline: earliestLastDeadline)
             }
             assertTrue(completedFirst,
                 "The eligible leading/closing pair must render jointly while the third boundary is still immature")
@@ -507,6 +519,36 @@ final class ChordInkNaturalWritingCadenceWorkflowTests: XCTestCase {
                   let paper = measure.paperLayout, paper.rowIndex == 0 else { return false }
             return abs(paper.startFraction - 0.04) <= 0.001 && abs(paper.endFraction - 0.40) <= 0.001
         }
+    }
+
+    /// Failure-only observation, captured before XCTest reports the failure.
+    /// It does not run on a passing wait or grant recognition/render eligibility.
+    private func diagnoseMaturityWaitFailure(_ label: String, host: Host,
+        firstDeadline: Date, lastWrittenAt: Date, firstCommitLimit: Date,
+        earliestLastDeadline: Date) {
+        let observedAt = Date()
+        print("NATURAL_MATURITY_WAIT_FAILURE", label,
+            "style", host.model.chart.layoutStyle.rawValue,
+            "observedAtEpoch", observedAt.timeIntervalSince1970,
+            "firstDeadlineEpoch", firstDeadline.timeIntervalSince1970,
+            "lastWrittenAtEpoch", lastWrittenAt.timeIntervalSince1970,
+            "firstCommitLimitEpoch", firstCommitLimit.timeIntervalSince1970,
+            "earliestLastDeadlineEpoch", earliestLastDeadline.timeIntervalSince1970)
+        let allowed = Set(["sourceRevision", "censusRevision", "currentCensus", "prefixCount",
+            "contextMatches", "preparationInFlight", "usingPencil", "deferredGeometry",
+            "strokeCount", "sourceFrame", "maturityNext", "inputAge", "globalFeedback", "draftFeedback"])
+        let technicalState = host.view.chordInkPreparationDebugState.filter { allowed.contains($0.key) }
+        let savedCount = host.model.chart.pageHandwrittenChordData
+            .flatMap { try? PKDrawing(data: $0).strokes.count } ?? 0
+        print("NATURAL_MATURITY_WAIT_STATE", label,
+            "firstResponder", host.ink.isFirstResponder, "keyWindow", host.window.isKeyWindow,
+            "recognizes", host.view.recognizesChordInk, "manual", host.view.manualRenderWithPreview,
+            "residentStrokeCount", host.ink.drawing.strokes.count, "savedStrokeCount", savedCount,
+            "eventCount", events(host.model.chart).count,
+            "draftChordCount", host.view.chordPreviewState.draftChords.count,
+            "draftBarlineCount", host.view.chordPreviewState.draftBarlines.count,
+            "currentCensus", host.view.hasCurrentAutomaticChordCensus,
+            "hostState", technicalState)
     }
 
     private enum SourceEdit: CaseIterable { case interiorPath, bitmapMask, erase }
