@@ -55,6 +55,138 @@ final class LeadSheetDocumentNavigationGestureTests: XCTestCase {
         }
     }
 
+    func testBlankRepeatFixtureRetainsCameraAfterToolbarResizeAndNavigatesBackToItsFirstRow() async throws {
+        let pageSize = CGSize(width: 932, height: 1_100)
+        let beforeToolbarSize = CGSize(width: 340, height: 600)
+        let afterToolbarSize = CGSize(width: 340, height: 339)
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let chart = Chart.blank(title: style == .simpleChordSheet
+                ? "Simple Sheet UI Fixture" : "Rhythm Section UI Fixture",
+                key: .eFlatMajor, measureCount: 8, layoutStyle: style)
+            let cache = EditorCanvasGeometryCache()
+            let actualSize = CGSize(width: pageSize.width,
+                height: cache.canvasHeight(for: chart, pageSize: pageSize))
+            XCTAssertEqual(actualSize.height, 1_200)
+            let pageLayout = cache.pageLayout(for: chart, pageSize: actualSize)
+            let firstSystem = try XCTUnwrap(pageLayout.systems.first)
+            let initialID = try XCTUnwrap(chart.resolvedAuthoringMeasureID())
+            XCTAssertEqual(initialID, chart.measures[7].id)
+
+            let previous = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .flatMap(\.windows).first { $0.isKeyWindow }
+            let window = UIWindow(frame: CGRect(origin: .zero, size: beforeToolbarSize))
+            let controller = UIViewController()
+            window.rootViewController = controller
+            let canvas = LeadSheetCanvasUIKitView(frame: CGRect(origin: .zero, size: actualSize),
+                chordInkRecognizer: ChordInkMaximumTrustRecognizer(), inputEnvironment: .simulator)
+            canvas.recognizesChordInk = false
+            canvas.chart = chart
+            canvas.interactionMode = .browse
+            canvas.selectedMeasureID = initialID
+            let viewport = LeadSheetDocumentViewport(documentView: canvas)
+            viewport.frame = CGRect(origin: .zero, size: beforeToolbarSize)
+            controller.view.addSubview(viewport)
+            window.makeKeyAndVisible()
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+                previous?.makeKey()
+            }
+            viewport.update(documentID: chart.id, documentSize: actualSize, interactionMode: .browse)
+            viewport.layoutIfNeeded()
+            canvas.layoutIfNeeded()
+            await nextMainTurn()
+
+            // Opening a taller Repeats tool preserves the existing logical
+            // focal point rather than resetting the document's camera.
+            canvas.interactionMode = .repeatEdit
+            viewport.update(documentID: chart.id, documentSize: actualSize, interactionMode: .repeatEdit)
+            viewport.frame = CGRect(origin: .zero, size: afterToolbarSize)
+            viewport.layoutIfNeeded()
+            canvas.layoutIfNeeded()
+            await nextMainTurn()
+            XCTAssertEqual(canvas.interactionMode, .repeatEdit)
+            XCTAssertEqual(canvas.selectedMeasureID, initialID)
+            XCTAssertGreaterThan(viewport.contentOffset.y, -viewport.adjustedContentInset.top + 1)
+            let scale = afterToolbarSize.width / pageSize.width
+            XCTAssertEqual(viewport.zoomScale, scale, accuracy: 0.0001)
+            let logicalPixel = 1 / window.screen.scale / scale
+            let firstPointWithoutNavigation = CGPoint(x: afterToolbarSize.width * 0.47,
+                y: 225 * scale)
+            let retainedOffsetPoint = canvas.convert(firstPointWithoutNavigation, from: viewport)
+            XCTAssertGreaterThan(retainedOffsetPoint.y, 225 + logicalPixel,
+                "The old top-of-paper formula must reproduce the retained-offset mismatch")
+            XCTAssertFalse(firstSystem.measures.contains { $0.writableFrame.contains(retainedOffsetPoint) })
+
+            let ink = try XCTUnwrap(canvas.subviews.compactMap { $0 as? LeadSheetScopedInkCanvasView }.first)
+            XCTAssertTrue(ink.isHidden)
+            XCTAssertFalse(ink.isUserInteractionEnabled)
+            ink.drawing = sourceDrawing()
+            let inkBefore = ink.drawing.dataRepresentation()
+            let chartBefore = canvas.chart
+            let xBefore = viewport.contentOffset.x
+            let vertical = try verticalPan(in: viewport)
+            let marginStart = canvas.convert(CGPoint(x: afterToolbarSize.width * 0.02,
+                y: afterToolbarSize.height * 0.1), from: viewport)
+            XCTAssertTrue(try receives(vertical, touchType: .direct, at: marginStart, in: canvas),
+                "The installed live delegate must admit the UI driver's ordinary blank-margin drag")
+            let drag = NavigationPanFixture()
+            drag.simulatedState = .began
+            viewport.handleDocumentVerticalScroll(drag)
+            drag.simulatedState = .changed
+            drag.movement = CGPoint(x: 0, y: afterToolbarSize.height * 0.8)
+            viewport.handleDocumentVerticalScroll(drag)
+            drag.simulatedState = .ended
+            viewport.handleDocumentVerticalScroll(drag)
+            XCTAssertEqual(viewport.contentOffset.y, -viewport.adjustedContentInset.top, accuracy: 1)
+            XCTAssertEqual(viewport.contentOffset.x, xBefore, accuracy: 0.001)
+            XCTAssertEqual(viewport.zoomScale, scale, accuracy: 0.0001)
+            XCTAssertEqual(canvas.selectedMeasureID, initialID,
+                "Navigation alone must not select another measure")
+            XCTAssertEqual(canvas.chart, chartBefore)
+            XCTAssertEqual(ink.drawing.dataRepresentation(), inkBefore)
+
+            let tapSelector = NSSelectorFromString("handleTap:")
+            XCTAssertTrue(canvas.responds(to: tapSelector))
+            var receivedIDs: [UUID?] = []
+            var expectedIDs: [UUID] = []
+            canvas.onMeasureSelectionChanged = { receivedIDs.append($0) }
+            for fraction in [CGFloat(0.47), CGFloat(0.18)] {
+                let logical = CGPoint(x: pageSize.width * fraction, y: 225)
+                let measure = try XCTUnwrap(firstSystem.measures.first {
+                    $0.sourceMeasureID != nil && $0.writableFrame.contains(logical)
+                })
+                let expectedID = try XCTUnwrap(measure.sourceMeasureID)
+                let previousID = try XCTUnwrap(canvas.selectedMeasureID)
+                XCTAssertNotEqual(expectedID, previousID)
+                if fraction == 0.47 {
+                    XCTAssertGreaterThan(try XCTUnwrap(chart.measure(id: expectedID)).index, 1)
+                } else {
+                    XCTAssertEqual(expectedID, chart.measures[0].id)
+                }
+                let viewportPoint = CGPoint(x: afterToolbarSize.width * fraction,
+                    y: max(0, (afterToolbarSize.height - actualSize.height * scale) / 2) + logical.y * scale)
+                let actual = canvas.convert(viewportPoint, from: viewport)
+                XCTAssertEqual(actual.x, logical.x, accuracy: logicalPixel)
+                XCTAssertEqual(actual.y, logical.y, accuracy: logicalPixel)
+                let context = RenderedEditContext(pageLayout: pageLayout, layoutStyle: style,
+                    selection: RenderedEditSelectionState(selectedObjectID: .measure(previousID)),
+                    screenPointsPerDisplayedPoint: scale,
+                    allowsUnselectedChordMove: false, allowsSelectedMeasureMove: false)
+                let hit = try XCTUnwrap(RenderedEditRouter(providers: [MeasureRenderedEditHitTargetProvider()])
+                    .tapTarget(at: actual, in: context))
+                XCTAssertEqual(hit.objectID, .measure(expectedID))
+                XCTAssertEqual(hit.action, .select)
+                _ = canvas.perform(tapSelector, with: NavigationTapFixture(point: actual, coordinateView: canvas))
+                expectedIDs.append(expectedID)
+                XCTAssertEqual(canvas.selectedMeasureID, expectedID)
+                XCTAssertEqual(receivedIDs, expectedIDs.map { Optional($0) })
+                XCTAssertEqual(canvas.chart, chartBefore)
+                XCTAssertEqual(ink.drawing.dataRepresentation(), inkBefore)
+            }
+        }
+    }
+
     func testActiveVerticalDelegateAcceptsFingerOnPaperAndPencilMarginButRejectsPencilWriting() async throws {
         let host = try await makeHost()
         defer { host.window.isHidden = true }

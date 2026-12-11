@@ -2152,12 +2152,29 @@ final class ToolMeasureSelectionUITests: XCTestCase {
         }
         let frame = viewport.frame
         let fitScale = frame.width / 932
-        // The blank eight-bar fixtures occupy one 1100-point paper page and
-        // two systems, but the editor wraps it in its minimum canvas height.
-        // The native viewport/router guard checks this formula against the
-        // actual EditorCanvasGeometryCache, including both repeat tap points.
-        let fixtureSystemCount: CGFloat = 2
-        let fixtureDocumentHeight: CGFloat = max(1_100, 1_200, fixtureSystemCount * 168 + 320)
+        // The blank eight-bar fixtures have one Simple system or two Rhythm
+        // systems. Both use the editor's 1200-point minimum canvas height.
+        // Native guards bind this formula and the first-row points to the
+        // actual cache, including retained offsets after a toolbar resize.
+        let fixtureDocumentHeight: CGFloat = 1_200
+        let maximumScroll = max(0, fixtureDocumentHeight * fitScale - frame.height)
+        if maximumScroll > 1 {
+            // A taller tool preserves the document's focal point and can leave
+            // it scrolled. Restore the paper top using ordinary navigation,
+            // starting in the blank left margin away from measure handles.
+            // The finite count covers the entire scroll range even if the
+            // current offset is at the bottom; it never probes for a measure.
+            let dragDistance = frame.height * 0.8
+            let dragCount = max(1, Int(ceil(maximumScroll / dragDistance)))
+            XCTAssertLessThanOrEqual(dragCount, 8,
+                "The blank fixture must fit within bounded normal navigation")
+            guard dragCount <= 8 else { return }
+            let start = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.1))
+            let end = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.9))
+            for _ in 0..<dragCount {
+                start.press(forDuration: 0.05, thenDragTo: end)
+            }
+        }
         let verticalInset = max(0, (frame.height - fixtureDocumentHeight * fitScale) / 2)
         let point = CGPoint(x: frame.minX + frame.width * horizontalFraction,
             y: frame.minY + verticalInset + documentY * fitScale)

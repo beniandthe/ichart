@@ -305,12 +305,7 @@ final class DividerToolGuidanceTests: XCTestCase {
             // All Layout actions keep their positions but await a real target.
             let layoutLabels = ["Start New Row", "Join Row Above", "Move to Row Below",
                                 "Even System Measures", "Merge with Next Measure"]
-            for label in layoutLabels {
-                let control = try await node(label, in: mounted.window, button: true)
-                assertVisible(control, in: mounted.window)
-                XCTAssertFalse(control.isEnabled, "\(label) needs an explicit measure selection")
-                XCTAssertGreaterThanOrEqual(control.frame(in: mounted.window).height, 44)
-            }
+            try await assertUnselectedLayoutActions(layoutLabels, in: mounted)
             let selectedMeasureID = chart.measures[1].id
             let page = LeadSheetPageLayoutEngine.pageLayout(for: mounted.canvas.chart,
                 pageSize: mounted.canvas.bounds.size)
@@ -364,6 +359,139 @@ final class DividerToolGuidanceTests: XCTestCase {
         try mounted.repository.saveSnapshot(mounted.store.snapshot)
         XCTAssertEqual(try mounted.repository.loadSnapshot()?.charts.first { $0.id == chart.id }, chart)
         attach(mounted.window, name: "\(style.rawValue) \(title) normal entry guidance and controls")
+    }
+
+    private struct SidebarScrollPosition {
+        let scroll: UIScrollView
+        let offset: CGPoint
+    }
+
+    private func assertUnselectedLayoutActions(_ labels: [String], in mounted: Mounted) async throws {
+        let canvasFrame = try await settledCanvasFrame(mounted)
+        var originalPositions: [SidebarScrollPosition] = []
+        // Restore before normal chart selection and the existing stability checks.
+        defer {
+            for saved in originalPositions.reversed() {
+                saved.scroll.setContentOffset(boundedOffset(saved.offset, in: saved.scroll), animated: false)
+                mounted.window.layoutIfNeeded()
+                XCTAssertEqual(saved.scroll.contentOffset.x, saved.offset.x, accuracy: 0.5)
+                XCTAssertEqual(saved.scroll.contentOffset.y, saved.offset.y, accuracy: 0.5)
+            }
+            XCTAssertEqual(mounted.canvas.convert(mounted.canvas.bounds, to: mounted.window), canvasFrame,
+                "Revealing sidebar actions must not move the writing canvas")
+        }
+        for label in labels {
+            let control = try await revealedLayoutControl(label, in: mounted,
+                originalPositions: &originalPositions)
+            assertVisible(control, in: mounted.window)
+            XCTAssertFalse(control.isEnabled, "\(label) needs an explicit measure selection")
+            XCTAssertGreaterThanOrEqual(control.frame(in: mounted.window).height, 44)
+            XCTAssertEqual(mounted.canvas.convert(mounted.canvas.bounds, to: mounted.window), canvasFrame)
+        }
+    }
+
+    private func revealedLayoutControl(_ label: String, in mounted: Mounted,
+        originalPositions: inout [SidebarScrollPosition]) async throws -> NativeAccessibilityLookup.Node {
+        let action = try XCTUnwrap(MeasureLayoutAction.allCases.first { $0.title() == label })
+        let identifier = "measure-layout-action-\(action.rawValue)"
+        func matches(_ node: NativeAccessibilityLookup.Node) -> Bool {
+            node.isButton && node.identifier == identifier && node.element.accessibilityLabel == label
+        }
+        for _ in 0..<40 {
+            mounted.window.layoutIfNeeded()
+            // Raw lookup distinguishes an existing scroll child from an absent action.
+            if let control = try NativeAccessibilityLookup.nodes(in: mounted.window).first(where: matches) {
+                let frame = control.frame(in: mounted.window)
+                if frame.minX.isFinite && frame.minY.isFinite && frame.width.isFinite && frame.height.isFinite,
+                   !frame.isEmpty {
+                    let scrolls = Self.descendants(mounted.window).compactMap { $0 as? UIScrollView }.filter {
+                        $0.window === mounted.window && !$0.bounds.isEmpty && !$0.isHidden && $0.alpha > 0
+                            && !$0.isDescendant(of: mounted.canvas) && !mounted.canvas.isDescendant(of: $0)
+                    }
+                    // A SwiftUI AX node can name a hosting root as its owner.
+                    // Independently establish the exact action's native scroll scope.
+                    let scopes = try scrolls.filter { scroll in
+                        if control.owner === scroll || control.owner.isDescendant(of: scroll) { return true }
+                        return try NativeAccessibilityLookup.nodes(in: scroll).contains(where: matches)
+                    }
+                    let owningScroll = scopes.first { candidate in
+                        !scopes.contains { $0 !== candidate && $0.isDescendant(of: candidate) }
+                    }
+                    if let scroll = owningScroll {
+                        let viewport = scopes.reduce(mounted.window.bounds) { visible, scope in
+                            visible.intersection(scope.convert(scope.bounds, to: mounted.window))
+                        }
+                        if !viewport.insetBy(dx: -0.5, dy: -0.5).contains(frame) {
+                            // Disabled/non-overflowing scrolls cannot be used as an
+                            // excuse to accept a control clipped by their viewport.
+                            guard scroll.isScrollEnabled,
+                                  hasVerticalOffsetRange(scroll) else {
+                                try await Task.sleep(nanoseconds: 50_000_000)
+                                continue
+                            }
+                            if !originalPositions.contains(where: { $0.scroll === scroll }) {
+                                originalPositions.append(.init(scroll: scroll, offset: scroll.contentOffset))
+                            }
+                            scroll.scrollRectToVisible(mounted.window.convert(frame, to: scroll)
+                                .insetBy(dx: 0, dy: -2), animated: false)
+                            scroll.setContentOffset(boundedOffset(scroll.contentOffset, in: scroll), animated: false)
+                        }
+                        mounted.window.layoutIfNeeded()
+                        let refreshedViewport = scopes.reduce(mounted.window.bounds) { visible, scope in
+                            visible.intersection(scope.convert(scope.bounds, to: mounted.window))
+                        }
+                        if let refreshed = try NativeAccessibilityLookup.nodes(in: scroll).first(where: matches),
+                           !refreshedViewport.isEmpty,
+                           refreshedViewport.insetBy(dx: -0.5, dy: -0.5).contains(refreshed.frame(in: mounted.window)),
+                           mounted.window.bounds.insetBy(dx: -1, dy: -1).contains(refreshed.frame(in: mounted.window)) {
+                            return refreshed
+                        }
+                    } else {
+                        // Permit the non-scrolling branch only when no unresolved
+                        // vertical sidebar viewport shares this control's column.
+                        let unresolvedScope = scrolls.contains { scroll in
+                            let viewport = scroll.convert(scroll.bounds, to: mounted.window)
+                                .intersection(mounted.window.bounds)
+                            return hasVerticalOffsetRange(scroll)
+                                && !viewport.isEmpty && frame.maxX > viewport.minX && frame.minX < viewport.maxX
+                        }
+                        if !unresolvedScope,
+                           mounted.window.bounds.insetBy(dx: -1, dy: -1).contains(frame) { return control }
+                    }
+                }
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        attach(mounted.window, name: "Unreachable sidebar layout action - \(label)")
+        let nodes = try NativeAccessibilityLookup.nodes(in: mounted.window).filter(matches).map {
+            "\($0.identifier ?? "-") owner=\(type(of: $0.owner)) frame=\($0.frame(in: mounted.window))"
+        }
+        let scrolls = Self.descendants(mounted.window).compactMap { $0 as? UIScrollView }.map {
+            "\(type(of: $0)) frame=\($0.convert($0.bounds, to: mounted.window)) content=\($0.contentSize) offset=\($0.contentOffset) inset=\($0.adjustedContentInset) enabled=\($0.isScrollEnabled)"
+        }
+        let diagnostics = XCTAttachment(string: (nodes + scrolls).joined(separator: "\n"))
+        diagnostics.name = "Divider sidebar reveal geometry"
+        diagnostics.lifetime = .keepAlways
+        add(diagnostics)
+        XCTFail("The actual sidebar could not reveal \(label) within its viewport")
+        throw GuidanceFailure.missingControl
+    }
+
+    private func hasVerticalOffsetRange(_ scroll: UIScrollView) -> Bool {
+        let minimum = -scroll.adjustedContentInset.top
+        let maximum = max(minimum,
+            scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+        return maximum - minimum > 1
+    }
+
+    private func boundedOffset(_ offset: CGPoint, in scroll: UIScrollView) -> CGPoint {
+        let inset = scroll.adjustedContentInset
+        let minimum = CGPoint(x: -inset.left, y: -inset.top)
+        let maximum = CGPoint(
+            x: max(minimum.x, scroll.contentSize.width - scroll.bounds.width + inset.right),
+            y: max(minimum.y, scroll.contentSize.height - scroll.bounds.height + inset.bottom))
+        return CGPoint(x: min(maximum.x, max(minimum.x, offset.x)),
+            y: min(maximum.y, max(minimum.y, offset.y)))
     }
 
     private func mount(_ chart: Chart, initialTool: EditorCanvasMode = .chordEntry) async throws -> Mounted {

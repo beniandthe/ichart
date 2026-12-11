@@ -204,13 +204,21 @@ final class ChartAppearancePreviewTests: XCTestCase {
                         && viewport.contains($0.frame(in: window)) && !$0.frame(in: window).isEmpty
                 }
                 if visibleFooter != nil { break }
-                for scroll in formScrolls(host.view) where scroll.contentSize.height > scroll.bounds.height + 1 {
-                    let maximum = max(-scroll.adjustedContentInset.top,
+                for scroll in formScrolls(host.view) {
+                    // Navigation bars and safe areas can leave a legal scroll
+                    // range even when raw content is shorter than the bounds.
+                    let minimum = -scroll.adjustedContentInset.top
+                    let maximum = max(minimum,
                         scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+                    guard maximum > minimum + 1 else { continue }
                     scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x,
                         y: min(maximum, scroll.contentOffset.y + max(44, scroll.bounds.height * 0.35))), animated: false)
                 }
                 try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            if visibleFooter == nil {
+                attach(windowImage(window), name: "Unreachable notation readability footer \(style.rawValue)")
+                attachMountDiagnostics(window: window, hostView: host.view, nodes: nodes, style: style)
             }
             let footer = try XCTUnwrap(visibleFooter,
                 "The future-PDF footer must remain reachable by scrolling the actual Form")

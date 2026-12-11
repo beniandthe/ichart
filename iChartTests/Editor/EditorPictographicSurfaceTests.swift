@@ -216,10 +216,10 @@ final class EditorPictographicSurfaceTests: XCTestCase {
             ] {
                 let mounted = try await mountEditor(style: style, width: width, dynamicTypeSize: textSize)
                 let compactScroll = try compactControlsScroll(in: mounted)
-                if width == 320 && textSize.isAccessibilitySize {
-                    XCTAssertNotNil(compactScroll, "Compact accessibility tools must expose their bounded native scroll")
+                if textSize.isAccessibilitySize {
+                    XCTAssertNotNil(compactScroll, "Accessibility tools must expose their bounded native scroll at every width")
                 } else {
-                    XCTAssertNil(compactScroll, "Normal and wide tool layouts retain their existing structure")
+                    XCTAssertNil(compactScroll, "Normal text layouts retain their existing structure")
                 }
                 let ids = mounted.binding.wrappedValue.measures.map(\.id)
                 let originalChords = mounted.binding.wrappedValue.measures.flatMap(\.chordEvents)

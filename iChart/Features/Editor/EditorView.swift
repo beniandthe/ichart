@@ -1297,11 +1297,12 @@ struct EditorView: View {
             height: canvasHeight(for: logicalContentSize))
 
         let hasQuickActions = chart.hasCompletedInitialSetup
-        let showsQuickActionsInLeftMargin = hasQuickActions && isQuickActionsOpen && contentSize.width >= 600
+        let usesScrollableCompactControls = dynamicTypeSize.isAccessibilitySize
+        let showsQuickActionsInLeftMargin = hasQuickActions && isQuickActionsOpen
+            && contentSize.width >= 600 && !usesScrollableCompactControls
         let quickActionsWidth: CGFloat = 120
         let canvasSpacing: CGFloat = 8
         let canvasLeadingInset = showsQuickActionsInLeftMargin ? quickActionsWidth + canvasSpacing : 0
-        let usesScrollableCompactControls = contentSize.width < 600 && dynamicTypeSize.isAccessibilitySize
 
         VStack(spacing: 0) {
             if usesScrollableCompactControls {
