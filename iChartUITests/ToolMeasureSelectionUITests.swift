@@ -7,6 +7,66 @@ final class ToolMeasureSelectionUITests: XCTestCase {
     private let layoutActionIDs = ["startNewRow", "joinRowAbove", "moveToRowBelow", "evenRowWidths", "mergeWithNext"]
 
     @MainActor
+    func testFreeInkPenSettingsPersistAcrossChartStylesAndRelaunch() throws {
+        let app = try fixtureApplication()
+        app.launch()
+        defer { app.terminate() }
+
+        let settings = app.buttons["editor-free-ink-pen-settings"]
+        let width = app.sliders["free-ink-pen-width"]
+        let done = app.buttons["free-ink-pen-settings-done"]
+        let styles = ["free-ink-pen-style-chartPen", "free-ink-pen-style-monoline", "free-ink-pen-style-fountainPen"]
+        var savedWidth: String?
+        for (index, title) in fixtureTitles.enumerated() {
+            openFixture(title, in: app)
+            app.buttons["Free Ink"].tap()
+            XCTAssertTrue(settings.waitForExistence(timeout: 5))
+            settings.tap()
+            XCTAssertTrue(width.waitForExistence(timeout: 5))
+            if let savedWidth {
+                XCTAssertEqual(width.value as? String, savedWidth)
+                XCTAssertTrue(app.buttons[styles[1]].isSelected, "Relaunch and changing chart styles retain the pen")
+            }
+            let preferred = index == 0 ? styles[1] : styles[2]
+            for style in [styles[0], preferred] {
+                let option = app.buttons[style]
+                XCTAssertTrue(option.isHittable)
+                option.tap()
+                XCTAssertTrue(option.isSelected)
+            }
+            width.adjust(toNormalizedSliderPosition: 0.15)
+            let thin = try XCTUnwrap(width.value as? String)
+            width.adjust(toNormalizedSliderPosition: 0.8)
+            savedWidth = try XCTUnwrap(width.value as? String)
+            XCTAssertNotEqual(savedWidth, thin)
+            let clear = app.buttons["free-ink-clear-practice-staff"]
+            if !clear.exists || !clear.isHittable {
+                let form = app.collectionViews.containing(.slider, identifier: "free-ink-pen-width").firstMatch
+                XCTAssertTrue(form.exists)
+                form.swipeUp()
+            }
+            XCTAssertTrue(clear.waitForExistence(timeout: 5))
+            XCTAssertTrue(clear.isHittable)
+            clear.tap()
+            attach(app, name: "\(title) Free Ink Pen Settings and practice staff")
+            done.tap()
+            waitForRemoval(width, message: "Done closes Pen Settings and returns to the chart")
+            XCTAssertTrue(settings.isHittable)
+            settings.tap()
+            XCTAssertTrue(width.waitForExistence(timeout: 5))
+            XCTAssertEqual(width.value as? String, savedWidth)
+            XCTAssertTrue(app.buttons[preferred].isSelected)
+            done.tap()
+            waitForRemoval(width, message: "The same Free Ink tool is available after changing pens")
+            exitChart(in: app)
+            if index == 0 {
+                app.terminate()
+                app.launch()
+            }
+        }
+    }
+
+    @MainActor
     func testMeasureAndRepeatToolbarCellsAreUniformInBothChartStyles() throws {
         try assertUniformMeasureAndRepeatToolbars(narrow: false)
     }

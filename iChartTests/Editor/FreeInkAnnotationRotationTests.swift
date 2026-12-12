@@ -1,5 +1,6 @@
 #if canImport(UIKit) && canImport(PencilKit)
 import PencilKit
+import PDFKit
 import UIKit
 import XCTest
 @testable import iChart
@@ -380,6 +381,121 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
             to: previewDirectory.appendingPathComponent("portrait-ink.png"))
         try writePrivateReplayPreview(landscapeDrawing, size: reopened.authoring.bounds.size,
             to: previewDirectory.appendingPathComponent("landscape-ink.png"))
+    }
+
+    func testMixedPenStylesSurviveSaveReopenAndPDFInBothChartStyles() async throws {
+        try await verifyPenAppearanceAfterSaveReopenAndPDF(mixedPenDrawing())
+    }
+
+    func testMonolineAloneSurvivesSaveReopenAndPDFInBothChartStyles() async throws {
+        let monoline = try XCTUnwrap(mixedPenDrawing().strokes.first { $0.ink.inkType == .monoline })
+        try await verifyPenAppearanceAfterSaveReopenAndPDF(PKDrawing(strokes: [monoline]))
+    }
+
+    private func verifyPenAppearanceAfterSaveReopenAndPDF(_ drawing: PKDrawing) async throws {
+        // PencilKit can encode a constant-width Monoline as a pen. Use the system's own
+        // round trip for stored type identity and the original live stroke for visual identity.
+        let nativeArchive = try PKDrawing(data: drawing.dataRepresentation())
+        let nativeTypes = nativeArchive.strokes.map { $0.ink.inkType }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let size = CGSize(width: LeadSheetFreeInkDocumentLayoutPolicy.portraitCanvasWidth, height: 1_100)
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            var chart = makeChart(style)
+            chart.stylePreset = .plainWhite
+            let host = try await makeHost(chart: chart, pageSize: size, mode: .freeHand)
+            defer { host.window.isHidden = true }
+            host.authoring.drawing = drawing
+            host.view.canvasViewDrawingDidChange(host.authoring)
+            host.view.interactionMode = .browse
+
+            let libraryURL = directory.appendingPathComponent("library.json")
+            let authored = host.view.chart
+            let sourceData = try XCTUnwrap(authored.pageHandwrittenNotationData)
+            try FileChartRepository(url: libraryURL).saveSnapshot(ChartLibrarySnapshot(
+                charts: [authored], selectedChartID: authored.id, entitlements: .free))
+            let restored = try XCTUnwrap(FileChartRepository(url: libraryURL).loadSnapshot()?.charts.first)
+            XCTAssertEqual(restored.pageHandwrittenNotationData, sourceData, style.rawValue)
+            XCTAssertEqual(restored.pageHandwrittenNotationCoordinateSpace, authored.pageHandwrittenNotationCoordinateSpace)
+            let reopened = try await makeHost(chart: restored, pageSize: size, mode: .freeHand)
+            defer { reopened.window.isHidden = true }
+            let visible = reopened.authoring.drawing
+            assertSameGeometry(drawing, visible)
+            XCTAssertEqual(visible.strokes.map { $0.ink.inkType }, nativeTypes, style.rawValue)
+            let exported = try await PDFChartExporter(exportDirectory: directory).exportPDF(for: restored)
+            let page = try XCTUnwrap(PDFDocument(url: exported.url)?.page(at: 0))
+            let layout = LeadSheetPageLayoutEngine.pageLayout(for: chart, pageSize: size)
+            let writing = LeadSheetActiveInkScope.pageWritingFrame(for: layout)
+            let paper = layout.paperFrame
+            let pageBounds = page.bounds(for: .mediaBox)
+            XCTAssertEqual(pageBounds.size, paper.size)
+            for stroke in drawing.strokes {
+                let region = stroke.renderBounds.insetBy(dx: -5, dy: -5).integral
+                let paperRegion = region.offsetBy(dx: writing.minX - paper.minX, dy: writing.minY - paper.minY)
+                XCTAssertTrue(pageBounds.contains(paperRegion), "The test stroke must fit entirely on the exported page")
+                let prefix = "\(style.rawValue) / \(stroke.ink.inkType.rawValue)"
+                let sourcePixels = try inkPixels(drawing.image(from: region, scale: 2))
+                XCTAssertGreaterThan(sourcePixels.count, 75, "Empty native pen reference: \(prefix)")
+                let reopenedPixels = try inkPixels(visible.image(from: region, scale: 2))
+                let pdfPixels = try inkPixels(pdfImage(of: page, in: paperRegion))
+                // Each nib has its own independent reference so a missing thin stroke cannot
+                // disappear inside the pixel count for a bigger neighboring stroke.
+                for (surface, pixels) in [("reopened", reopenedPixels), ("PDF", pdfPixels)] {
+                    let union = sourcePixels.union(pixels)
+                    let overlap = Double(sourcePixels.intersection(pixels).count) / Double(max(1, union.count))
+                    XCTAssertGreaterThan(overlap, 0.86, "\(prefix) silhouette on \(surface): \(overlap)")
+                }
+            }
+        }
+    }
+
+    private func mixedPenDrawing() -> PKDrawing {
+        let pens: [(PKInkingTool.InkType, CGFloat)] = [(.pen, 2), (.monoline, 3.5), (.fountainPen, 5)]
+        let strokes = pens.enumerated().map { index, pen in
+            let (type, width) = pen
+            let points = (0...12).map { sample -> PKStrokePoint in
+                let t = CGFloat(sample) / 12
+                let swell = sin(.pi * t)
+                let nib = type == .monoline ? width : width * (0.75 + swell * 0.5)
+                let point = CGPoint(x: 120 + 90 * t, y: 530 + CGFloat(index) * 60 + 12 * sin(2 * .pi * t))
+                return PKStrokePoint(location: point, timeOffset: Double(sample) * 0.02,
+                    size: CGSize(width: nib, height: nib), opacity: 1, force: 0.3 + 0.65 * swell,
+                    azimuth: .pi / 4, altitude: .pi / 3)
+            }
+            return PKStroke(ink: PKInk(type, color: LeadSheetPersistentInkColorPolicy.inkColor),
+                path: PKStrokePath(controlPoints: points, creationDate: Date(timeIntervalSinceReferenceDate: Double(index))),
+                transform: .identity, mask: nil, randomSeed: UInt32(index + 90))
+        }
+        return PKDrawing(strokes: strokes)
+    }
+
+    private func pdfImage(of page: PDFPage, in paperRegion: CGRect) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: paperRegion.size, format: format).image { renderer in
+            UIColor.white.setFill()
+            renderer.fill(CGRect(origin: .zero, size: paperRegion.size))
+            let cg = renderer.cgContext
+            cg.translateBy(x: -paperRegion.minX, y: page.bounds(for: .mediaBox).height - paperRegion.minY)
+            cg.scaleBy(x: 1, y: -1)
+            page.draw(with: .mediaBox, to: cg)
+        }
+    }
+
+    private func inkPixels(_ image: UIImage) throws -> Set<Int> {
+        let raw = try XCTUnwrap(image.cgImage)
+        var pixels = [UInt8](repeating: 255, count: raw.width * raw.height)
+        try pixels.withUnsafeMutableBytes { bytes in
+            let cg = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: raw.width, height: raw.height,
+                bitsPerComponent: 8, bytesPerRow: raw.width, space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            cg.setFillColor(gray: 1, alpha: 1)
+            let bounds = CGRect(x: 0, y: 0, width: raw.width, height: raw.height)
+            cg.fill(bounds)
+            cg.draw(raw, in: bounds)
+        }
+        return Set(pixels.indices.filter { pixels[$0] < 140 })
     }
 
     private func coordinateSpaces() throws -> (wide: PersistentInkCoordinateSpace, narrow: PersistentInkCoordinateSpace) {

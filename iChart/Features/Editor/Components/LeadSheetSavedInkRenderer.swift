@@ -168,7 +168,12 @@ enum LeadSheetSavedInkRenderer {
             image = drawing.image(from: bounds, scale: scale)
         }
         let renderedImage = image ?? drawing.image(from: bounds, scale: scale)
-        let persistentInkImage = imageByForcingPersistentInkColor(renderedImage, scale: scale)
+        // PencilKit has already rendered supported Free Ink styles on light paper.
+        // Preserve native shading in those drawings. Legacy pen-only drawings
+        // retain the adaptive-color correction used by existing charts.
+        let usesAdditionalPenStyles = drawing.strokes.contains { $0.ink.inkType != .pen }
+        let persistentInkImage = usesAdditionalPenStyles
+            ? renderedImage : imageByForcingPersistentInkColor(renderedImage, scale: scale)
         renderedInkImageCache.setObject(
             persistentInkImage,
             forKey: cacheKey,

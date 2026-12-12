@@ -190,6 +190,58 @@ final class LeadSheetInteractionModeStatePolicyTests: XCTestCase {
         assertPersistentInkColor(try XCTUnwrap(normalizedDrawing.strokes.first?.ink.color))
     }
 
+    func testFreeInkPenArchivesKeepAllThreeStylesAndOriginalBytes() throws {
+        let types: [PKInkingTool.InkType] = [.pen, .monoline, .fountainPen]
+        let source = PKDrawing(strokes: types.enumerated().map { index, type in
+            var styled = stroke(
+                points: [CGPoint(x: 1, y: 2), CGPoint(x: 12, y: 8), CGPoint(x: 20, y: 4)],
+                creationDate: Date(timeIntervalSince1970: 47 + Double(index)),
+                size: CGSize(width: CGFloat(index + 2), height: CGFloat(index + 3)),
+                randomSeed: UInt32(index + 1)
+            )
+            styled.ink = PKInk(type, color: LeadSheetPersistentInkColorPolicy.inkColor)
+            return styled
+        })
+        let archive = source.dataRepresentation()
+        // PencilKit may encode a monoline using the pen ink type and its stroke
+        // geometry. Its own unmodified round trip is the reference on this OS.
+        let native = try PKDrawing(data: archive)
+        let serialized = LeadSheetPersistentInkColorPolicy.serialization(for: source)
+        XCTAssertFalse(serialized.normalizationNeeded)
+        XCTAssertEqual(serialized.drawingData, archive)
+        let data = try XCTUnwrap(normalizedPersistentInkDrawingData(archive))
+        XCTAssertEqual(data, archive, "Loading a supported drawing must preserve the exact archive.")
+        let restored = try PKDrawing(data: data)
+        XCTAssertEqual(restored.strokes.count, types.count)
+        XCTAssertEqual(restored.strokes.map(\.randomSeed), [1, 2, 3])
+        for (stroke, reference) in zip(restored.strokes, native.strokes) {
+            XCTAssertEqual(stroke.ink.inkType, reference.ink.inkType)
+            XCTAssertEqual(stroke.path.map(\.size), reference.path.map(\.size))
+            XCTAssertEqual(stroke.path.map(\.location), reference.path.map(\.location))
+            XCTAssertEqual(stroke.path.map(\.force), reference.path.map(\.force))
+            assertPersistentInkColor(stroke.ink.color)
+        }
+    }
+
+    func testNormalizingLegacyMarkerPreservesNeighboringStyledStroke() throws {
+        let points = [CGPoint(x: 1, y: 2), CGPoint(x: 8, y: 10), CGPoint(x: 17, y: 5)]
+        var fountain = stroke(points: points, creationDate: Date(timeIntervalSince1970: 48),
+            size: CGSize(width: 4, height: 6),
+            transform: CGAffineTransform(translationX: 10, y: 8), randomSeed: 42)
+        fountain.ink = PKInk(.fountainPen, color: LeadSheetPersistentInkColorPolicy.inkColor)
+        var marker = stroke(points: points, creationDate: Date(timeIntervalSince1970: 49))
+        marker.ink = PKInk(.marker, color: .white)
+
+        let result = LeadSheetPersistentInkColorPolicy.normalizedDrawing(PKDrawing(strokes: [fountain, marker]))
+        XCTAssertEqual(result.strokes.map { $0.ink.inkType }, [.fountainPen, .pen])
+        let styled = try XCTUnwrap(result.strokes.first)
+        XCTAssertEqual(styled.path.map(\.size), fountain.path.map(\.size))
+        XCTAssertEqual(styled.path.map(\.force), fountain.path.map(\.force))
+        XCTAssertEqual(styled.randomSeed, fountain.randomSeed)
+        XCTAssertEqual(styled.transform, fountain.transform)
+        assertPersistentInkColor(try XCTUnwrap(result.strokes.last?.ink.color))
+    }
+
     func testPersistentInkSerializationReportsWhetherItNormalizedTheDrawing() throws {
         let whiteDrawing = PKDrawing(strokes: [
             stroke(

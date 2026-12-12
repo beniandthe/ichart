@@ -522,7 +522,8 @@ struct IChartHelpArticleSection: Identifiable {
             systemImageName: "pencil.and.scribble",
             body: "Use Free Ink to write or erase notes and marks, or draw a fermata (arch over a dot) or accent (>).",
             bullets: [
-                "Use it for handwritten rhythm notes and reminders.",
+                "Tap Pen Settings to choose Chart Pen, Monoline, or Fountain Pen and set the width for your next strokes. Your iPad remembers that choice across both chart styles.",
+                "Try writing on the practice staff. Clear Pad clears that staff, and Done returns to your chart. Earlier chart strokes keep the pen and width you used when you drew them.",
                 "Ink in or just below a measure follows it when the layout changes. Ink directly beneath one chord can follow that chord when moved. Writing spanning several chords or a barline stays with its measure layout. Notes in open page space stay where you drew them.",
                 "On a Simple Chord Sheet or Rhythm Section Sheet, draw a fermata or accent anywhere on the page. An accent can be one or two strokes. Lift the Pencil and pause. iChart converts clear marks into notation and leaves unclear marks as handwriting.",
                 "Leave clear space around each symbol. Rendering replaces only that symbol’s strokes; iChart keeps those strokes with the converted mark and leaves other handwriting on the page.",

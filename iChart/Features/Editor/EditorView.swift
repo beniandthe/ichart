@@ -592,6 +592,11 @@ struct EditorView: View {
     @State private var toolGuideResumeSnapshot: ToolGuideResumeSnapshot?
     @State private var canvasMode: EditorCanvasMode = .browse
     @State private var inkToolMode: EditorInkToolMode = .write
+    @State private var showingFreeInkPenSettings = false
+    @AppStorage(FreeInkPenSettings.styleKey, store: IChartStorageNamespace.defaults)
+    private var freeInkPenStyle: FreeInkPenStyle = .chartPen
+    @AppStorage(FreeInkPenSettings.widthKey, store: IChartStorageNamespace.defaults)
+    private var freeInkPenWidth = FreeInkPenSettings.defaultWidth
     @State private var freeInkArticulationCoordinator = FreeInkArticulationCoordinator()
     @State private var canUndoFreeInkArticulationDeletion = false
     @State private var freeInkArticulationMessage = ""
@@ -2020,9 +2025,11 @@ struct EditorView: View {
         }
 
         if canvasMode == .freeHand
-            && (chart.layoutStyle == .simpleChordSheet || chart.layoutStyle == .rhythmSectionSheet)
-            && !chart.freeInkArticulations.isEmpty {
-            restoreFreeInkMenu
+            && (chart.layoutStyle == .simpleChordSheet || chart.layoutStyle == .rhythmSectionSheet) {
+            freeInkPenSettingsButton
+            if !chart.freeInkArticulations.isEmpty {
+                restoreFreeInkMenu
+            }
         }
 
         if canvasMode == .rhythmicNotationEdit,
@@ -2152,6 +2159,24 @@ struct EditorView: View {
             return "Start: measure \(chart.displayedMeasureNumber(for: startID) ?? start.index) · Current end: measure \(targetNumber)"
         }
         return "Measure \(targetNumber) selected"
+    }
+
+    private var freeInkPenSettings: FreeInkPenSettings {
+        FreeInkPenSettings(style: freeInkPenStyle, width: freeInkPenWidth)
+    }
+
+    private var freeInkPenSettingsButton: some View {
+        activeToolButton(title: "Pen Settings", systemImage: nil, usesPictographs: false) {
+            showingFreeInkPenSettings = true
+        }
+        .accessibilityHint("Choose a pen and width, and try them on a practice staff")
+        .accessibilityIdentifier("editor-free-ink-pen-settings")
+        .sheet(isPresented: $showingFreeInkPenSettings) {
+            FreeInkPenSettingsView(settings: freeInkPenSettings) { newSettings in
+                freeInkPenStyle = newSettings.style
+                freeInkPenWidth = newSettings.width
+            }
+        }
     }
 
     private var restoreFreeInkMenu: some View {
@@ -3140,6 +3165,7 @@ struct EditorView: View {
             selectedEndingSpanID: $selectedEndingSpanID,
             interactionMode: canvasMode,
             inkToolMode: inkToolMode,
+            freeInkPenSettings: freeInkPenSettings,
             documentSize: documentSize,
             isInteractionSuspended: isPresentingEditorPanel,
             recognizesChordInk: recognizesChordInk,
@@ -3203,7 +3229,7 @@ struct EditorView: View {
         activeSheet != nil || chartSettingsPanel != nil
             || showingSetupSheet || showingHeaderSheet
             || showingTypographySheet || showingNotationReadabilitySheet || showingPersonalHandwriting
-            || showingUnusedPagesReview
+            || showingUnusedPagesReview || showingFreeInkPenSettings
             || showingToolGuide
             || pendingSingleMeasureDeletion != nil
             || endingEditorRequest != nil

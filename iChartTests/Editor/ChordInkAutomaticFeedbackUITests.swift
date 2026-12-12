@@ -309,6 +309,44 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
         attach(mounted.window, name: "Simple first automatic mark keeps the writing canvas steady")
     }
 
+    func testClearingPracticeInkLeavesChartInkIntact() async throws {
+        var chart = Chart.blank(title: "Free Ink practice isolation", measureCount: 4, layoutStyle: .simpleChordSheet)
+        _ = chart.setPageHandwrittenNotationDrawing(drawing().dataRepresentation())
+        let mounted = try await mount(manual: false, initialChart: chart, initialCanvasMode: .freeHand)
+        try activate(await waitForNode(in: mounted.window) { $0.identifier == "editor-free-ink-pen-settings" })
+        _ = try await waitForNode(in: mounted.window) { $0.identifier == "free-ink-practice-staff" }
+        func practicePad() -> PKCanvasView? {
+            descendants(mounted.window).compactMap { $0 as? PKCanvasView }
+                .first { $0.accessibilityIdentifier == "free-ink-practice-staff" }
+        }
+        let pad = try XCTUnwrap(practicePad())
+        XCTAssertEqual(pad.drawingPolicy, .pencilOnly)
+        XCTAssertTrue(pad.drawing.strokes.isEmpty)
+        let savedInk = try XCTUnwrap(mounted.model.chart.pageHandwrittenNotationData)
+        // XCUI touches are fingers. Seed just the practice canvas, then
+        // exercise the shipping Clear Pad action without modifying the chart.
+        pad.drawing = drawing()
+        XCTAssertFalse(pad.drawing.strokes.isEmpty)
+        // The final Form row is lazy and may be below the presented sheet.
+        // Scroll its own collection view, keeping the chart and pad still.
+        let form = try XCTUnwrap(sequence(first: pad as UIView, next: { $0.superview })
+            .first { $0 is UICollectionView } as? UICollectionView)
+        form.layoutIfNeeded()
+        let bottom = max(-form.adjustedContentInset.top,
+            form.contentSize.height - form.bounds.height + form.adjustedContentInset.bottom)
+        form.setContentOffset(CGPoint(x: form.contentOffset.x, y: bottom), animated: false)
+        form.layoutIfNeeded()
+        let clear = try await waitForNode(in: mounted.window) { $0.identifier == "free-ink-clear-practice-staff" }
+        try activate(clear)
+        for _ in 0..<40 {
+            if practicePad()?.drawing.strokes.isEmpty == true { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let clearedPad = try XCTUnwrap(practicePad())
+        XCTAssertTrue(clearedPad.drawing.strokes.isEmpty)
+        XCTAssertEqual(mounted.model.chart.pageHandwrittenNotationData, savedInk)
+    }
+
     func testSimpleFreeInkExplainerAndRestoreMenuAreVisibleAtTheNormalEntryPoint() async throws {
         var chart = Chart.blank(title: "Simple articulation guidance", measureCount: 4, layoutStyle: .simpleChordSheet)
         let path = PKStrokePath(controlPoints: [CGPoint(x: 190, y: 190), CGPoint(x: 210, y: 200),

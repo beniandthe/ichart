@@ -281,6 +281,7 @@ struct LeadSheetCanvasHostView: UIViewRepresentable {
     var selectedEndingSpanID: Binding<UUID?> = .constant(nil)
     let interactionMode: EditorCanvasMode
     let inkToolMode: EditorInkToolMode
+    var freeInkPenSettings = FreeInkPenSettings()
     var documentSize = CGSize(width: 932, height: 1_200)
     var isInteractionSuspended = false
     var recognizesChordInk: Bool = true
@@ -417,6 +418,7 @@ struct LeadSheetCanvasHostView: UIViewRepresentable {
         view.chordDraftRenderCoordinator = chordDraftRenderCoordinator
         view.manualRenderWithPreview = manualRenderWithPreview
         view.isInteractionSuspended = isInteractionSuspended
+        view.freeInkPenSettings = freeInkPenSettings
         view.interactionMode = interactionMode
         // Explicit Discard must supersede a queued old ink writeback before
         // model synchronization. Rendering uses the synchronous bridge above.
@@ -1738,6 +1740,13 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 } else {
                     editorPerformanceMetrics.recordInkPersistenceBackingRedrawSkipped()
                 }
+            }
+        }
+    }
+    var freeInkPenSettings = FreeInkPenSettings() {
+        didSet {
+            if oldValue != freeInkPenSettings, interactionMode.allowsPageInkEditing, inkToolMode == .write {
+                pageInkCanvasView.tool = freeInkPenSettings.tool
             }
         }
     }
@@ -11270,7 +11279,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     private func updateInteractionMode() {
         let policy = LeadSheetInteractionModeStatePolicy.resolve(
             for: interactionMode,
-            inkToolMode: inkToolMode
+            inkToolMode: inkToolMode,
+            freeInkPenSettings: freeInkPenSettings
         )
         selectionTapRecognizer.isEnabled = policy.selectionTapEnabled
         inkSelectionTapRecognizer.isEnabled = policy.inkSelectionTapEnabled

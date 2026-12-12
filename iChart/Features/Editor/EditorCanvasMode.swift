@@ -370,6 +370,12 @@ enum EditorCanvasMode: Hashable {
                 title: "Handwriting",
                 text: "Use Apple Pencil to write notes and reminders directly on the page. Staff notes stay handwritten. Ink in or just below a measure follows it when the layout changes. Ink directly below a chord can follow that chord. Choose Erase to remove handwriting."
             )]
+            if supportsSymbolRendering {
+                details.append(.init(
+                    title: "Pen Settings",
+                    text: "Choose Chart Pen, Monoline, or Fountain Pen and adjust the width for new Free Ink strokes. Write on the practice staff to try a mark at that width. Clear Pad erases only your practice marks. Tap Done to return to your chart."
+                ))
+            }
             switch layoutStyle {
             case .simpleChordSheet:
                 details.append(.init(
@@ -397,7 +403,9 @@ enum EditorCanvasMode: Hashable {
             return .init(
                 title: "Write notes and reminders on the page",
                 steps: [
-                    "Use Apple Pencil to write, or choose Erase. Staff notes stay handwritten and follow their measure.",
+                    supportsSymbolRendering
+                        ? "Write with Apple Pencil. Tap Pen Settings to choose a pen and width. Staff notes stay handwritten."
+                        : "Use Apple Pencil to write, or choose Erase. Staff notes stay handwritten and follow their measure.",
                     supportsSymbolRendering
                         ? "Draw a fermata (arch over a dot) or accent (>). Lift the Pencil and pause to render."
                         : "One finger scrolls. Two fingers pan and zoom."
