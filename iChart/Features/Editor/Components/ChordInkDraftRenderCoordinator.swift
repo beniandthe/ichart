@@ -395,6 +395,7 @@ final class ChordInkDraftRenderCoordinator {
             onRefusal(.needsSourceRefresh)
             return nil
         }
+        let ownership = ChordInkDraftLocalRewritePolicy.Ownership(state: state, source: currentDrawing)
         var rejectedStructuralIDs = Set<UUID>()
         var rejectedPlainBarlineIDs = Set<UUID>()
         defer { unplaceableBarlineIDs.formUnion(rejectedPlainBarlineIDs) }
@@ -418,14 +419,12 @@ final class ChordInkDraftRenderCoordinator {
                           let precedes, let order = draft.visualOrder ?? draft.laneLocation?.visualOrder,
                           order < precedes,
                           ChordInkAutomaticRenderPolicy.automaticCandidateText(for: draft) != nil,
-                          ChordInkDraftLocalRewritePolicy.plan(for: draft, in: state, source: currentDrawing) != nil
+                          ownership.chordIndices[draft.id] != nil
                     else { return false }
                     return true
                 }
                 let combined = drafts.reduce(into: indices) { selected, draft in
-                    if let plan = ChordInkDraftLocalRewritePolicy.plan(for: draft, in: state, source: currentDrawing) {
-                        selected.formUnion(plan.originalStrokeIndices)
-                    }
+                    if let claim = ownership.chordIndices[draft.id] { selected.formUnion(claim) }
                 }
                 if !drafts.isEmpty { plans.append((drafts, combined)) }
             }
@@ -443,6 +442,7 @@ final class ChordInkDraftRenderCoordinator {
                 var failure = ChordInkAutomaticRenderReason.placementUnavailable
                 if let outcome = preparePartial(chart: chart, state: state, currentDrawing: currentDrawing,
                     coordinateSpace: coordinateSpace, now: now, selectedDrafts: selectedDrafts, selectedIndices: selectedIndices,
+                    unknownIndices: ownership.unrepresented,
                     usesAutomaticPositioning: usesAutomaticPositioning, selectedBarlines: barlines,
                     selectedEndings: endings, sourceLayout: sourceLayout, sourceFrame: sourceFrame,
                     failureReason: &failure, allowsIndependentTrailingInk: allowsIndependentTrailingInk,
@@ -471,6 +471,7 @@ final class ChordInkDraftRenderCoordinator {
         // once. Other fragments stay in the retained drawing; the spacing
         // and geometry checks below keep that writing independent of this
         // selection. Bind claims to live ink rather than older saved bytes.
+        let ownership = ChordInkDraftLocalRewritePolicy.Ownership(state: state, source: currentDrawing)
         let liveSerialization = LeadSheetPersistentInkColorPolicy.serialization(for: currentDrawing)
         var liveSourceChart = chart
         _ = liveSourceChart.setPageHandwrittenChordDrawing(
@@ -478,7 +479,7 @@ final class ChordInkDraftRenderCoordinator {
             assumesNormalizedPersistentInk: true)
         guard ChordInkDraftSourceCoveragePolicy.hasValidRepresentedCoverage(chart: liveSourceChart, state: state) else {
             let invalidIDs = Set(state.draftChords.filter {
-                ChordInkDraftLocalRewritePolicy.plan(for: $0, in: state, source: currentDrawing) == nil
+                ownership.chordIndices[$0.id] == nil
             }.map(\.id))
             if invalidIDs.isEmpty { feedback.globalReason = .unrepresentedInk }
             else { feedback.set(.needsSourceRefresh, for: invalidIDs); feedback.globalReason = .needsSourceRefresh }
@@ -499,32 +500,33 @@ final class ChordInkDraftRenderCoordinator {
                !sourceLayout.systems.flatMap(\.measures).contains(where: { $0.sourceMeasureID == draft.measureID }) {
                 continue
             }
-            guard let plan = ChordInkDraftLocalRewritePolicy.plan(for: draft, in: state, source: currentDrawing),
-                  selectedIndices.isDisjoint(with: plan.originalStrokeIndices) else {
+            guard let indices = ownership.chordIndices[draft.id],
+                  selectedIndices.isDisjoint(with: indices) else {
                 feedback.reasonsByDraftID[draft.id] = .needsSourceRefresh
                 continue
             }
             let isolated = usesAutomaticPositioning
-                ? isIndependentFromOtherWriting(indices: plan.originalStrokeIndices,
+                ? isIndependentFromOtherWriting(indices: indices,
                     source: currentDrawing, pageSize: state.layoutPageSize,
                     layout: sourceLayout, sourceFrame: sourceFrame, requiresLaterInk: !isIdle)
-                : (ChordInkAutomaticRenderPolicy.isSpatiallyIsolated(originalStrokeIndices: plan.originalStrokeIndices,
+                : (ChordInkAutomaticRenderPolicy.isSpatiallyIsolated(originalStrokeIndices: indices,
                     source: currentDrawing, pageSize: state.layoutPageSize, requiresLaterInk: !isIdle)
-                    || (isIdle && isOnSeparateWritingRow(indices: plan.originalStrokeIndices,
+                    || (isIdle && isOnSeparateWritingRow(indices: indices,
                         source: currentDrawing, layout: sourceLayout, sourceFrame: sourceFrame)))
             guard isolated else {
                 if isIdle { feedback.reasonsByDraftID[draft.id] = .adjacentWriting }
                 continue
             }
             selectedDrafts.append(draft)
-            selectedIndices.formUnion(plan.originalStrokeIndices)
-            candidatePlans.append((draft, plan.originalStrokeIndices))
+            selectedIndices.formUnion(indices)
+            candidatePlans.append((draft, indices))
         }
         guard !selectedDrafts.isEmpty else { return nil }
         var combinedFailure = ChordInkAutomaticRenderReason.placementUnavailable
         if let combined = preparePartial(chart: chart, state: state,
             currentDrawing: currentDrawing, coordinateSpace: coordinateSpace, now: now,
-            selectedDrafts: selectedDrafts, selectedIndices: selectedIndices, usesAutomaticPositioning: usesAutomaticPositioning,
+            selectedDrafts: selectedDrafts, selectedIndices: selectedIndices, unknownIndices: ownership.unrepresented,
+            usesAutomaticPositioning: usesAutomaticPositioning,
             sourceLayout: sourceLayout, sourceFrame: sourceFrame, failureReason: &combinedFailure,
             allowsIndependentTrailingInk: allowsIndependentTrailingInk) { return combined }
         feedback.set(combinedFailure, for: Set(selectedDrafts.map(\.id)))
@@ -541,7 +543,8 @@ final class ChordInkDraftRenderCoordinator {
                 var singleFailure = ChordInkAutomaticRenderReason.placementUnavailable
                 if let single = preparePartial(chart: chart, state: state,
                     currentDrawing: currentDrawing, coordinateSpace: coordinateSpace, now: now,
-                    selectedDrafts: [draft], selectedIndices: indices, usesAutomaticPositioning: usesAutomaticPositioning,
+                    selectedDrafts: [draft], selectedIndices: indices, unknownIndices: ownership.unrepresented,
+                    usesAutomaticPositioning: usesAutomaticPositioning,
                     sourceLayout: sourceLayout, sourceFrame: sourceFrame, failureReason: &singleFailure,
                     allowsIndependentTrailingInk: allowsIndependentTrailingInk) { return single }
                 feedback.reasonsByDraftID[draft.id] = singleFailure
@@ -608,7 +611,8 @@ final class ChordInkDraftRenderCoordinator {
     private static func preparePartial(
         chart: Chart, state: ChordPreviewState, currentDrawing: PKDrawing,
         coordinateSpace: PersistentInkCoordinateSpace?, now: Date,
-        selectedDrafts: [ChordInkDraft], selectedIndices: Set<Int>, usesAutomaticPositioning: Bool,
+        selectedDrafts: [ChordInkDraft], selectedIndices: Set<Int>, unknownIndices: Set<Int>,
+        usesAutomaticPositioning: Bool,
         selectedBarlines: [DraftBarline] = [], selectedEndings: [DraftEnding] = [],
         sourceLayout: LeadSheetPageLayout, sourceFrame: CGRect,
         failureReason: inout ChordInkAutomaticRenderReason,
@@ -619,15 +623,13 @@ final class ChordInkDraftRenderCoordinator {
         let retainedChords = state.draftChords.filter { !consumedIDs.contains($0.id) }
         let selectedMeasureIDs = Set(selectedDrafts.map(\.measureID) + selectedBarlines.map(\.measureID)
             + selectedEndings.flatMap { [$0.start.measureID, $0.end.measureID] })
-        let unknownIndices = Set(currentDrawing.strokes.indices)
-            .subtracting(representedSourceIndices(state: state, drawing: currentDrawing))
         let hasIndependentTrailingInk = allowsIndependentTrailingInk
             && ChordInkAutomaticSourcePrefixPolicy.trailingInkIsIndependent(
                 unknownIndices: unknownIndices, selectedIndices: selectedIndices, drawing: currentDrawing,
                 layout: sourceLayout, sourceFrame: sourceFrame)
         let unknownIsIndependent = allowsIndependentTrailingInk
             ? (unknownIndices.isEmpty || hasIndependentTrailingInk)
-            : unrepresentedInkIsIndependent(of: selectedMeasureIDs, state: state, drawing: currentDrawing,
+            : unrepresentedInkIsIndependent(of: selectedMeasureIDs, unknownIndices: unknownIndices, drawing: currentDrawing,
                 layout: sourceLayout, sourceFrame: sourceFrame)
         guard unknownIsIndependent else {
             failureReason = .unrepresentedInk
@@ -708,7 +710,7 @@ final class ChordInkDraftRenderCoordinator {
             let sourceRegion = LeadSheetActiveInkScope.chordWritingRegion(for: sourceLayout)
             let destinationRegion = LeadSheetActiveInkScope.chordWritingRegion(for: destination)
             guard sourceRegion == destinationRegion,
-                  (hasIndependentTrailingInk || retainsUnrepresentedInkGeometry(state: state, drawing: currentDrawing,
+                  (hasIndependentTrailingInk || retainsUnrepresentedInkGeometry(unknownIndices: unknownIndices, drawing: currentDrawing,
                     source: sourceLayout, destination: destination, sourceFrame: sourceFrame)) else {
                 failureReason = .needsSourceRefresh
                 return nil
@@ -887,10 +889,10 @@ final class ChordInkDraftRenderCoordinator {
     }
 
     private static func unrepresentedInkIsIndependent(
-        of selectedMeasureIDs: Set<UUID>, state: ChordPreviewState, drawing: PKDrawing,
+        of selectedMeasureIDs: Set<UUID>, unknownIndices: Set<Int>, drawing: PKDrawing,
         layout: LeadSheetPageLayout, sourceFrame: CGRect
     ) -> Bool {
-        let represented = representedSourceIndices(state: state, drawing: drawing)
+        guard !unknownIndices.isEmpty else { return true }
         let measures = layout.systems.flatMap(\.measures)
         let rows = LeadSheetActiveInkScope.chordWritingRegion(for: layout).inputFrames
         let selectedRows = layout.systems.filter { system in
@@ -901,7 +903,7 @@ final class ChordInkDraftRenderCoordinator {
         }.compactMap { system in
             LeadSheetActiveInkScope.chordWritingSystemInputFrame(for: system, paperFrame: layout.paperFrame(for: system))
         }
-        return drawing.strokes.enumerated().filter { !represented.contains($0.offset) }.allSatisfy { indexed in
+        return drawing.strokes.enumerated().filter { unknownIndices.contains($0.offset) }.allSatisfy { indexed in
             PencilKitInkAdapter.visibleStrokeFragments(from: indexed.element).allSatisfy { fragment in
                 let bounds = fragment.renderBounds.offsetBy(dx: sourceFrame.minX, dy: sourceFrame.minY)
                 let owners = measures.filter { $0.chordWritingFrame.contains(bounds) }
@@ -915,24 +917,12 @@ final class ChordInkDraftRenderCoordinator {
         }
     }
 
-    private static func representedSourceIndices(state: ChordPreviewState, drawing: PKDrawing) -> Set<Int> {
-        var represented = Set<Int>()
-        for draft in state.draftChords {
-            if let plan = ChordInkDraftLocalRewritePolicy.plan(for: draft, in: state, source: drawing) {
-                represented.formUnion(plan.originalStrokeIndices)
-            }
-        }
-        for barline in state.draftBarlines { represented.formUnion(barline.ownedSourceStrokeIndices) }
-        for ending in state.draftEndings { represented.formUnion(ending.sourceStrokeIndices) }
-        return represented
-    }
-
     private static func retainsUnrepresentedInkGeometry(
-        state: ChordPreviewState, drawing: PKDrawing,
+        unknownIndices: Set<Int>, drawing: PKDrawing,
         source: LeadSheetPageLayout, destination: LeadSheetPageLayout, sourceFrame: CGRect
     ) -> Bool {
-        let represented = representedSourceIndices(state: state, drawing: drawing)
-        let unknown = drawing.strokes.enumerated().filter { !represented.contains($0.offset) }
+        guard !unknownIndices.isEmpty else { return true }
+        let unknown = drawing.strokes.enumerated().filter { unknownIndices.contains($0.offset) }
         let beforeMeasures = source.systems.flatMap(\.measures)
         let afterMeasures = destination.systems.flatMap(\.measures)
         return unknown.allSatisfy { indexed in
@@ -962,7 +952,8 @@ final class ChordInkDraftRenderCoordinator {
     ) {
         // A chord-only commit may change the chart and source snapshot while
         // leaving the reviewed measure range and every structural mark intact.
-        guard originalChart.measures.map(\.id) == updatedChart.measures.map(\.id),
+        guard originalState.draftEndings.contains(where: { $0.isReviewed && $0.reviewedMeasureRange != nil }),
+              originalChart.measures.map(\.id) == updatedChart.measures.map(\.id),
               Set(originalState.draftBarlines.map(\.id)) == Set(remainingState.draftBarlines.map(\.id)) else { return }
         var liveOriginal = originalChart
         _ = liveOriginal.setPageHandwrittenChordDrawing(originalDrawing.dataRepresentation(), coordinateSpace: coordinateSpace)

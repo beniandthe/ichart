@@ -28,34 +28,43 @@ enum ChordInkDraftLocalRewritePolicy {
         }
     }
 
-    static func plan(for draft: ChordInkDraft, in state: ChordPreviewState, source: PKDrawing) -> Plan? {
-        guard state.draftChords.filter({ $0.id == draft.id }).count == 1,
-              state.draftChords.first(where: { $0.id == draft.id }) == draft,
-              let plan = plan(for: draft, source: source),
-              !state.draftBarlines.contains(where: { barline in
-                  !barline.ownedSourceStrokeIndices.isDisjoint(with: plan.originalStrokeIndices)
-              }),
-              !state.draftEndings.contains(where: {
-                  !$0.sourceStrokeIndices.isDisjoint(with: plan.originalStrokeIndices)
-              }) else { return nil }
-        let selectedFragments = plan.originalStrokeIndices.flatMap { index in
-            PencilKitInkAdapter.visibleStrokeFragments(from: source.strokes[index])
-        }
-        for neighbor in state.draftChords where neighbor.id != draft.id {
-            guard let drawing = try? PKDrawing(data: neighbor.drawingData),
-                  ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(expected: drawing, current: drawing) else {
-                return nil
+    /// Build once for a single live source and preview. Structural candidates
+    /// and partial retries share this exact partition without decoding each
+    /// neighbor or creating temporary single-stroke drawings for every pair.
+    struct Ownership {
+        let chordIndices: [UUID: Set<Int>]
+        let unrepresented: Set<Int>
+
+        init(state: ChordPreviewState, source: PKDrawing) {
+            var structural = Set<Int>()
+            for barline in state.draftBarlines { structural.formUnion(barline.ownedSourceStrokeIndices) }
+            for ending in state.draftEndings { structural.formUnion(ending.sourceStrokeIndices) }
+            var remaining = Set(source.strokes.indices).subtracting(structural)
+            let drafts = state.draftChords
+            let targets = drafts.compactMap { try? PKDrawing(data: $0.drawingData) }
+            guard !targets.isEmpty, targets.count == drafts.count,
+                  let claims = ChordInkDraftSourceCoveragePolicy.exclusiveWholeStrokeIndices(
+                    for: targets, in: source) else {
+                chordIndices = [:]
+                unrepresented = remaining
+                return
             }
-            let fragments = drawing.strokes.flatMap { PencilKitInkAdapter.visibleStrokeFragments(from: $0) }
-            guard !fragments.contains(where: { fragment in
-                selectedFragments.contains { selected in
-                    ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(
-                        expected: PKDrawing(strokes: [selected]), current: PKDrawing(strokes: [fragment])
-                    )
-                }
-            }) else { return nil }
+            let counts = Dictionary(grouping: drafts, by: \.id).mapValues(\.count)
+            var chords: [UUID: Set<Int>] = [:]
+            for (draft, claim) in zip(drafts, claims) {
+                guard counts[draft.id] == 1, let claim, claim.isDisjoint(with: structural) else { continue }
+                chords[draft.id] = claim
+                remaining.subtract(claim)
+            }
+            chordIndices = chords
+            unrepresented = remaining
         }
-        return plan
+    }
+
+    static func plan(for draft: ChordInkDraft, in state: ChordPreviewState, source: PKDrawing) -> Plan? {
+        guard state.draftChords.first(where: { $0.id == draft.id }) == draft,
+              let indices = Ownership(state: state, source: source).chordIndices[draft.id] else { return nil }
+        return Plan(draftID: draft.id, expectedSource: source, originalStrokeIndices: indices)
     }
 
     static func plan(for draft: ChordInkDraft, source: PKDrawing) -> Plan? {
@@ -64,34 +73,10 @@ enum ChordInkDraftLocalRewritePolicy {
         return Plan(draftID: draft.id, expectedSource: source, originalStrokeIndices: originalIndices)
     }
 
-    /// Exact whole-original-stroke ownership, with the same ambiguity and
-    /// visible-fragment safeguards used by selective source rewriting.
     static func wholeSourceStrokeIndices(for target: PKDrawing, in source: PKDrawing) -> Set<Int>? {
-        guard ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(expected: source, current: source),
-              ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(expected: target, current: target) else {
-            return nil
-        }
-        let targetFragments = target.strokes.flatMap { PencilKitInkAdapter.visibleStrokeFragments(from: $0) }
-        guard !targetFragments.isEmpty else { return nil }
-        let sourceFragments = source.strokes.enumerated().flatMap { index, stroke in
-            PencilKitInkAdapter.visibleStrokeFragments(from: stroke).map { (originalIndex: index, stroke: $0) }
-        }
-        var selectedFragments = Set<Int>()
-        for targetFragment in targetFragments {
-            let matches = sourceFragments.indices.filter { index in
-                ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(
-                    expected: PKDrawing(strokes: [targetFragment]),
-                    current: PKDrawing(strokes: [sourceFragments[index].stroke])
-                )
-            }
-            guard matches.count == 1, let match = matches.first,
-                  selectedFragments.insert(match).inserted else { return nil }
-        }
-        let originalIndices = Set(selectedFragments.map { sourceFragments[$0].originalIndex })
-        guard sourceFragments.indices.allSatisfy({ index in
-            !originalIndices.contains(sourceFragments[index].originalIndex) || selectedFragments.contains(index)
-        }) else { return nil }
-        return originalIndices
+        guard let claims = ChordInkDraftSourceCoveragePolicy.exclusiveWholeStrokeIndices(
+            for: [target], in: source) else { return nil }
+        return claims[0]
     }
 }
 #endif

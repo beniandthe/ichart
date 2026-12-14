@@ -6,6 +6,21 @@ import XCTest
 
 @MainActor
 final class FreeInkPenRoutingTests: XCTestCase {
+    func testLinePresetNameReflectsTheCurrentPathControlsAcrossPens() {
+        for style in FreeInkPenStyle.allCases {
+            for preset in PenLinePreset.allCases {
+                let settings = FreeInkPenSettings(style: style, width: 4.1,
+                    stabilization: preset.stabilization, streamLine: preset.streamLine,
+                    pressureSmoothing: 0.7, taper: 0.8, endTaper: 0.6, pressureSensitivity: 0.3)
+                XCTAssertEqual(settings.linePreset, preset)
+            }
+        }
+        XCTAssertEqual(FreeInkPenSettings().linePreset, .natural)
+        XCTAssertNil(FreeInkPenSettings(stabilization: 0.42).linePreset)
+        XCTAssertNil(FreeInkPenSettings(motionFiltering: 0.4).linePreset)
+        XCTAssertNil(FreeInkPenSettings(smoothing: 0.4).linePreset)
+    }
+
     func testWidthDefaultsAndLimitsAreUsableForEveryPreset() {
         let range = FreeInkPenSettings.widthRange
         XCTAssertEqual(FreeInkPenSettings().style, .chartPen)
@@ -26,7 +41,10 @@ final class FreeInkPenRoutingTests: XCTestCase {
     func testLiveCanvasUsesFreeInkPenOnChangeAndOnReturnFromOtherTools() throws {
         for layout in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             let host = LeadSheetCanvasUIKitView(frame: CGRect(x: 0, y: 0, width: 932, height: 1_200))
-            host.chart = Chart.blank(title: "Pen test", measureCount: 4, layoutStyle: layout)
+            var chart = Chart.blank(title: "Pen test", measureCount: 4, layoutStyle: layout)
+            chart.headerInputMode = .handwritten
+            host.chart = chart
+            host.layoutIfNeeded()
             let canvas = try XCTUnwrap(host.subviews.compactMap { $0 as? LeadSheetScopedInkCanvasView }.last)
             func assertTool(_ type: PKInkingTool.InkType, _ width: Double,
                             file: StaticString = #filePath, line: UInt = #line) throws {
@@ -46,14 +64,49 @@ final class FreeInkPenRoutingTests: XCTestCase {
             XCTAssertTrue(canvas.tool is PKEraserTool)
             host.inkToolMode = .write
             try assertTool(.fountainPen, 3)
-            host.interactionMode = .chordEntry
-            try assertTool(.pen, 2.5)
-            host.freeInkPenSettings = .init(style: .fountainPen, width: 4)
-            try assertTool(.pen, 2.5)
             host.interactionMode = .headerEntry
+            try assertTool(.pen, 2.8)
+            host.freeInkPenSettings = .init(style: .monoline, width: 4, streamLine: 0.5)
+            try assertTool(.pen, 2.8)
+            host.inkToolMode = .erase
+            host.freeInkPenSettings = .init(style: .fountainPen, width: 4)
+            XCTAssertTrue(canvas.tool is PKEraserTool)
+            host.inkToolMode = .write
             try assertTool(.pen, 2.8)
             host.interactionMode = .freeHand
             try assertTool(.fountainPen, 4)
+        }
+    }
+
+    func testChordModesUseOnlyNativePenAcrossFreeInkPreferenceChanges() throws {
+        for layout in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let host = LeadSheetCanvasUIKitView(frame: CGRect(x: 0, y: 0, width: 932, height: 1_200))
+            host.chart = Chart.blank(title: "Chord preview", measureCount: 4, layoutStyle: layout)
+            host.interactionMode = .chordEntry
+            host.layoutIfNeeded()
+            let canvas = try XCTUnwrap(host.subviews.compactMap { $0 as? LeadSheetScopedInkCanvasView }.last)
+            func guides() -> [FreeInkLiveGuide] { canvas.gestureRecognizers?.compactMap { $0 as? FreeInkLiveGuide } ?? [] }
+            for manual in [false, true] {
+                host.manualRenderWithPreview = manual
+                for settings in [FreeInkPenSettings(width: 4), .init(style: .monoline, width: 2.5),
+                                 .init(width: 2.5, stabilization: 1)] {
+                    host.freeInkPenSettings = settings
+                    let tool = try XCTUnwrap(canvas.tool as? PKInkingTool)
+                    XCTAssertEqual(tool.inkType, .pen)
+                    XCTAssertEqual(tool.width, 2.5, accuracy: 0.001)
+                    XCTAssertTrue(guides().isEmpty)
+                    XCTAssertNil(canvas.layer.mask)
+                    host.inkToolMode = .erase
+                    XCTAssertTrue(canvas.tool is PKEraserTool)
+                    XCTAssertTrue(guides().isEmpty)
+                    XCTAssertNil(canvas.layer.mask)
+                    XCTAssertTrue(canvas.drawing.strokes.isEmpty)
+                    host.inkToolMode = .write
+                    XCTAssertTrue(guides().isEmpty)
+                }
+            }
+            host.interactionMode = .browse
+            XCTAssertTrue(guides().isEmpty)
         }
     }
 }

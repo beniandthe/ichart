@@ -38,6 +38,30 @@ final class ChordInkIncrementalDraftStateTests: XCTestCase {
         XCTAssertEqual(census.payloads[0].result, completedF.result)
     }
 
+    func testOnlyCompletedUnchangedTargetsAreAlreadyPublishedInANewCensus() throws {
+        let chart = chart()
+        let sources = [drawing([stroke(10)]), drawing([stroke(110)]), drawing([stroke(210)])]
+        let first = requests(chart, drawings: sources)
+        var census = ChordInkIncrementalDraftState()
+        census.acceptCensus(first)
+        XCTAssertTrue(census.completedTargetKeys.isEmpty)
+        census.accept(payload(first[0], text: "F"))
+        census.accept(payload(first[1], text: "G"))
+
+        var next = requests(chart, drawings: sources)
+        next[1].requiresManualReviewOnly.toggle()
+        let current = census.acceptCensus(next)
+        XCTAssertEqual(Set(current.map(\.requestID)).count, 1)
+        XCTAssertEqual(current.map { $0.targetLifecycle?.stage }, [.stable, .collecting, .collecting])
+        XCTAssertEqual(census.completedTargetKeys, [ChordInkRecognitionIncrementalTargetKey(request: next[0])])
+        XCTAssertNil(census.accept(payload(first[1], text: "G")))
+        XCTAssertNotNil(census.accept(payload(next[1], text: "G")))
+        XCTAssertNotNil(census.accept(payload(next[2], text: "A")))
+        XCTAssertEqual(census.completedTargetKeys.count, 3)
+        census.acceptCensus(next, contextRevision: UUID())
+        XCTAssertTrue(census.completedTargetKeys.isEmpty)
+    }
+
     func testChangedFInkDiscardsItsInterpretationAndPreservesUnchangedG() throws {
         let chart = chart()
         let f = drawing([stroke(10)])

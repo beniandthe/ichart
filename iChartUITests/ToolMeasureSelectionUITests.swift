@@ -7,6 +7,142 @@ final class ToolMeasureSelectionUITests: XCTestCase {
     private let layoutActionIDs = ["startNewRow", "joinRowAbove", "moveToRowBelow", "evenRowWidths", "mergeWithNext"]
 
     @MainActor
+    func testSettingsPenChoiceIsSharedWithFreeInkAndSurvivesCancelInBothChartStyles() throws {
+        let app = try fixtureApplication()
+        app.launch()
+        defer { app.terminate() }
+
+        let settingsTab = app.buttons["Settings"]
+        let row = app.buttons["settings-pen-settings"]
+        let shortcut = app.buttons["editor-free-ink-pen-settings"]
+        let monoline = app.buttons["free-ink-pen-style-monoline"]
+        let fountain = app.buttons["free-ink-pen-style-fountainPen"]
+        let done = app.buttons["free-ink-pen-settings-done"]
+
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 20))
+        settingsTab.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertEqual(row.label, "Pen Settings")
+        XCTAssertTrue(row.isHittable, "Pen Settings should be visible without scrolling")
+        let explanation = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "Pen Settings apply only to new Free Ink strokes")).firstMatch
+        XCTAssertTrue(explanation.waitForExistence(timeout: 4))
+        XCTAssertTrue(explanation.isHittable)
+        attach(app, name: "Settings with shared Pen Settings entry")
+        row.tap()
+        XCTAssertTrue(monoline.waitForExistence(timeout: 5))
+        // Always save a change, even if a previous test already chose Monoline.
+        let saved = monoline.isSelected ? fountain : monoline
+        let draft = app.buttons["free-ink-pen-style-chartPen"]
+        XCTAssertTrue(saved.isHittable)
+        saved.tap()
+        XCTAssertTrue(saved.isSelected)
+        let savedName = saved.label
+        XCTAssertTrue(app.buttons["free-ink-clear-practice-staff"].isHittable)
+        let presets = app.buttons["pen-line-presets"]
+        let width = app.sliders["free-ink-pen-width"]
+        let stabilization = app.sliders["free-ink-pen-stabilization"]
+        let initialWidth = try XCTUnwrap(width.value as? String)
+        guard presets.isHittable else { return XCTFail("Line presets must be reachable on opening Pen Settings") }
+        for name in ["Natural", "Small writing", "Long lines"] {
+            presets.tap()
+            let choice = app.buttons["pen-line-preset-\(name)"]
+            guard choice.waitForExistence(timeout: 3) else { return XCTFail("Missing preset \(name)") }
+            if name == "Small writing" { attach(app, name: "Pen Settings line presets") }
+            choice.tap()
+            XCTAssertEqual(presets.value as? String, name)
+            XCTAssertEqual(width.value as? String, initialWidth)
+            XCTAssertTrue(saved.isSelected)
+            XCTAssertEqual(stabilization.value as? String, name == "Long lines" ? "65%" : "Off")
+        }
+        attach(app, name: "Pen Settings and practice staff opened from Settings")
+        done.tap()
+        waitForRemoval(done, message: "Done returns to Settings")
+        let summary = try XCTUnwrap(row.value as? String)
+        XCTAssertTrue(summary.hasPrefix(savedName), "Settings should report the chosen pen")
+        app.buttons["Charts"].tap()
+
+        for title in fixtureTitles {
+            openFixture(title, in: app)
+            app.buttons["Free Ink"].tap()
+            XCTAssertTrue(shortcut.waitForExistence(timeout: 5))
+            XCTAssertTrue(shortcut.isHittable)
+            shortcut.tap()
+            XCTAssertTrue(saved.waitForExistence(timeout: 5))
+            XCTAssertTrue(saved.isSelected, "\(title) should use the pen saved in Settings")
+            XCTAssertEqual(presets.value as? String, "Long lines")
+            stabilization.adjust(toNormalizedSliderPosition: 0.38)
+            XCTAssertEqual(presets.value as? String, "Custom")
+            draft.tap()
+            XCTAssertTrue(draft.isSelected)
+            app.buttons["Cancel"].tap()
+            waitForRemoval(done, message: "Cancel returns to \(title)")
+            exitChart(in: app)
+        }
+
+        settingsTab.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertEqual(row.value as? String, summary)
+        row.tap()
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        XCTAssertTrue(saved.isSelected, "Neither chart's canceled change should reach Settings")
+        XCTAssertEqual(presets.value as? String, "Long lines")
+        app.buttons["Cancel"].tap()
+        waitForRemoval(done, message: "Cancel returns to Settings")
+    }
+
+    @MainActor
+    func testPenControlsAndInstructionsAreExclusiveToFreeInkInBothStyles() throws {
+        let app = try fixtureApplication()
+        app.launchArguments += ["-iChartManualRenderWithPreview", "YES"]
+        app.launch()
+        defer { app.terminate() }
+        let guide = app.buttons["editor-tool-guide-button"]
+        let close = app.buttons["editor-tool-guide-done"]
+        let instruction = app.staticTexts["editor-guidance-step-1"]
+        for title in fixtureTitles {
+            openFixture(title, in: app)
+            app.buttons["editor-document-settings"].tap()
+            let header = app.buttons["document-settings-header-handwritten"]
+            XCTAssertTrue(header.waitForExistence(timeout: 5))
+            header.tap()
+            let mode = app.buttons["editor-header-mode-handwritten"]
+            XCTAssertTrue(mode.waitForExistence(timeout: 5))
+            XCTAssertTrue(mode.isSelected && mode.isHittable)
+            XCTAssertTrue(instruction.label.contains("Handwritten"))
+            attach(app, name: "\(title) Handwritten header")
+            for surface in ["Handwritten header pen", "Draft handwriting", "Free Ink"] {
+                if surface == "Draft handwriting" {
+                    app.buttons["Write & Render"].tap()
+                    XCTAssertTrue(app.staticTexts["editor-guidance-context"].waitForExistence(timeout: 5))
+                    attach(app, name: "\(title) Write & Render")
+                } else if surface == "Free Ink" {
+                    app.buttons["Free Ink"].tap()
+                    XCTAssertTrue(app.buttons["editor-free-ink-pen-settings"].waitForExistence(timeout: 5))
+                }
+                XCTAssertEqual(app.buttons["editor-free-ink-pen-settings"].exists, surface == "Free Ink")
+                XCTAssertTrue(instruction.isHittable)
+                XCTAssertTrue(guide.isHittable)
+                guide.tap()
+                XCTAssertTrue(close.waitForExistence(timeout: 5))
+                let description = app.staticTexts.matching(
+                    NSPredicate(format: "label CONTAINS %@", "Settings → Pen Settings")).firstMatch
+                if surface == "Free Ink" {
+                    XCTAssertTrue(description.waitForExistence(timeout: 3))
+                    XCTAssertTrue(description.isHittable)
+                } else {
+                    XCTAssertFalse(description.exists)
+                }
+                attach(app, name: "\(title) Guide \(surface)")
+                close.tap()
+                waitForRemoval(close, message: "Done closes \(surface)")
+                XCTAssertTrue(guide.isHittable)
+            }
+            exitChart(in: app)
+        }
+    }
+
+    @MainActor
     func testFreeInkPenSettingsPersistAcrossChartStylesAndRelaunch() throws {
         let app = try fixtureApplication()
         app.launch()
@@ -14,15 +150,27 @@ final class ToolMeasureSelectionUITests: XCTestCase {
 
         let settings = app.buttons["editor-free-ink-pen-settings"]
         let width = app.sliders["free-ink-pen-width"]
+        let stabilization = app.sliders["free-ink-pen-stabilization"]
         let done = app.buttons["free-ink-pen-settings-done"]
         let styles = ["free-ink-pen-style-chartPen", "free-ink-pen-style-monoline", "free-ink-pen-style-fountainPen"]
         var savedWidth: String?
+        var savedStabilization: String?
         for (index, title) in fixtureTitles.enumerated() {
             openFixture(title, in: app)
             app.buttons["Free Ink"].tap()
             XCTAssertTrue(settings.waitForExistence(timeout: 5))
             settings.tap()
             XCTAssertTrue(width.waitForExistence(timeout: 5))
+            XCTAssertTrue(stabilization.waitForExistence(timeout: 5))
+            let compare = app.buttons["free-ink-practice-compare"]
+            XCTAssertTrue(compare.isHittable)
+            compare.tap()
+            XCTAssertEqual(compare.label, "Show Preview")
+            compare.tap()
+            XCTAssertEqual(compare.label, "Show Original")
+            if let savedStabilization {
+                XCTAssertEqual(stabilization.value as? String, savedStabilization)
+            }
             if let savedWidth {
                 XCTAssertEqual(width.value as? String, savedWidth)
                 XCTAssertTrue(app.buttons[styles[1]].isSelected, "Relaunch and changing chart styles retain the pen")
@@ -39,14 +187,21 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             width.adjust(toNormalizedSliderPosition: 0.8)
             savedWidth = try XCTUnwrap(width.value as? String)
             XCTAssertNotEqual(savedWidth, thin)
+            // XCTest's normalized drag can stop a few points shy of the
+            // end. Drag the thumb past the leading edge to exercise Off.
+            stabilization.adjust(toNormalizedSliderPosition: 0.5)
+            let middle = stabilization.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let leading = stabilization.coordinate(withNormalizedOffset: CGVector(dx: -0.08, dy: 0.5))
+            middle.press(forDuration: 0.15, thenDragTo: leading)
+            XCTAssertEqual(stabilization.value as? String, "Off")
+            stabilization.adjust(toNormalizedSliderPosition: index == 0 ? 0.35 : 0.8)
+            savedStabilization = try XCTUnwrap(stabilization.value as? String)
+            XCTAssertNotEqual(savedStabilization, "Off")
+            XCTAssertEqual(width.value as? String, savedWidth)
             let clear = app.buttons["free-ink-clear-practice-staff"]
-            if !clear.exists || !clear.isHittable {
-                let form = app.collectionViews.containing(.slider, identifier: "free-ink-pen-width").firstMatch
-                XCTAssertTrue(form.exists)
-                form.swipeUp()
-            }
             XCTAssertTrue(clear.waitForExistence(timeout: 5))
-            XCTAssertTrue(clear.isHittable)
+            XCTAssertTrue(clear.isHittable && app.buttons[preferred].isHittable,
+                          "Both the pen choices and Clear Pad should be reachable without scrolling at standard size")
             clear.tap()
             attach(app, name: "\(title) Free Ink Pen Settings and practice staff")
             done.tap()
@@ -56,6 +211,13 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             XCTAssertTrue(width.waitForExistence(timeout: 5))
             XCTAssertEqual(width.value as? String, savedWidth)
             XCTAssertTrue(app.buttons[preferred].isSelected)
+            XCTAssertEqual(stabilization.value as? String, savedStabilization)
+            stabilization.adjust(toNormalizedSliderPosition: 0)
+            app.buttons["Cancel"].tap()
+            waitForRemoval(width, message: "Cancel closes Pen Settings")
+            settings.tap()
+            XCTAssertTrue(stabilization.waitForExistence(timeout: 5))
+            XCTAssertEqual(stabilization.value as? String, savedStabilization)
             done.tap()
             waitForRemoval(width, message: "The same Free Ink tool is available after changing pens")
             exitChart(in: app)
@@ -64,6 +226,234 @@ final class ToolMeasureSelectionUITests: XCTestCase {
                 app.launch()
             }
         }
+    }
+
+    @MainActor
+    func testPenSettingsRequiresExplicitDismissalInBothStyles() throws {
+        let app = try fixtureApplication()
+        app.launch()
+        defer { app.terminate() }
+        for title in fixtureTitles {
+            openFixture(title, in: app)
+            app.buttons["Free Ink"].tap()
+            let settings = app.buttons["editor-free-ink-pen-settings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 5))
+            settings.tap()
+            let slider = app.sliders["free-ink-pen-stabilization"]
+            XCTAssertTrue(slider.waitForExistence(timeout: 5))
+            let original = try XCTUnwrap(slider.value as? String)
+            slider.adjust(toNormalizedSliderPosition: original == "Off" ? 0.6 : 0)
+            let draft = try XCTUnwrap(slider.value as? String)
+            XCTAssertNotEqual(draft, original)
+            let bar = app.navigationBars["Pen Settings"].firstMatch
+            XCTAssertTrue(bar.waitForExistence(timeout: 3))
+            // Exercise the iPad sheet's backdrop and pull-down affordance.
+            let outside = app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.88))
+            XCTAssertGreaterThan(outside.screenPoint.x, bar.frame.maxX)
+            outside.tap()
+            guard slider.isHittable else { return XCTFail("Outside contact closed Pen Settings on \(title)") }
+            XCTAssertEqual(slider.value as? String, draft)
+            bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)))
+            guard slider.isHittable else { return XCTFail("Pull-down lost pen changes on \(title)") }
+            XCTAssertEqual(slider.value as? String, draft)
+            app.buttons["Cancel"].tap()
+            waitForRemoval(slider, message: "Cancel should close Pen Settings")
+            settings.tap()
+            XCTAssertTrue(slider.waitForExistence(timeout: 5))
+            XCTAssertEqual(slider.value as? String, original)
+            app.buttons["free-ink-pen-settings-done"].tap()
+            waitForRemoval(slider, message: "Done should close Pen Settings")
+            exitChart(in: app)
+        }
+    }
+
+    @MainActor
+    func testGuidedFreeInkStrokesStayOnBothPagesAfterLift() throws {
+        let app = try fixtureApplication()
+        app.launch()
+        defer { app.terminate() }
+        for title in fixtureTitles {
+            openFixture(title, in: app)
+            app.buttons["Free Ink"].tap()
+            let settings = app.buttons["editor-free-ink-pen-settings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 5))
+            settings.tap()
+            let stabilization = app.sliders["free-ink-pen-stabilization"]
+            XCTAssertTrue(stabilization.waitForExistence(timeout: 5))
+            app.buttons["free-ink-pen-style-fountainPen"].tap()
+            app.sliders["free-ink-pen-width"].adjust(toNormalizedSliderPosition: 0)
+            stabilization.adjust(toNormalizedSliderPosition: 1)
+            XCTAssertNotEqual(stabilization.value as? String, "Off")
+            app.buttons["free-ink-pen-settings-done"].tap()
+            waitForRemoval(stabilization, message: "Write on the chart with guidance enabled")
+
+            // Only compare the patch of paper under each contact. The toolbar,
+            // clock and navigation controls can change without an ink edit.
+            let before = app.screenshot()
+            var regions: [CGRect] = []
+            for y: CGFloat in [0.61, 0.72] {
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.38, dy: y))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.79, dy: y + 0.045))
+                start.press(forDuration: 0.12, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: 130),
+                            thenHoldForDuration: 0.1)
+                let image = try XCTUnwrap(before.image.cgImage)
+                regions.append(CGRect(x: 0.42 * CGFloat(image.width), y: y * CGFloat(image.height),
+                    width: 0.32 * CGFloat(image.width), height: 0.05 * CGFloat(image.height)).integral)
+            }
+            // Outlast any transient lift preview. Both marks must remain on the page.
+            Thread.sleep(forTimeInterval: 0.55)
+            let after = app.screenshot()
+            attach(app, name: "\(title) Fountain Pen at minimum width after lift")
+            for region in regions {
+                let old = try XCTUnwrap(before.image.cgImage?.cropping(to: region))
+                let new = try XCTUnwrap(after.image.cgImage?.cropping(to: region))
+                XCTAssertNotEqual(UIImage(cgImage: old).pngData(), UIImage(cgImage: new).pngData(), title)
+            }
+            exitChart(in: app)
+        }
+    }
+
+    @MainActor
+    func testFreeInkMorePenControlsRespectDependenciesAndPersistOnDone() throws {
+        let app = try fixtureApplication()
+        app.launch()
+        defer { app.terminate() }
+        openFixture(fixtureTitles[0], in: app)
+        app.buttons["Free Ink"].tap()
+        let settings = app.buttons["editor-free-ink-pen-settings"]
+        let done = app.buttons["free-ink-pen-settings-done"]
+        let more = app.buttons["free-ink-pen-more-controls"]
+        let chartPen = app.buttons["free-ink-pen-style-chartPen"]
+        let monoline = app.buttons["free-ink-pen-style-monoline"]
+        let filtering = app.sliders["free-ink-pen-motion-filtering"]
+        let expression = app.sliders["free-ink-pen-expression"]
+        let controls = ["streamline", "motion-filtering", "expression", "sensitivity",
+                        "pressure-smoothing", "taper", "end-taper", "smoothing"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        XCTAssertTrue(chartPen.waitForExistence(timeout: 5))
+        chartPen.tap()
+        XCTAssertTrue(app.buttons["free-ink-clear-practice-staff"].isHittable)
+        XCTAssertTrue(more.isHittable, "Show the additional controls on entry at standard text sizes")
+        let compare = app.buttons["free-ink-practice-compare"]
+        let initialFrame = compare.frame
+        XCTAssertTrue(compare.isHittable)
+        attach(app, name: "Free Ink practice staff before opening More Pen Controls")
+
+        // Scroll in the form margin so revealing a lazy row never drags a slider.
+        // Capture the frame before scrolling removes the pen choices from the form.
+        let form = app.collectionViews.containing(.button, identifier: chartPen.identifier).firstMatch
+        let frame = form.frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let start = origin.withOffset(CGVector(dx: frame.minX + 12, dy: frame.minY + frame.height * 0.76))
+        let end = origin.withOffset(CGVector(dx: frame.minX + 12, dy: frame.minY + frame.height * 0.50))
+        @MainActor
+        func reveal(_ element: XCUIElement) {
+            for _ in 0..<6 {
+                if element.exists, !element.frame.isEmpty, frame.contains(element.frame),
+                   !element.isEnabled || element.isHittable { return }
+                // Stop before lifting so a flick doesn't carry the preceding
+                // slider off the top when checking two dependent controls.
+                let back = element.exists && !element.frame.isEmpty && element.frame.minY < frame.minY
+                (back ? end : start).press(forDuration: 0.05, thenDragTo: back ? start : end,
+                                          withVelocity: .slow, thenHoldForDuration: 0.25)
+            }
+            XCTFail("Could not reveal \(element) in Pen Settings")
+        }
+
+        reveal(more)
+        more.tap()
+        var saved: [String: String] = [:]
+        for (index, name) in controls.enumerated() {
+            let slider = app.sliders["free-ink-pen-\(name)"]
+            reveal(slider)
+            if name == "motion-filtering" {
+                // Start at Off even when a previous test run saved a nonzero value.
+                filtering.adjust(toNormalizedSliderPosition: 0.5)
+                let middle = filtering.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                let leading = filtering.coordinate(withNormalizedOffset: CGVector(dx: -0.08, dy: 0.5))
+                middle.press(forDuration: 0.15, thenDragTo: leading)
+                XCTAssertEqual(filtering.value as? String, "Off")
+                reveal(expression)
+                XCTAssertFalse(expression.isEnabled)
+                reveal(filtering)
+            }
+            XCTAssertTrue(slider.isEnabled, name)
+            XCTAssertTrue(slider.isHittable, name)
+            if index == 0 {
+                compare.tap()
+                XCTAssertEqual(compare.label, "Show Preview")
+            }
+            slider.adjust(toNormalizedSliderPosition: CGFloat(index + 2) / 11)
+            XCTAssertEqual(compare.label, "Show Original")
+            XCTAssertTrue(compare.isHittable)
+            XCTAssertEqual(compare.frame.midY, initialFrame.midY, accuracy: 2)
+            let value = try XCTUnwrap(slider.value as? String)
+            XCTAssertNotEqual(value, "Off", name)
+            saved[name] = value
+            if name == "expression" { attach(app, name: "More Pen Controls while writing") }
+            if name == "pressure-smoothing" { attach(app, name: "Free Ink live pressure controls") }
+            if name == "end-taper" { attach(app, name: "Free Ink independent tips") }
+        }
+        XCTAssertNotEqual(saved["taper"], saved["end-taper"])
+        attach(app, name: "More Pen Controls when lifting Apple Pencil")
+        done.tap()
+        waitForRemoval(done, message: "Done applies the controls and closes Pen Settings")
+        settings.tap()
+        XCTAssertTrue(chartPen.waitForExistence(timeout: 5))
+        XCTAssertTrue(chartPen.isSelected)
+        XCTAssertTrue((more.value as? String)?.contains("Pressure Smoothing") == true)
+        attach(app, name: "Free Ink saved effects summary")
+        monoline.tap()
+        XCTAssertTrue(monoline.isSelected)
+        let active = try XCTUnwrap(more.value as? String)
+        XCTAssertFalse(active.contains("Pressure Smoothing"))
+        XCTAssertFalse(active.contains("Pressure Sensitivity"))
+        XCTAssertTrue(active.contains("Expression"))
+        reveal(more)
+        more.tap()
+        for name in controls {
+            let slider = app.sliders["free-ink-pen-\(name)"]
+            reveal(slider)
+            XCTAssertEqual(slider.value as? String, saved[name], name)
+            XCTAssertEqual(slider.isEnabled, !["pressure-smoothing", "sensitivity"].contains(name), name)
+        }
+        app.buttons["Cancel"].tap()
+        waitForRemoval(done, message: "Cancel discards the temporary Monoline choice")
+    }
+
+    @MainActor
+    func testFreeInkPenSettingsStackAtLargeText() throws {
+        let app = try fixtureApplication()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        defer { app.terminate() }
+        openFixture(fixtureTitles[0], in: app)
+        app.buttons["Free Ink"].tap()
+        let settings = app.buttons["editor-free-ink-pen-settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        let first = app.buttons["free-ink-pen-style-chartPen"]
+        let last = app.buttons["free-ink-pen-style-fountainPen"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(last.isHittable)
+        XCTAssertGreaterThanOrEqual(last.frame.minY, first.frame.maxY)
+        last.tap()
+        XCTAssertTrue(last.isSelected)
+        attach(app, name: "Free Ink large text pen choices")
+        let slider = app.sliders["free-ink-pen-stabilization"]
+        let clear = app.buttons["free-ink-clear-practice-staff"]
+        let form = app.collectionViews.containing(.button, identifier: "free-ink-pen-style-chartPen").firstMatch
+        for _ in 0..<3 {
+            if slider.exists && slider.isHittable && clear.exists && clear.isHittable { break }
+            form.swipeUp()
+        }
+        XCTAssertTrue(slider.isHittable)
+        XCTAssertTrue(clear.isHittable)
+        attach(app, name: "Free Ink large text stabilization and practice staff")
+        app.buttons["Cancel"].tap()
+        waitForRemoval(slider, message: "Cancel returns to the editor at large text sizes")
     }
 
     @MainActor

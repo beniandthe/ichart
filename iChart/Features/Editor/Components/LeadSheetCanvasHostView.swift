@@ -1668,6 +1668,9 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 pageInkReprojectionSource = nil
             }
             if oldValue.id != chart.id {
+                resetChordContact()
+                liveFreeInkGuide?.cancelPreview()
+                freeInkStabilizer = FreeInkStrokeSession()
                 cancelRenderedObjectGesture()
                 selectedFreeInkArticulationID = nil
                 currentAutomaticChordActivity = nil
@@ -1745,9 +1748,9 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     }
     var freeInkPenSettings = FreeInkPenSettings() {
         didSet {
-            if oldValue != freeInkPenSettings, interactionMode.allowsPageInkEditing, inkToolMode == .write {
-                pageInkCanvasView.tool = freeInkPenSettings.tool
-            }
+            guard oldValue != freeInkPenSettings, interactionMode == .freeHand, inkToolMode == .write else { return }
+            pageInkCanvasView.tool = freeInkPenSettings.tool
+            configureFreeInkGuide()
         }
     }
     var inkToolMode: EditorInkToolMode = .write {
@@ -1756,6 +1759,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 return
             }
 
+            freeInkStabilizer = FreeInkStrokeSession()
             cancelAutomaticFreeInkArticulation()
             updateInteractionMode()
             scheduleActiveInkEraseSpatialIndexPreparationIfNeeded()
@@ -1907,6 +1911,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         didSet {
             guard oldValue != isInteractionSuspended else { return }
             if isInteractionSuspended {
+                liveFreeInkGuide?.cancelPreview()
                 cancelRenderedObjectGesture()
                 cancelFreeInkArticulationDrag()
                 cancelAutomaticFreeInkArticulation()
@@ -2000,6 +2005,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             }
 
             consumedChordSource = nil
+            removePenGuide()
+            freeInkStabilizer = FreeInkStrokeSession()
             cancelAutomaticFreeInkArticulation()
             cancelFreeInkArticulationDrag()
             selectedFreeInkArticulationID = nil
@@ -2174,7 +2181,15 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     private let savedHeaderInkCanvasView = PKCanvasView()
     private let savedPageInkCanvasView = PKCanvasView()
     private let pageInkCanvasView = LeadSheetScopedInkCanvasView()
-    private var isUsingInkTool = false
+    private var liveFreeInkGuide: FreeInkLiveGuide?
+    private var freeInkStabilizer = FreeInkStrokeSession()
+    private var pencilKitToolActive = false
+    private var chordContactBaseline: (count: Int, revision: UInt64, observedContact: Bool)?
+    private var deferredChordReceipt: ConsumedChordSource?
+    private var pendingChordDelivery: Task<Void, Never>?
+    private var isUsingInkTool: Bool {
+        pencilKitToolActive || chordContactBaseline != nil || pageInkCanvasView.chordContact.isDown
+    }
     private let chordInkConfirmOverlayView = LeadSheetChordInkConfirmOverlayView()
     private let renderedEditHitOverlayView = RenderedEditHitOverlayView()
     private let parentScrollGestureGate = LeadSheetParentScrollGestureGate()
@@ -2959,8 +2974,19 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
 
         LeadSheetLiveInkCanvasAppearancePolicy.configure(pageInkCanvasView)
         pageInkCanvasView.delegate = self
+        pageInkCanvasView.addGestureRecognizer(pageInkCanvasView.chordContact)
+        pageInkCanvasView.chordContact.onBegin = { [weak self] in
+            self?.pageInkCanvasView.liveInkInputBeganHandler?()
+        }
+        pageInkCanvasView.chordContact.onFinish = { [weak self] cancelled in
+            guard let self, self.chordContactBaseline != nil, !self.pencilKitToolActive else { return }
+            self.finishChordContact(cancelled: cancelled)
+        }
         pageInkCanvasView.liveInkInputBeganHandler = { [weak self] in
             guard let self else { return }
+            if self.interactionMode.allowsChordInkEditing, self.inkToolMode == .write {
+                self.beginChordContact(observedContact: true)
+            }
             self.consumedChordSource = nil
             self.cancelPendingInkSessionScheduledWork(
                 preservesIncrementalTargets: self.usesIncrementalChordRecognition,
@@ -3090,6 +3116,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         guard let manager = notification.object as? UndoManager,
               manager === pageInkCanvasView.undoManager || manager === undoManager else { return }
         consumedChordSource = nil
+        liveFreeInkGuide?.cancelPreview()
+        freeInkStabilizer = FreeInkStrokeSession()
         cancelAutomaticFreeInkArticulation()
     }
 
@@ -5334,9 +5362,12 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         guard canvasView === pageInkCanvasView else { return }
+        if interactionMode.allowsChordInkEditing, inkToolMode == .write, chordContactBaseline == nil {
+            beginChordContact(observedContact: false)
+        }
         consumedChordSource = nil
-        beginAutomaticFreeInkArticulationInput()
-        isUsingInkTool = true
+        beginFreeInkInput()
+        pencilKitToolActive = true
         if activeInkAuthoringSessionRole() == .chord {
             // Invalidate a deadline even before PencilKit sends the first
             // drawing-change callback for this stroke.
@@ -5349,8 +5380,81 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         guard canvasView === pageInkCanvasView else { return }
-        isUsingInkTool = false
-        scheduleAutomaticFreeInkArticulation()
+        pencilKitToolActive = false
+        if chordContactBaseline != nil {
+            guard !pageInkCanvasView.chordContact.isDown else { return }
+            finishChordContact(cancelled: canvasView.drawingGestureRecognizer.state == .cancelled)
+            return
+        }
+        finishInkToolUse(canvasView)
+    }
+
+    private func resetChordContact() {
+        pendingChordDelivery?.cancel()
+        pendingChordDelivery = nil
+        chordContactBaseline = nil
+        deferredChordReceipt = nil
+    }
+
+    private func beginChordContact(observedContact: Bool) {
+        pendingChordDelivery?.cancel()
+        pendingChordDelivery = nil
+        // A delayed PencilKit echo may already contain an exact consumed
+        // original. Remember only a pre-existing match. Even at first contact
+        // assigning a cleaned drawing could interrupt the *next* stroke.
+        var baseline = activeCanvasStrokeCount
+        if let receipt = consumedChordSource {
+            let drawing = pageInkCanvasView.drawing
+            baseline = drawing.strokes.count
+            if baseline > activeCanvasStrokeCount,
+               receipt.source.removingReappearedSource(from: drawing) != nil {
+                deferredChordReceipt = receipt
+            }
+        }
+        chordContactBaseline = (baseline, inkDrawingRevision, observedContact)
+    }
+
+    private func finishChordContact(cancelled: Bool, deliveringChange: Bool = false) {
+        guard let baseline = chordContactBaseline else { return }
+        // Tool activity by itself can end without a new touch. Only wait for a
+        // late append if the canvas actually observed a writing contact.
+        if !cancelled, baseline.observedContact, baseline.count > 0, baseline.revision == inkDrawingRevision,
+           pageInkCanvasView.drawing.strokes.count == baseline.count, pendingChordDelivery == nil {
+            // PencilKit ended the tool without publishing an append. Protect
+            // the tail from an already-mature prefix until drawingDidChange.
+            // An unchanged/cancelled tap must also release the pending render.
+            pendingChordDelivery = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(40))
+                guard !Task.isCancelled, let self, !self.pencilKitToolActive,
+                      !self.pageInkCanvasView.chordContact.isDown else { return }
+                self.finishChordContact(cancelled: true)
+            }
+            return
+        }
+        let receipt = deferredChordReceipt
+        resetChordContact()
+        if let receipt {
+            consumedChordSource = receipt
+            reconcileConsumedChordSourceIfNeeded(in: pageInkCanvasView)
+            consumedChordSource = nil
+        }
+        if deliveringChange || receipt != nil {
+            // The contact is closed. Record the actual drawing before
+            // publishing a new render deadline for the earlier source.
+            canvasViewDrawingDidChange(pageInkCanvasView)
+        }
+        finishInkToolUse(pageInkCanvasView)
+    }
+
+    private func finishInkToolUse(_ canvasView: PKCanvasView) {
+        freeInkStabilizer.end()
+        if settleFreeInkIfReady() {
+            // Record the settled geometry before a deferred rotation or save
+            // reads the canvas, even if PencilKit sends no further callback.
+            canvasViewDrawingDidChange(canvasView)
+        } else {
+            scheduleAutomaticFreeInkArticulation()
+        }
         let resumesDeferredGeometry = hasDeferredActiveInkGeometrySync
         if resumesDeferredGeometry {
             // The completed stroke still belongs to the old canvas geometry.
@@ -5363,22 +5467,41 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                 activeRole: activeInkAuthoringSessionRole()
             )
         }
+        // PencilKit may already own the new stroke without having sent
+        // drawingDidChange. Reconcile it now, before the next touchesBegan
+        // can cancel queued work. A later delegate still owns any revisions.
+        let deliveredAtLift = !resumesDeferredGeometry && !isSyncingInkCanvasFromModel
+            && usesIncrementalChordRecognition && activeInkAuthoringSessionRole() == .chord
+            && canvasView.drawing.strokes.count > activeCanvasStrokeCount
+        if deliveredAtLift { canvasViewDrawingDidChange(canvasView) }
         if activeInkAuthoringSessionRole() == .chord {
             chordDraftRenderCoordinator?.lastInputAt = Date()
             publishAutomaticChordActivity(phase: activeCanvasStrokeCount == 0 ? .empty : .reading)
         }
-        if !resumesDeferredGeometry,
+        if !resumesDeferredGeometry, !deliveredAtLift,
            activeInkAuthoringSessionRole() == .chord,
            (!manualRenderWithPreview || (HandwritingPersonalizationProductPolicy.isAvailable
                 && PersonalInkEvaluationStore.shared.context(chartID: chart.id) != nil)) {
             // PencilKit may deliver a final pressure update after tool end, or
             // none for a cancelled interaction. Recheck the current source;
             // a later drawing callback cancels and replaces this request.
-            scheduleInkSessionWorkAfterDrawingChange(strokeCount: activeCanvasStrokeCount, activeRole: .chord)
+            scheduleInkSessionWorkAfterDrawingChange(strokeCount: activeCanvasStrokeCount, activeRole: .chord,
+                                                     atToolLift: true)
         }
         if activeCanvasStrokeCount == 0 {
             publishManualChordPreviewReady(completedManualChordPreview)
         }
+    }
+
+    @discardableResult
+    private func settleFreeInkIfReady() -> Bool {
+        guard !isUsingInkTool, !isSyncingInkCanvasFromModel,
+              interactionMode == .freeHand, activeCanvasScopeIdentity == .page, inkToolMode == .write,
+              let drawing = freeInkStabilizer.settledDrawing(in: pageInkCanvasView, guide: liveFreeInkGuide) else { return false }
+        isSyncingInkCanvasFromModel = true
+        pageInkCanvasView.drawing = drawing
+        isSyncingInkCanvasFromModel = false
+        return true
     }
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
@@ -5393,6 +5516,15 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             return
         }
 
+        if canvasView === pageInkCanvasView {
+            if pendingChordDelivery != nil, let baseline = chordContactBaseline,
+               !pencilKitToolActive, !pageInkCanvasView.chordContact.isDown,
+               canvasView.drawing.strokes.count > baseline.count {
+                finishChordContact(cancelled: false, deliveringChange: true)
+                return
+            }
+            settleFreeInkIfReady()
+        }
         reconcileConsumedChordSourceIfNeeded(in: canvasView)
         let drawing = canvasView.drawing
         if canvasView === pageInkCanvasView, activeInkAuthoringSessionRole() == .chord {
@@ -5401,19 +5533,22 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         }
         let strokes = drawing.strokes
         let strokeCount = strokes.count
+        let deliveredAfterLift = !isUsingInkTool && strokeCount > activeCanvasStrokeCount
         updateActiveCanvasStrokeCount(strokeCount)
 
         handleActiveCanvasDrawingChange(
             eventName: "canvas_drawing_changed",
             drawing: drawing,
             strokeCount: strokeCount,
-            lastStroke: strokes.last
+            lastStroke: strokes.last,
+            deliveredAfterLift: deliveredAfterLift
         )
     }
 
     func canvasViewDidFinishRendering(_ canvasView: PKCanvasView) {
         guard canvasView === pageInkCanvasView, !isSyncingInkCanvasFromModel,
               !isUsingInkTool else { return }
+        liveFreeInkGuide?.didRender(canvasView)
         let revision = inkDrawingRevision
         guard pendingInkRenderingAcknowledgementRevision != revision else { return }
         pendingInkRenderingAcknowledgementRevision = revision
@@ -5426,6 +5561,10 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             self.pendingInkRenderingAcknowledgementRevision = nil
             guard self.inkDrawingRevision == revision, !self.isSyncingInkCanvasFromModel,
                   !self.isUsingInkTool, canvasView === self.pageInkCanvasView else { return }
+            if self.settleFreeInkIfReady() {
+                self.canvasViewDrawingDidChange(canvasView)
+                return
+            }
             self.reconcileConsumedChordSourceIfNeeded(in: canvasView)
             let drawing = canvasView.drawing
             let strokes = drawing.strokes
@@ -5485,6 +5624,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         drawing: PKDrawing,
         strokeCount: Int,
         lastStroke: PKStroke?,
+        deliveredAfterLift: Bool = false,
         preservesActiveEraseSpatialIndex: Bool = false
     ) {
         ChordLaneLocalBreadcrumbs.record(
@@ -5536,7 +5676,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
 
         scheduleInkSessionWorkAfterDrawingChange(
             strokeCount: strokeCount,
-            activeRole: activeRole
+            activeRole: activeRole,
+            atToolLift: deliveredAfterLift && !hasDeferredActiveInkGeometrySync
         )
     }
 
@@ -7975,6 +8116,12 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             cancelPendingInkSessionScheduledWork()
             return
         }
+        // A chart echo can arrive before a newly started stroke has marked
+        // its canvas dirty. Same-frame reloads would still cancel native ink.
+        if chordContactBaseline != nil, interactionMode.allowsChordInkEditing,
+           activeCanvasScopeIdentity == targetScopeIdentity, !hasResidentGeometryChange {
+            return
+        }
         let shouldPreserveDirtyActiveCanvas = LeadSheetInkCanvasSyncPolicy.shouldPreserveDirtyActiveCanvas(
             activeInkScope: activeInkScope,
             interactionMode: interactionMode,
@@ -8830,7 +8977,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
 
     private func scheduleInkSessionWorkAfterDrawingChange(
         strokeCount: Int,
-        activeRole: LeadSheetInkAuthoringSessionRole?
+        activeRole: LeadSheetInkAuthoringSessionRole?,
+        atToolLift: Bool = false
     ) {
         cancelPendingInkSessionScheduledWork(preservesIncrementalTargets: usesIncrementalChordRecognition,
             preservesAutomaticPreparation: usesIncrementalChordRecognition,
@@ -8845,6 +8993,17 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             evaluationRequestID = nil
         }
         inkPersistenceCoordinator.recordScheduledWork(strokeCount: strokeCount)
+        // A new Pencil-down cancels delayed work. At lift, give Automatic
+        // its immutable snapshot immediately, even between very fast marks.
+        // The existing single-flight worker drains newer revisions. No
+        // placement or clearing is allowed while the next stroke is active.
+        if atToolLift, activeRole == .chord, usesIncrementalChordRecognition,
+           !isUsingInkTool, strokeCount > 0 {
+            lastBootstrappedChordDraftPreviewSnapshot = nil
+            startDraftChordInkPreviewIfStable(scheduledInkRevision: inkDrawingRevision,
+                scheduledAt: Date(), evaluationRequestID: evaluationRequestID)
+            return
+        }
         ChordLaneLocalBreadcrumbs.record(
             "schedule_ink_session_after_drawing",
             fields: [
@@ -9475,9 +9634,9 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             result.endings.removeAll { !$0.sourceStrokeIndices.allSatisfy { $0 < unchangedCount } }
             switch result.outcome {
             case .ready(let requests, let usesBatch):
-                result.outcome = .ready(requests: requests.filter {
-                    ChordInkAutomaticSourcePrefixPolicy.containsTargetDrawing($0.drawingData, in: prefix)
-                }, usesBatch: usesBatch)
+                let belongsToPrefix = ChordInkDraftSourceCoveragePolicy.visibleTargetMembership(in: prefix)
+                result.outcome = .ready(requests: requests.filter { belongsToPrefix($0.drawingData) },
+                                        usesBatch: usesBatch)
             case .noRecognitionData where !result.barlines.isEmpty || !result.endings.isEmpty:
                 break
             default:
@@ -9676,7 +9835,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         guard !hasCurrentAutomaticChordCensus else { return payloads }
         guard let count = unchangedAutomaticChordPrefixCount else { return [] }
         let prefix = PKDrawing(strokes: Array(pageInkCanvasView.drawing.strokes.prefix(count)))
-        return payloads.filter { ChordInkAutomaticSourcePrefixPolicy.containsTargetDrawing($0.drawingData, in: prefix) }
+        let belongsToPrefix = ChordInkDraftSourceCoveragePolicy.visibleTargetMembership(in: prefix)
+        return payloads.filter { belongsToPrefix($0.drawingData) }
     }
 
     /// Installs current ownership or a separately validated unchanged leading
@@ -9723,7 +9883,9 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         onChordInkDraftPreviewChanged?(automaticPayloadsForCurrentSource(payloads))
         publishAutomaticChordActivity(
             phase: incrementalChordDraftState.pendingRequests.isEmpty ? .settled : .reading)
-        chordInkRecognitionSession.startIncremental(requests: requests) { [weak self] payload in
+        chordInkRecognitionSession.startIncremental(
+            requests: requests, alreadyPublished: incrementalChordDraftState.completedTargetKeys
+        ) { [weak self] payload in
             self?.finishIncrementalChordRecognition(payload)
         }
         return true
@@ -10390,11 +10552,42 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         confirmRhythmicNotationFeedback(rhythmicNotationPreviewState)
     }
 
-    private func beginAutomaticFreeInkArticulationInput() {
+    private func removePenGuide() {
+        guard let guide = liveFreeInkGuide else { return }
+        guide.cancelPreview()
+        pageInkCanvasView.removeGestureRecognizer(guide)
+        liveFreeInkGuide = nil
+    }
+
+    private func configureFreeInkGuide() {
+        guard interactionMode == .freeHand, inkToolMode == .write else {
+            removePenGuide()
+            return
+        }
+        guard liveFreeInkGuide == nil else { return }
+        let guide = FreeInkLiveGuide(canvas: pageInkCanvasView)
+        guide.scaleAtContact = { [weak self] in self?.canvasScreenPointsPerDisplayedPoint() ?? 1 }
+        guide.currentSettings = { [weak self] in
+            guard let self, self.inkToolMode == .write, !self.isInteractionSuspended,
+                  self.pageInkCanvasView.acceptsInkInput,
+                  self.chart.layoutStyle == .simpleChordSheet || self.chart.layoutStyle == .rhythmSectionSheet,
+                  self.interactionMode == .freeHand, self.activeCanvasScopeIdentity == .page
+            else { return nil }
+            return self.freeInkPenSettings
+        }
+        liveFreeInkGuide = guide
+    }
+
+    private func beginFreeInkInput() {
         automaticFreeInkArticulationTask?.cancel()
         automaticFreeInkArticulationTask = nil
-        guard inkToolMode == .write, activeFreeInkArticulationScope() != nil,
-              let coordinateSpace = activeCanvasCoordinateSpace else {
+        guard inkToolMode == .write, activeFreeInkScope() != nil else {
+            freeInkStabilizer = FreeInkStrokeSession()
+            freeInkArticulationInput = nil
+            return
+        }
+        freeInkStabilizer.begin(in: pageInkCanvasView, settings: freeInkPenSettings)
+        guard let coordinateSpace = activeCanvasCoordinateSpace else {
             freeInkArticulationInput = nil
             return
         }
@@ -10428,7 +10621,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         let input = freeInkArticulationInput
         cancelAutomaticFreeInkArticulation()
         guard let input, input.chartID == chart.id, inkToolMode == .write,
-              let scope = activeFreeInkArticulationScope(),
+              let scope = activeFreeInkScope(),
               input.coordinateSpace == activeCanvasCoordinateSpace, let pageLayout,
               let candidate = FreeInkArticulationSourceInk.automaticCandidate(
                   in: pageInkCanvasView.drawing, firstNewStrokeIndex: input.firstNewStrokeIndex
@@ -10496,7 +10689,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     }
 
     func restoreFreeInkArticulation(articulationID: UUID) -> Bool {
-        guard let scope = activeFreeInkArticulationScope(),
+        guard let scope = activeFreeInkScope(),
               let coordinateSpace = activeCanvasCoordinateSpace,
               let index = chart.freeInkArticulations.firstIndex(where: { $0.id == articulationID }) else {
             return false
@@ -10531,7 +10724,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         return true
     }
 
-    private func activeFreeInkArticulationScope() -> LeadSheetActiveInkScope? {
+    private func activeFreeInkScope() -> LeadSheetActiveInkScope? {
         guard chart.layoutStyle == .rhythmSectionSheet || chart.layoutStyle == .simpleChordSheet,
               interactionMode == .freeHand,
               !isInteractionSuspended, !isUsingInkTool, let scope = activeCanvasScope,
@@ -11294,10 +11487,14 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         LeadSheetLiveInkCanvasAppearancePolicy.configure(pageInkCanvasView)
         setInkCanvasAvailability(isVisible: policy.hidesPageInkCanvas ? false : nil,
             allowsInteraction: policy.pageInkCanvasInteractionEnabled)
+        let observesChordContact = interactionMode.allowsChordInkEditing && inkToolMode == .write
+        if !observesChordContact { resetChordContact() }
+        pageInkCanvasView.chordContact.isEnabled = observesChordContact
         pageInkCanvasView.drawingPolicy = policy.drawingPolicy
         pageInkCanvasView.tool = policy.canvasTool
         pageInkCanvasView.manualEraseEnabled = policy.pageInkCanvasInteractionEnabled
             && policy.inkToolMode == .erase
+        configureFreeInkGuide()
 
         if policy.clearsMeasureResizeDrag {
             activeMeasureResizeDrag = nil
@@ -11339,6 +11536,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         strokeCount: Int,
         preservesPageInkReprojectionSource: Bool = false
     ) {
+        freeInkStabilizer = FreeInkStrokeSession()
         cancelAutomaticFreeInkArticulation()
         if !preservesPageInkReprojectionSource {
             pageInkReprojectionSource = nil

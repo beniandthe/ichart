@@ -180,6 +180,60 @@ final class ChordInkNaturalWritingCadenceWorkflowTests: XCTestCase {
         }
     }
 
+    func testImmediateNextContactCannotStarvePreparationOrConsumeLiveInk() async throws {
+        try await checkImmediateContact(delivery: .beforeLift)
+    }
+
+    func testFirstStrokeResidentAtLiftWithoutDelegateStartsBeforeNextContact() async throws {
+        try await checkImmediateContact(delivery: .residentOnly)
+    }
+
+    func testDelayedFirstStrokeDelegateStartsBeforeNextContact() async throws {
+        try await checkImmediateContact(delivery: .afterLift)
+    }
+
+    private enum FirstDelivery { case beforeLift, residentOnly, afterLift }
+
+    private func checkImmediateContact(delivery: FirstDelivery) async throws {
+        for style in styles {
+            let host = try await mount(style: style, paper: true)
+            defer { host.close() }
+            let geometry = try firstLane(in: host)
+            let c = try captured("CCaptured01", fraction: 0.12, in: geometry, seed: 761)
+            let g = try captured("GCaptured01", fraction: 0.69, in: geometry, seed: 771)
+            let gate = PreparationGate(sourceCount: c.count)
+            host.view.chordInkPreparationTestHook = gate.receive
+            defer { gate.release() }
+            let canvas = try XCTUnwrap(host.ink as? LeadSheetScopedInkCanvasView)
+            canvas.liveInkInputBeganHandler?()
+            host.view.canvasViewDidBeginUsingTool(host.ink)
+            switch delivery {
+            case .beforeLift: updateDrawing(c, in: host)
+            case .residentOnly:
+                canvas.drawing = LeadSheetPersistentInkColorPolicy.normalizedDrawing(PKDrawing(strokes: c))
+            case .afterLift: break
+            }
+            host.view.canvasViewDidEndUsingTool(host.ink)
+            if delivery == .afterLift { updateDrawing(c, in: host) }
+            // No run loop turn between the lift and the next Pencil-down.
+            canvas.liveInkInputBeganHandler?()
+            host.view.canvasViewDidBeginUsingTool(host.ink)
+            assertTrue(await eventually(timeout: 2) { gate.hasEntered },
+                "Preparation should survive an immediate second contact in \(style)")
+            XCTAssertTrue(events(host.model.chart).isEmpty)
+            assertSameInk(PKDrawing(strokes: c), host.ink.drawing)
+            updateDrawing(c + g, in: host)
+            host.view.chordInkPreparationTestHook = nil
+            gate.release()
+            host.view.canvasViewDidEndUsingTool(host.ink)
+            assertTrue(await eventually(timeout: 5) {
+                self.events(host.model.chart).map(\.symbol.displayText) == ["C", "G"]
+                    && host.ink.drawing.strokes.isEmpty
+            })
+            try assertFinal(host, expected: [("C", c), ("G", g)])
+        }
+    }
+
     func testPreparedPrefixWaitsForOneHeldPencilSessionThenDrainsAtPenUp() async throws {
         for style in styles {
             let host = try await mount(style: style, paper: true)

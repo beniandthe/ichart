@@ -212,25 +212,12 @@ private struct EditorToolGuideSheet: View {
                     }
                 }
 
+                sections(guidance.details.filter(\.isOverview))
                 Section("Tool symbols") {
                     EditorPictographLegend()
                 }
 
-                ForEach(Array(guidance.details.enumerated()), id: \.offset) { _, section in
-                    Section(section.title) {
-                        if let example = section.example {
-                            Text(example)
-                                .font(.title2)
-                                .foregroundStyle(IChartInterfaceStyle.sectionAccent)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .multilineTextAlignment(.center)
-                                .frame(maxWidth: .infinity)
-                                .accessibilityLabel("Example: \(example)")
-                        }
-                        Text(section.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+                sections(guidance.details.filter { !$0.isOverview })
             }
             .listStyle(.plain)
             .navigationTitle(guidance.detailsTitle)
@@ -250,6 +237,24 @@ private struct EditorToolGuideSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func sections(_ details: [EditorToolGuidanceSection]) -> some View {
+        ForEach(Array(details.enumerated()), id: \.offset) { _, section in
+            Section(section.title) {
+                if let example = section.example {
+                    Text(example)
+                        .font(.title2)
+                        .foregroundStyle(IChartInterfaceStyle.sectionAccent)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel("Example: \(example)")
+                }
+                Text(section.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 

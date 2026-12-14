@@ -392,32 +392,149 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
         try await verifyPenAppearanceAfterSaveReopenAndPDF(PKDrawing(strokes: [monoline]))
     }
 
-    private func verifyPenAppearanceAfterSaveReopenAndPDF(_ drawing: PKDrawing) async throws {
+    func testStabilizedPensSurviveSaveReopenAndPDFInBothChartStyles() async throws {
+        try await verifyPenAppearanceAfterSaveReopenAndPDF(mixedPenDrawing(withWobble: true), stabilizing: true)
+    }
+
+    func testCombinedPenControlsSurviveSaveReopenAndPDFInBothChartStyles() async throws {
+        try await verifyPenAppearanceAfterSaveReopenAndPDF(mixedPenDrawing(withWobble: true),
+                                                           stabilizing: true, combined: true)
+    }
+
+    func testPriorMixedHeaderInkSurvivesSaveReopenAndPDFInBothChartStyles() async throws {
+        try await verifyPenAppearanceAfterSaveReopenAndPDF(mixedPenDrawing(withWobble: true, inHeader: true),
+                                                           inHeader: true)
+    }
+
+    func testMinimumWidthForEveryPenSurvivesSaveReopenAndPDFInBothLayouts() async throws {
+        let strokes = try mixedPenDrawing().strokes.enumerated().map { i, original in
+            let target = FreeInkPenSettings(style: penSamples[i].style, width: FreeInkPenSettings.widthRange.lowerBound,
+                                            pressureSensitivity: 1)
+            return try XCTUnwrap(FreeInkStabilization.styled(original, settings: target))
+        }
+        try await verifyPenAppearanceAfterSaveReopenAndPDF(PKDrawing(strokes: strokes))
+    }
+
+    func testPracticeStaffReplaysOriginalPointsWithoutCompoundingAcrossPenChanges() async throws {
+        let raw = try XCTUnwrap(mixedPenDrawing(withWobble: true).strokes.first)
+        let original = PKDrawing(strokes: [raw])
+        let pen = FreeInkPenSettings(width: 2, stabilization: 1, smoothing: 0.6, taper: 0.5,
+                                     endTaper: 0.2, pressureSensitivity: 0.8)
+        let expected = try XCTUnwrap(FreeInkStabilization.styled(raw, settings: pen))
+        let coordinator = FreeInkPracticeCanvas.Coordinator(settings: pen)
+        let canvas = PKCanvasView()
+        coordinator.canvasViewDidBeginUsingTool(canvas)
+        canvas.drawing = original
+        coordinator.canvasViewDidEndUsingTool(canvas)
+        assertSameGeometry(PKDrawing(strokes: [expected]), canvas.drawing)
+
+        coordinator.update(canvas, settings: pen, showsOriginal: true)
+        XCTAssertFalse(canvas.isUserInteractionEnabled)
+        assertSameGeometry(original, canvas.drawing)
+        coordinator.update(canvas, settings: .init(width: 4), showsOriginal: false)
+        XCTAssertTrue(canvas.isUserInteractionEnabled)
+        let wide = try XCTUnwrap(canvas.drawing.strokes.first)
+        XCTAssertEqual(wide.path.map(\.location), raw.path.map(\.location))
+        let replay = HandwritingContact(settings: .init(width: 4))
+        for point in raw.path {
+            replay.append(point.location, at: point.timeOffset, force: point.force)
+        }
+        XCTAssertEqual(replay.count, wide.path.count)
+        for index in wide.path.indices {
+            XCTAssertEqual(wide.path[index].size.width, FreeInkNib.pointWidth(for: replay.width(at: index)), accuracy: 0.01)
+        }
+
+        coordinator.update(canvas, settings: .init(width: 3), showsOriginal: false)
+        let batch = try XCTUnwrap(coordinator.scheduledReplay)
+        for step in 1...30 {
+            let next = FreeInkPenSettings(style: .monoline, width: 2 + Double(step) / 30)
+            coordinator.update(canvas, settings: next, showsOriginal: false)
+        }
+        XCTAssertEqual(batch, coordinator.scheduledReplay, "Rapid slider changes share one pending replay")
+        await batch.value
+        let mono = try XCTUnwrap(canvas.drawing.strokes.first)
+        XCTAssertEqual(mono.ink.inkType, .monoline)
+        XCTAssertTrue(mono.path.allSatisfy { abs($0.size.width - FreeInkNib.pointWidth(for: 3)) < 0.01 })
+        coordinator.update(canvas, settings: pen, showsOriginal: false)
+        await coordinator.scheduledReplay?.value
+        coordinator.canvasViewDrawingDidChange(canvas)
+        assertSameGeometry(PKDrawing(strokes: [expected]), canvas.drawing)
+        coordinator.update(canvas, settings: pen, showsOriginal: true)
+        assertSameGeometry(original, canvas.drawing)
+    }
+
+    func testPracticeReplayWaitsForLiftAndKeepsDelayedCapturesAcrossRemount() throws {
+        let source = PKDrawing(strokes: Array(mixedPenDrawing(withWobble: true).strokes.prefix(2)))
+        let first = PKDrawing(strokes: [source.strokes[0]])
+        let second = PKDrawing(strokes: [source.strokes[1]])
+        let store = FreeInkPracticeStore()
+        let coordinator = FreeInkPracticeCanvas.Coordinator(settings: .init(width: 2), store: store)
+        let canvas = PKCanvasView()
+        coordinator.canvasViewDidBeginUsingTool(canvas)
+        coordinator.canvasViewDidEndUsingTool(canvas)
+        coordinator.update(canvas, settings: .init(style: .monoline, width: 3.5), showsOriginal: false)
+        coordinator.canvasViewDidBeginUsingTool(canvas)
+        canvas.drawing = first
+        coordinator.canvasViewDrawingDidChange(canvas)
+        let preview = FreeInkPenSettings(style: .fountainPen, width: 4, smoothing: 1)
+        coordinator.update(canvas, settings: preview, showsOriginal: false)
+        assertSameGeometry(first, canvas.drawing)
+        coordinator.canvasViewDidEndUsingTool(canvas)
+        canvas.drawing = canvas.drawing.appending(second)
+        coordinator.canvasViewDrawingDidChange(canvas)
+        XCTAssertEqual(canvas.drawing.strokes.map { $0.ink.inkType }, [.fountainPen, .fountainPen])
+        coordinator.update(canvas, settings: .init(width: 2), showsOriginal: false)
+        let pending = try XCTUnwrap(coordinator.scheduledReplay)
+        FreeInkPracticeCanvas.dismantleUIView(canvas, coordinator: coordinator)
+        XCTAssertTrue(pending.isCancelled)
+
+        // A late callback from a discarded view cannot overwrite the next pad.
+        canvas.drawing = PKDrawing()
+        coordinator.canvasViewDrawingDidChange(canvas)
+        let remounted = FreeInkPracticeCanvas.Coordinator(settings: preview, store: store, showsOriginal: true)
+        assertSameGeometry(source, remounted.store.drawing)
+        let cleared = FreeInkPracticeCanvas.Coordinator(settings: preview, store: FreeInkPracticeStore())
+        XCTAssertTrue(cleared.store.drawing.strokes.isEmpty)
+    }
+
+    private func verifyPenAppearanceAfterSaveReopenAndPDF(
+        _ source: PKDrawing, stabilizing: Bool = false, combined: Bool = false, inHeader: Bool = false
+    ) async throws {
         // PencilKit can encode a constant-width Monoline as a pen. Use the system's own
         // round trip for stored type identity and the original live stroke for visual identity.
-        let nativeArchive = try PKDrawing(data: drawing.dataRepresentation())
+        let nativeArchive = try PKDrawing(data: source.dataRepresentation())
         let nativeTypes = nativeArchive.strokes.map { $0.ink.inkType }
+        let mode: EditorCanvasMode = inHeader ? .headerEntry : .freeHand
+        let dataKey = inHeader ? \Chart.pageHandwrittenHeaderData : \Chart.pageHandwrittenNotationData
+        let spaceKey = inHeader ? \Chart.pageHandwrittenHeaderCoordinateSpace : \Chart.pageHandwrittenNotationCoordinateSpace
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let size = CGSize(width: LeadSheetFreeInkDocumentLayoutPolicy.portraitCanvasWidth, height: 1_100)
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             var chart = makeChart(style)
             chart.stylePreset = .plainWhite
-            let host = try await makeHost(chart: chart, pageSize: size, mode: .freeHand)
+            if inHeader { chart.headerInputMode = .handwritten }
+            let host = try await makeHost(chart: chart, pageSize: size, mode: mode)
             defer { host.window.isHidden = true }
-            host.authoring.drawing = drawing
-            host.view.canvasViewDrawingDidChange(host.authoring)
+            let drawing: PKDrawing
+            if stabilizing {
+                drawing = try writeStabilizedSamples(source, on: host, combined: combined)
+            } else {
+                drawing = source
+                host.authoring.drawing = drawing
+                host.view.canvasViewDrawingDidChange(host.authoring)
+            }
             host.view.interactionMode = .browse
 
             let libraryURL = directory.appendingPathComponent("library.json")
             let authored = host.view.chart
-            let sourceData = try XCTUnwrap(authored.pageHandwrittenNotationData)
+            let sourceData = try XCTUnwrap(authored[keyPath: dataKey])
             try FileChartRepository(url: libraryURL).saveSnapshot(ChartLibrarySnapshot(
                 charts: [authored], selectedChartID: authored.id, entitlements: .free))
             let restored = try XCTUnwrap(FileChartRepository(url: libraryURL).loadSnapshot()?.charts.first)
-            XCTAssertEqual(restored.pageHandwrittenNotationData, sourceData, style.rawValue)
-            XCTAssertEqual(restored.pageHandwrittenNotationCoordinateSpace, authored.pageHandwrittenNotationCoordinateSpace)
-            let reopened = try await makeHost(chart: restored, pageSize: size, mode: .freeHand)
+            XCTAssertEqual(restored[keyPath: dataKey], sourceData, style.rawValue)
+            XCTAssertEqual(restored[keyPath: spaceKey], authored[keyPath: spaceKey])
+            let reopened = try await makeHost(chart: restored, pageSize: size, mode: mode)
             defer { reopened.window.isHidden = true }
             let visible = reopened.authoring.drawing
             assertSameGeometry(drawing, visible)
@@ -425,7 +542,7 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
             let exported = try await PDFChartExporter(exportDirectory: directory).exportPDF(for: restored)
             let page = try XCTUnwrap(PDFDocument(url: exported.url)?.page(at: 0))
             let layout = LeadSheetPageLayoutEngine.pageLayout(for: chart, pageSize: size)
-            let writing = LeadSheetActiveInkScope.pageWritingFrame(for: layout)
+            let writing = inHeader ? layout.header.handwrittenFrame : LeadSheetActiveInkScope.pageWritingFrame(for: layout)
             let paper = layout.paperFrame
             let pageBounds = page.bounds(for: .mediaBox)
             XCTAssertEqual(pageBounds.size, paper.size)
@@ -449,15 +566,55 @@ final class FreeInkAnnotationRotationTests: XCTestCase {
         }
     }
 
-    private func mixedPenDrawing() -> PKDrawing {
-        let pens: [(PKInkingTool.InkType, CGFloat)] = [(.pen, 2), (.monoline, 3.5), (.fountainPen, 5)]
-        let strokes = pens.enumerated().map { index, pen in
-            let (type, width) = pen
-            let points = (0...12).map { sample -> PKStrokePoint in
-                let t = CGFloat(sample) / 12
+    private let penSamples: [(style: FreeInkPenStyle, width: CGFloat)] = [
+        (.chartPen, 2), (.monoline, 3.5), (.fountainPen, 5)
+    ]
+
+    private func writeStabilizedSamples(_ source: PKDrawing, on host: Host, combined: Bool) throws -> PKDrawing {
+        for (index, stroke) in source.strokes.enumerated() {
+            let pen = penSamples[index]
+            let amount: Double = combined ? 0.65 : 0
+            host.view.freeInkPenSettings = .init(style: pen.style, width: Double(pen.width), stabilization: 1,
+                smoothing: amount, streamLine: amount, motionFiltering: amount, expression: amount,
+                pressureSmoothing: amount, taper: amount, endTaper: amount * 0.6, pressureSensitivity: amount)
+            host.view.canvasViewDidBeginUsingTool(host.authoring)
+            // PencilKit can publish a stroke after lift while final pressure samples arrive.
+            let delayed = index == 1
+            if delayed { host.view.canvasViewDidEndUsingTool(host.authoring) }
+            host.authoring.drawing = host.authoring.drawing.appending(PKDrawing(strokes: [stroke]))
+            host.view.canvasViewDrawingDidChange(host.authoring)
+            if !delayed { host.view.canvasViewDidEndUsingTool(host.authoring) }
+        }
+
+        let stabilized = host.authoring.drawing
+        XCTAssertEqual(stabilized.strokes.count, source.strokes.count)
+        for (raw, settled) in zip(source.strokes, stabilized.strokes) {
+            let baseline = try XCTUnwrap(raw.path.first).location.y
+            func deviation(_ stroke: PKStroke) -> CGFloat {
+                stroke.path.reduce(0) { $0 + abs($1.location.y - baseline) }
+            }
+            XCTAssertEqual(raw.path.count, settled.path.count)
+            if combined {
+                XCTAssertLessThan(try XCTUnwrap(settled.path.first).size.width, settled.path[settled.path.count / 2].size.width)
+            }
+            XCTAssertLessThan(deviation(settled), deviation(raw), "Expected less wobble for \(raw.ink.inkType)")
+        }
+        return stabilized
+    }
+
+    private func mixedPenDrawing(withWobble: Bool = false, inHeader: Bool = false) -> PKDrawing {
+        let steps = withWobble ? 60 : 12
+        let strokes = penSamples.enumerated().map { index, pen in
+            let type = pen.style.inkType
+            let width = pen.width
+            let points = (0...steps).map { sample -> PKStrokePoint in
+                let t = CGFloat(sample) / CGFloat(steps)
                 let swell = sin(.pi * t)
                 let nib = type == .monoline ? width : width * (0.75 + swell * 0.5)
-                let point = CGPoint(x: 120 + 90 * t, y: 530 + CGFloat(index) * 60 + 12 * sin(2 * .pi * t))
+                let offset = withWobble ? 1.1 * sin(20 * .pi * t) : 12 * sin(2 * .pi * t)
+                let point = inHeader
+                    ? CGPoint(x: 40 + CGFloat(index) * 140 + 90 * t, y: 24 + offset)
+                    : CGPoint(x: 120 + 90 * t, y: 530 + CGFloat(index) * 60 + offset)
                 return PKStrokePoint(location: point, timeOffset: Double(sample) * 0.02,
                     size: CGSize(width: nib, height: nib), opacity: 1, force: 0.3 + 0.65 * swell,
                     azimuth: .pi / 4, altitude: .pi / 3)

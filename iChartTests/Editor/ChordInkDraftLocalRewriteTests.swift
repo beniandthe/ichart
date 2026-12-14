@@ -74,6 +74,63 @@ final class ChordInkDraftLocalRewriteTests: XCTestCase {
         XCTAssertNil(ChordInkDraftLocalRewritePolicy.plan(for: draft(PKDrawing()), source: source))
     }
 
+    func testSharedClaimsPreserveAmbiguousStaleAndUnrepresentedInk() {
+        let shared = stroke(10)
+        let duplicate = stroke(80)
+        let distinct = stroke(140)
+        let source = PKDrawing(strokes: [shared, duplicate, duplicate, distinct, stroke(210)])
+        let first = draft(PKDrawing(strokes: [shared]))
+        var stale = draft(PKDrawing(strokes: [shared, stroke(310)]))
+        stale.isStale = true
+        let ambiguous = draft(PKDrawing(strokes: [duplicate]))
+        let valid = draft(PKDrawing(strokes: [distinct]))
+        let state = ChordPreviewState(draftChords: [first, stale, ambiguous, valid])
+        let ownership = ChordInkDraftLocalRewritePolicy.Ownership(state: state, source: source)
+        XCTAssertEqual(ownership.chordIndices, [valid.id: Set([3])])
+        XCTAssertEqual(ownership.unrepresented, [0, 1, 2, 4])
+    }
+
+    func testDuplicateIDAndUndecodableNeighborCannotAuthorizeRemoval() {
+        let source = PKDrawing(strokes: [stroke(10), stroke(80)])
+        let a = draft(PKDrawing(strokes: [source.strokes[0]]))
+        var b = draft(PKDrawing(strokes: [source.strokes[1]]))
+        b.id = a.id
+        XCTAssertNil(ChordInkDraftLocalRewritePolicy.plan(for: a,
+            in: ChordPreviewState(draftChords: [a, b]), source: source))
+        b.id = UUID()
+        b.drawingData = Data([0, 1, 2])
+        let ownership = ChordInkDraftLocalRewritePolicy.Ownership(
+            state: ChordPreviewState(draftChords: [a, b]), source: source)
+        XCTAssertTrue(ownership.chordIndices.isEmpty)
+        XCTAssertEqual(ownership.unrepresented, [0, 1])
+    }
+
+    func testOneOwnershipPassForLongDraftAndTrailingStroke() {
+        // Deliberately reuse seed, creation date and point count. Geometry
+        // must distinguish all 72 claims. Timings are diagnostic only.
+        let strokes = (0...72).map { stroke(CGFloat($0 * 10)) }
+        let source = PKDrawing(strokes: strokes)
+        let drafts = (0..<12).map { index -> ChordInkDraft in
+            let start = index * 6
+            return draft(PKDrawing(strokes: Array(strokes[start..<(start + 6)])))
+        }
+        let state = ChordPreviewState(draftChords: drafts)
+        let start = ProcessInfo.processInfo.systemUptime
+        let ownership = ChordInkDraftLocalRewritePolicy.Ownership(state: state, source: source)
+        let singlePass = ProcessInfo.processInfo.systemUptime - start
+        XCTAssertEqual(ownership.unrepresented, [72])
+        XCTAssertEqual(ownership.chordIndices.count, drafts.count)
+        let repeatedStart = ProcessInfo.processInfo.systemUptime
+        for (index, item) in drafts.enumerated() {
+            let expected = Set((index * 6)..<((index + 1) * 6))
+            XCTAssertEqual(ownership.chordIndices[item.id], expected)
+            XCTAssertEqual(ChordInkDraftLocalRewritePolicy.plan(for: item, in: state,
+                source: source)?.originalStrokeIndices, expected)
+        }
+        let repeated = ProcessInfo.processInfo.systemUptime - repeatedStart
+        print("draft_ownership single_pass_ms=\(singlePass * 1000) repeated_plans_ms=\(repeated * 1000)")
+    }
+
     private func draft(_ drawing: PKDrawing) -> ChordInkDraft {
         ChordInkDraft(input: ChordInkDraftInput(measureID: UUID(), measureIndex: 0,
             targetFraction: 0.25, drawingData: drawing.dataRepresentation(), candidateTexts: [],

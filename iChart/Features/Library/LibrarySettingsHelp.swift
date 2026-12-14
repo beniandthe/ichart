@@ -5,6 +5,7 @@ extension IChartHelpArticleSection {
         Self(id: "settings-display", title: "App Display and Writing Settings", systemImageName: "gearshape",
              body: "App settings and chart appearance have separate controls.", bullets: [
                 "Use the sun and moon buttons in the library sidebar for Light or Dark display. This changes the app and PDF reader display, not the contents of saved PDFs.",
+                "Open Settings → Pen Settings. Write a chord on the practice staff, then compare Natural and Small writing under Line presets. Try Long lines for quick sweeps. Slide Stabilization right to reduce wiggles and straighten curves. Tap Done to use that pen for new Free Ink strokes only.",
                 "Open Settings → Chord Recognition → Rendering for Automatic or Manual. You can also change the mode beside the pen and eraser in Write & Render. The choice applies when you open other charts.",
                 "For a chart's page style, fonts, notation size and weight, measure numbers or System Spacing, open that chart and tap its title to open Chart Settings. Written sections explain each choice. These choices belong to that chart. Export PDF again to save them in a new PDF.",
                 "Chord corrections, searches and passwords use the keyboard. Header, text cues and other text fields offer Keyboard and Scribble. For Scribble, tap the field with Apple Pencil before writing."

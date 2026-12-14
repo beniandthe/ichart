@@ -1120,6 +1120,7 @@ final class ChordInkRecognitionSession {
     /// payloads always carry the latest request envelope and source ownership.
     func startIncremental(
         requests: [ChordInkRecognitionSessionRequest],
+        alreadyPublished: Set<ChordInkRecognitionIncrementalTargetKey> = [],
         onTarget: @escaping (ChordInkRecognitionProposalPayload) -> Void
     ) {
         precondition(Thread.isMainThread)
@@ -1152,7 +1153,12 @@ final class ChordInkRecognitionSession {
                 existing.censusID = censusID
                 existing.request = request
                 incrementalEntries[key] = existing
-                if existing.read != nil { completedWork.append((key, existing.workID)) }
+                // A host that already published a rebound result in this
+                // census needs no second page-wide preview for that target.
+                // Keep in-flight work and replay any read the host lacks.
+                if existing.read != nil, !alreadyPublished.contains(key.target) {
+                    completedWork.append((key, existing.workID))
+                }
             } else {
                 let workID = UUID()
                 incrementalEntries[key] = IncrementalEntry(workID: workID, censusID: censusID,

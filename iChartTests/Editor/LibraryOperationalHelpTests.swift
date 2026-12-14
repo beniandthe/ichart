@@ -44,6 +44,10 @@ final class LibraryOperationalHelpTests: XCTestCase {
         let section = try XCTUnwrap(IChartHelpArticleSection.settingsAndRecoverySections
             .first { $0.id == "settings-display" })
         let text = section.bullets.joined(separator: " ")
+        XCTAssertTrue(text.contains("Settings → Pen Settings"))
+        XCTAssertTrue(text.contains("Small writing under Line presets"))
+        XCTAssertTrue(text.contains("new Free Ink strokes only"))
+        XCTAssertTrue(text.contains("Slide Stabilization right to reduce wiggles"))
         XCTAssertTrue(text.contains("Chord corrections, searches and passwords use the keyboard."))
         XCTAssertTrue(text.contains("Header, text cues and other text fields offer Keyboard and Scribble."))
         XCTAssertFalse(text.contains("In text fields, Keyboard and Scribble sit together"))

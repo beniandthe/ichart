@@ -37,6 +37,62 @@ enum LeadSheetManualInkEraseSamplingPolicy {
     }
 }
 
+/// PencilKit can delay or cancel delivery of touches to the view itself.
+/// Observe the contact alongside its recognizer, without ever recognizing,
+/// painting, blocking a gesture or asking for the drawing on movement.
+final class ChordInkContactObserver: UIGestureRecognizer {
+    var onBegin: (() -> Void)?
+    var onFinish: ((Bool) -> Void)?
+    private(set) var isDown = false
+
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        allowedTouchTypes = [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
+        #if targetEnvironment(simulator)
+        allowedTouchTypes.append(NSNumber(value: UITouch.TouchType.direct.rawValue))
+        #endif
+        isEnabled = false
+    }
+
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+
+    func beginContact() {
+        guard !isDown, isEnabled, let canvas = view as? LeadSheetScopedInkCanvasView,
+              canvas.acceptsInkInput else { return }
+        isDown = true
+        onBegin?()
+    }
+
+    func finishContact(cancelled: Bool) {
+        guard isDown else { return }
+        isDown = false
+        onFinish?(cancelled)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        beginContact()
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        finishContact(cancelled: false)
+        state = .failed
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        finishContact(cancelled: true)
+        state = .failed
+    }
+
+    override func reset() {
+        finishContact(cancelled: true)
+        super.reset()
+    }
+}
+
 final class LeadSheetScopedInkCanvasView: PKCanvasView {
     /// Gate first-responder eligibility until the host's deferred focus turn so
     /// re-enabling interaction or unhiding the canvas during SwiftUI's
@@ -68,6 +124,7 @@ final class LeadSheetScopedInkCanvasView: PKCanvasView {
     var manualEraseSamplingStrokeCount = 0
 
     var manualEraseHandler: ((CGPoint, CGPoint) -> Void)?
+    let chordContact = ChordInkContactObserver()
     var liveInkInputBeganHandler: (() -> Void)?
     var localInputFrames: [CGRect] = [] {
         didSet {
@@ -98,13 +155,10 @@ final class LeadSheetScopedInkCanvasView: PKCanvasView {
             return
         }
         if !handleManualErase(activeTouches, with: event, forcesFinalSample: true) {
-            // Give PencilKit the contact before acquiring any cancellation locks.
-            // Pending recognition/persistence completions are dispatched on the
-            // main queue, so cancelling them immediately afterward is still
-            // ordered ahead of any stale UI completion while prioritizing the
-            // first visible ink sample.
+            // In Write & Render the observer owns the whole contact, including
+            // the interval before PencilKit forwards any touches to the view.
             super.touchesBegan(activeTouches, with: event)
-            liveInkInputBeganHandler?()
+            if !chordContact.isEnabled { liveInkInputBeganHandler?() }
             return
         }
 

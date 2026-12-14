@@ -593,10 +593,7 @@ struct EditorView: View {
     @State private var canvasMode: EditorCanvasMode = .browse
     @State private var inkToolMode: EditorInkToolMode = .write
     @State private var showingFreeInkPenSettings = false
-    @AppStorage(FreeInkPenSettings.styleKey, store: IChartStorageNamespace.defaults)
-    private var freeInkPenStyle: FreeInkPenStyle = .chartPen
-    @AppStorage(FreeInkPenSettings.widthKey, store: IChartStorageNamespace.defaults)
-    private var freeInkPenWidth = FreeInkPenSettings.defaultWidth
+    private var penPreferences = PenSettingsPreferences()
     @State private var freeInkArticulationCoordinator = FreeInkArticulationCoordinator()
     @State private var canUndoFreeInkArticulationDeletion = false
     @State private var freeInkArticulationMessage = ""
@@ -2161,21 +2158,14 @@ struct EditorView: View {
         return "Measure \(targetNumber) selected"
     }
 
-    private var freeInkPenSettings: FreeInkPenSettings {
-        FreeInkPenSettings(style: freeInkPenStyle, width: freeInkPenWidth)
-    }
-
     private var freeInkPenSettingsButton: some View {
         activeToolButton(title: "Pen Settings", systemImage: nil, usesPictographs: false) {
             showingFreeInkPenSettings = true
         }
-        .accessibilityHint("Choose a pen and width, and try them on a practice staff")
+        .accessibilityHint("Try a pen on the practice staff. Done saves it for new Free Ink strokes.")
         .accessibilityIdentifier("editor-free-ink-pen-settings")
         .sheet(isPresented: $showingFreeInkPenSettings) {
-            FreeInkPenSettingsView(settings: freeInkPenSettings) { newSettings in
-                freeInkPenStyle = newSettings.style
-                freeInkPenWidth = newSettings.width
-            }
+            FreeInkPenSettingsView(settings: penPreferences.value) { penPreferences.value = $0 }
         }
     }
 
@@ -3165,7 +3155,7 @@ struct EditorView: View {
             selectedEndingSpanID: $selectedEndingSpanID,
             interactionMode: canvasMode,
             inkToolMode: inkToolMode,
-            freeInkPenSettings: freeInkPenSettings,
+            freeInkPenSettings: penPreferences.value,
             documentSize: documentSize,
             isInteractionSuspended: isPresentingEditorPanel,
             recognizesChordInk: recognizesChordInk,
@@ -5216,6 +5206,7 @@ struct EditorView: View {
             )
             if !usesIncrementalChordDrafts,
                previousDraftByAnchor[incomingAnchor]?.recognitionResult?.personalizationRevision == payload.result.personalizationRevision,
+               previousDraftByAnchor[incomingAnchor]?.recognitionResult?.reviewCandidateScores == payload.result.reviewCandidateScores,
                let reusedInput = ChordInkDraftPreviewResolutionReusePolicy.reusedInput(
                 previousDraft: previousDraftByAnchor[incomingAnchor],
                 measureID: payload.target.measureID,

@@ -50,11 +50,13 @@ struct EditorToolGuidanceSection: Equatable {
     let title: String
     let text: String
     let example: String?
+    let isOverview: Bool
 
-    init(title: String, text: String, example: String? = nil) {
+    init(title: String, text: String, example: String? = nil, isOverview: Bool = false) {
         self.title = title
         self.text = text
         self.example = example
+        self.isOverview = isOverview
     }
 }
 
@@ -351,9 +353,11 @@ enum EditorCanvasMode: Hashable {
         case .headerEntry:
             return .init(
                 title: "Write the chart heading",
-                steps: ["Choose Typed or Handwritten. Write with the pencil or eraser."],
+                steps: ["Choose Typed or Handwritten. For handwriting, use the pencil or eraser."],
                 detailsTitle: "Header guide",
-                details: [.init(title: "Typed or handwritten", text: "Typed and Handwritten share one control; the blue half shows the current mode. Typed lets you edit the title, credit, and style note. Choose Keyboard to type, or choose Scribble and tap the field before writing. Apply saves those fields; Cancel leaves them unchanged. Handwritten lets you write directly in the page header. Switching keeps both versions.")]
+                details: [
+                    .init(title: "Typed or handwritten", text: "Typed and Handwritten share one control. The blue half shows the current mode. Typed lets you edit the title, credit, and style note. Choose Keyboard to type, or choose Scribble and tap the field before writing. Apply saves those fields. Cancel leaves them unchanged. Handwritten lets you write directly in the page header. Switching keeps both versions.")
+                ]
             )
         case .chordEntry:
             return chordEntryGuidance(layoutStyle: layoutStyle, manualRenderWithPreview: manualRenderWithPreview)
@@ -371,10 +375,7 @@ enum EditorCanvasMode: Hashable {
                 text: "Use Apple Pencil to write notes and reminders directly on the page. Staff notes stay handwritten. Ink in or just below a measure follows it when the layout changes. Ink directly below a chord can follow that chord. Choose Erase to remove handwriting."
             )]
             if supportsSymbolRendering {
-                details.append(.init(
-                    title: "Pen Settings",
-                    text: "Choose Chart Pen, Monoline, or Fountain Pen and adjust the width for new Free Ink strokes. Write on the practice staff to try a mark at that width. Clear Pad erases only your practice marks. Tap Done to return to your chart."
-                ))
+                details += Self.freeInkPenGuidance
             }
             switch layoutStyle {
             case .simpleChordSheet:
@@ -404,7 +405,7 @@ enum EditorCanvasMode: Hashable {
                 title: "Write notes and reminders on the page",
                 steps: [
                     supportsSymbolRendering
-                        ? "Write with Apple Pencil. Tap Pen Settings to choose a pen and width. Staff notes stay handwritten."
+                        ? "Tap Pen Settings to compare pens and try live stabilization. Staff notes stay handwritten."
                         : "Use Apple Pencil to write, or choose Erase. Staff notes stay handwritten and follow their measure.",
                     supportsSymbolRendering
                         ? "Draw a fermata (arch over a dot) or accent (>). Lift the Pencil and pause to render."
@@ -439,6 +440,27 @@ enum EditorCanvasMode: Hashable {
             )
         }
     }
+
+    static let freeInkPenGuidance: [EditorToolGuidanceSection] = [
+        .init(title: "Pen Settings",
+            text: "Open Settings → Pen Settings or tap Pen Settings in Free Ink. Choose Chart Pen, Monoline, or Fountain Pen and set the line width. Slide Stabilization right to straighten curves as you write. Slide left for small turns.",
+            isOverview: true),
+        .init(title: "Compare pens",
+            text: "Draw a plus sign on the practice staff and switch pens. Fountain Pen makes broad vertical strokes and thin cross strokes. Monoline stays even. Chart Pen makes round strokes that get finer as you write faster."),
+        .init(title: "Line presets",
+            text: "Try Small writing for letters or Long lines for quick sweeps. Natural turns off line correction. Each preset keeps your pen, width, pressure and taper.",
+            isOverview: true),
+        .init(title: "More Pen Controls",
+            text: "Open More Pen Controls. Slide effects fully left for Off and try one at a time. StreamLine steadies small letters at any speed. Motion Filtering trims sudden bumps. With Motion Filtering on, raise Expression to keep more detail."),
+        .init(title: "Pen pressure",
+            text: "With Chart Pen or Fountain Pen, raise Pressure Sensitivity for more contrast between light and firm strokes. Pressure Smoothing makes thickness change gradually. Monoline ignores both controls."),
+        .init(title: "Finishing strokes",
+            text: "Start Taper and End Taper narrow the two tips independently as you write. Tiny dots and ticks keep their weight. Smoothing softens broader bends as you write, even with Stabilization off. Use less if loops get too round."),
+        .init(title: "Compare the same strokes",
+            text: "Move a slider to update the practice staff. Show Original displays the captured ink. Tap Show Preview or adjust a setting to draw again. Try a chord at your normal pace and compare the loops and sharp corners. Clear Pad removes only practice marks."),
+        .init(title: "Save your pen",
+            text: "The panel stays open until you tap Done to save or Cancel to discard changes. Your pen applies only to new Free Ink strokes in both chart styles. Existing ink keeps its appearance.")
+    ]
 
     private static let cueMoveGuidance = "Press and hold the cue, then drag it in any direction. The blue line stays at the center of its measure until you cross a barline and disappears in the row margin. Lift to place the cue. Staff spacing stays fixed."
 

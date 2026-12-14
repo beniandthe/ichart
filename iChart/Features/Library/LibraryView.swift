@@ -521,9 +521,7 @@ struct IChartHelpArticleSection: Identifiable {
             title: "Free Ink",
             systemImageName: "pencil.and.scribble",
             body: "Use Free Ink to write or erase notes and marks, or draw a fermata (arch over a dot) or accent (>).",
-            bullets: [
-                "Tap Pen Settings to choose Chart Pen, Monoline, or Fountain Pen and set the width for your next strokes. Your iPad remembers that choice across both chart styles.",
-                "Try writing on the practice staff. Clear Pad clears that staff, and Done returns to your chart. Earlier chart strokes keep the pen and width you used when you drew them.",
+            bullets: EditorCanvasMode.freeInkPenGuidance.map(\.text) + [
                 "Ink in or just below a measure follows it when the layout changes. Ink directly beneath one chord can follow that chord when moved. Writing spanning several chords or a barline stays with its measure layout. Notes in open page space stay where you drew them.",
                 "On a Simple Chord Sheet or Rhythm Section Sheet, draw a fermata or accent anywhere on the page. An accent can be one or two strokes. Lift the Pencil and pause. iChart converts clear marks into notation and leaves unclear marks as handwriting.",
                 "Leave clear space around each symbol. Rendering replaces only that symbol’s strokes; iChart keeps those strokes with the converted mark and leaves other handwriting on the page.",
@@ -544,7 +542,7 @@ struct IChartHelpArticleSection: Identifiable {
                 "Open Chart Settings → Add Page for more writing space. Choose Delete Pages to see the pages, then tap each page you want to remove; tap it again to deselect it. Tap Delete, check the selected page numbers and confirm. Their music, text and handwriting are deleted with those pages. Keep at least one page. Undo Delete Pages restores the latest deletion while the chart is unchanged; Close keeps your current chart. If the canvas is finishing handwriting, wait and tap Check Again.",
                 "Chart Key changes the key and chord pitches. Transpose changes chord pitches immediately; repeated choices add further shifts. Instrument changes the display view. Reset Display Offset clears a display offset rather than undoing earlier pitch changes.",
                 "For a key change partway through a chart, select its first measure in Select, then open Chart Settings → Key & Transposition → Key Change at Selected Measure. It changes chords through the next key change or chart end and starts a row. On the first measure, this changes Chart Key. Select an existing change to remove it.",
-                "In Header, choose Typed or Handwritten in the shared control; the blue half shows the current mode. Typed edits the title, credit and style note. Choose Keyboard to type, or choose Scribble and tap the field before writing. Apply saves those fields; Cancel leaves them unchanged. Handwritten lets you write in the page header. Switching keeps both versions. Clear Handwritten Header removes the handwriting.",
+                "In Header, choose Typed or Handwritten in the shared control. The blue half shows the current mode. Typed edits the title, credit and style note. Choose Keyboard to type, or choose Scribble and tap the field before writing. Apply saves those fields. Cancel leaves them unchanged. Handwritten lets you write in the page header. Switching keeps both versions. Clear Handwritten Header removes the handwriting.",
                 "Chord roots and slash basses follow the active key and harmony. Double-tap a chord in Select to choose or type an alternate spelling. Your chosen spelling stays with that key; a key change recalculates it for the new key.",
                 "Chart Settings → Notation Size & Weight shows a fitted preview in your chart's sheet style. Compact, Balanced, Wide and Bold change notation size, horizontal spacing and/or stroke weight; the descriptions explain their differences. Notation Readability and Angled Repeat Wings control navigation marks. These choices apply to this chart and future PDF exports. System Spacing separately changes the distance between rows.",
                 "Chart Settings → Measure Numbers opens its own settings panel. Turn Show Measure Numbers on or off and enter a whole number from 1 to 1000 in Show every. Tap Apply to save for this chart; Cancel keeps its current settings. Turning numbers off remembers the interval. Numbers stay just above their own opening barline, including crowded measures; staffs, chords and ink stay in place.",
@@ -968,6 +966,8 @@ private struct IChartLibraryContent: View {
     @AppStorage("iChartPendingSimpleChartTour", store: IChartStorageNamespace.defaults) private var pendingSimpleChartTour = false
     @AppStorage(ChordInkWorkflowSettings.manualRenderWithPreviewKey, store: IChartStorageNamespace.defaults)
     private var manualRenderWithPreview = ChordInkWorkflowSettings.defaultManualRenderWithPreview
+    private var penPreferences = PenSettingsPreferences()
+    @State private var showingPenSettings = false
     #if DEBUG && targetEnvironment(simulator)
     @AppStorage(IChartRuntimeDiagnostics.rhythmRecognitionDiagnosticsKey, store: IChartStorageNamespace.defaults)
     private var rhythmDiagnosticsEnabled = false
@@ -1769,7 +1769,8 @@ private struct IChartLibraryContent: View {
     }
 
     private var settingsHomeContent: some View {
-        homeScroll {
+        let pen = penPreferences.value
+        return homeScroll {
             VStack(spacing: 18) {
                 IChartHomePanel(
                     title: "Settings",
@@ -1783,6 +1784,43 @@ private struct IChartLibraryContent: View {
                             systemImageName: "doc.text",
                             theme: homeTheme
                         )
+                        Divider()
+                        Button {
+                            showingPenSettings = true
+                        } label: {
+                            HStack(spacing: 14) {
+                                Image(systemName: "pencil.tip")
+                                    .frame(width: 30, height: 30)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Pen Settings")
+                                        .font(.subheadline.weight(.semibold))
+                                    Text("\(pen.style.displayName) · \(pen.width, format: .number.precision(.fractionLength(1))) pt")
+                                        .font(.subheadline)
+                                        .foregroundStyle(homeTheme.panelSecondary)
+                                }
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            .foregroundStyle(homeTheme.actionText)
+                            .padding(.vertical, 12)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings-pen-settings")
+                        .accessibilityLabel("Pen Settings")
+                        .accessibilityValue("\(pen.style.displayName), \(pen.width, format: .number.precision(.fractionLength(1))) points")
+                        .accessibilityHint("Try the pen on a practice staff. Tap Done to use it in Free Ink.")
+                        .sheet(isPresented: $showingPenSettings) {
+                            FreeInkPenSettingsView(settings: penPreferences.value) { penPreferences.value = $0 }
+                        }
+                        Text("Pen Settings apply only to new Free Ink strokes in both chart styles.")
+                            .font(.caption)
+                            .foregroundStyle(homeTheme.panelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
 

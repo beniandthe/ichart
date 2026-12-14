@@ -65,6 +65,108 @@ final class ChordInkLivePencilBoundaryTests: XCTestCase {
         }
     }
 
+    func testContactProtectsReadySourceBeforePencilKitReportsItsNextStroke() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let host = try await makeHost(style: style)
+            defer { host.close() }
+            let first = fStroke()
+            input([first], host: host)
+            let ready = await eventually {
+                host.view.hasCurrentAutomaticChordCensus
+                    && host.view.chordPreviewState.draftChords.contains { $0.previewText == "F" }
+            }
+            XCTAssertTrue(ready)
+            let readyAt = try XCTUnwrap(host.coordinator.automaticRenderReferenceAt)
+            let deadline = readyAt.addingTimeInterval(10)
+            let state = host.view.chordPreviewState
+            // The old deadline can fire while the new Pencil contact exists
+            // only on screen. PKDrawing still contains just the first chord.
+            let observer = host.ink.chordContact
+            XCTAssertFalse(observer.cancelsTouchesInView)
+            XCTAssertFalse(observer.canPrevent(host.ink.drawingGestureRecognizer))
+            XCTAssertFalse(observer.canBePrevented(by: host.ink.drawingGestureRecognizer))
+            observer.beginContact()
+            XCTAssertTrue(observer.isDown)
+            let attempt = host.view.attemptChordDraftAutomatically(chart: host.view.chart,
+                state: state, now: deadline, lastInputAt: readyAt)
+            XCTAssertNil(attempt.outcome, "A render here would replace PencilKit's in-flight stroke")
+            XCTAssertEqual(attempt.feedback.globalReason, .waiting)
+            XCTAssertTrue(host.view.chart.measures.flatMap(\.chordEvents).isEmpty)
+            assertSource(PKDrawing(strokes: [first]), host.ink.drawing)
+            host.view.canvasViewDidBeginUsingTool(host.ink)
+            // The tool delegate may also end *before* the contact ends.
+            host.view.canvasViewDidEndUsingTool(host.ink)
+            func stillWaiting() -> Bool {
+                let retry = host.view.attemptChordDraftAutomatically(chart: host.view.chart,
+                    state: state, now: deadline, lastInputAt: host.coordinator.automaticRenderReferenceAt)
+                return retry.outcome == nil && retry.feedback.globalReason == .waiting
+            }
+            XCTAssertTrue(stillWaiting())
+            observer.finishContact(cancelled: false)
+            XCTAssertTrue(stillWaiting(), "A delayed append is still outstanding")
+            let next = gStroke()
+            setDrawing([first, next], host: host)
+            let drained = await eventually {
+                guard let reference = host.coordinator.automaticRenderReferenceAt else { return false }
+                if let result = host.view.renderChordDraftAutomatically(chart: host.view.chart,
+                    state: host.view.chordPreviewState, now: Date(), lastInputAt: reference) {
+                    host.view.chart = result.chart
+                    host.view.chordPreviewState = result.remainingState
+                }
+                return host.view.chart.measures.flatMap(\.chordEvents).count == 2 && host.ink.drawing.strokes.isEmpty
+            }
+            XCTAssertTrue(drained)
+            let events = host.view.chart.measures.flatMap(\.chordEvents)
+            XCTAssertEqual(events.map(\.rawInput), ["F", "G"])
+            for (event, source) in zip(events, [first, next]) {
+                assertSource(PKDrawing(strokes: [source]), try PKDrawing(data: XCTUnwrap(event.sourceInkData)))
+            }
+        }
+    }
+
+    func testModelEchoDoesNotReplaceUnreportedInkAndCancelledContactReleasesRender() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for manual in [true, false] {
+                let host = try await makeHost(style: style, manual: manual)
+                defer { host.close() }
+                let observer = host.ink.chordContact
+                let source = PKDrawing(strokes: [fStroke()])
+                observer.beginContact()
+                host.view.canvasViewDidBeginUsingTool(host.ink)
+                host.ink.delegate = nil
+                host.ink.drawing = source
+                host.view.chart.updatedAt = Date()
+                host.view.layoutIfNeeded()
+                assertSource(source, host.ink.drawing)
+                host.ink.delegate = host.view
+                host.view.canvasViewDrawingDidChange(host.ink)
+                observer.finishContact(cancelled: false)
+                XCTAssertEqual(host.view.chordInkPreparationDebugState["usingPencil"], "true")
+                host.view.canvasViewDidEndUsingTool(host.ink)
+                let ready = await eventually { host.view.chordPreviewState.draftChords.first?.previewText == "F" }
+                XCTAssertTrue(ready)
+                observer.beginContact()
+                XCTAssertNil(host.view.renderChordDraftAtomically(chart: host.view.chart,
+                    state: host.view.chordPreviewState))
+                observer.finishContact(cancelled: true)
+                XCTAssertEqual(host.view.chordInkPreparationDebugState["usingPencil"], "false")
+                assertSource(source, host.ink.drawing)
+                let done = await eventually {
+                    let state = host.view.chordPreviewState
+                    if manual {
+                        return host.view.renderChordDraftAtomically(chart: host.view.chart,
+                            state: state)?.canConsumeSource == true
+                    }
+                    return host.view.renderChordDraftAutomatically(chart: host.view.chart, state: state,
+                        now: Date().addingTimeInterval(10),
+                        lastInputAt: host.coordinator.automaticRenderReferenceAt) != nil
+                }
+                XCTAssertTrue(done, "A cancelled touch must not stall the earlier mark")
+                XCTAssertTrue(host.ink.drawing.strokes.isEmpty)
+            }
+        }
+    }
+
     func testRealPencilBeginRetainsCompletedAutomaticCensusInBothStyles() async throws {
         for style: ChartLayoutStyle in [.simpleChordSheet, .rhythmSectionSheet] {
             let host = try await makeHost(style: style)
