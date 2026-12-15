@@ -308,10 +308,11 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
     }
 
     private func matrixTimeline(_ host: Host, manual: Bool, ordinal: Int, began: Date, pending: Int) {
+        XCTAssertEqual(host.view.manualRenderWithPreview, manual, "Render mode changed at input \(ordinal)")
         let state = host.view.chordPreviewState
         let coordinator = host.view.chordDraftRenderCoordinator
         print("ONLINE_FLOW_WRITING_SAMPLE", "style", host.model.chart.layoutStyle.rawValue,
-            "manual", manual, "input", ordinal, "elapsed", Date().timeIntervalSince(began),
+            "manual", host.view.manualRenderWithPreview, "input", ordinal, "elapsed", Date().timeIntervalSince(began),
             "pendingOnline", pending, "events", events(host.model.chart).count,
             "currentCensus", host.view.hasCurrentAutomaticChordCensus,
             "chords", state.draftChords.map { "\($0.previewText ?? "nil"):\($0.isStale):\(String(describing: $0.recognitionDecision?.action))" },
@@ -539,10 +540,6 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
 
     private func mount(style: ChartLayoutStyle, manual: Bool,
                        provider: any OnlineChordInkRecognizing) async throws -> Host {
-        let defaults = IChartStorageNamespace.defaults
-        let key = ChordInkWorkflowSettings.manualRenderWithPreviewKey
-        let previous = defaults.object(forKey: key)
-        defaults.set(manual, forKey: key)
         var chart = Chart.draft(title: "Disposable online reader workflow", layoutStyle: style)
         chart.completeInitialSetup(title: chart.title, key: .cMajor,
             meter: .init(numerator: 4, denominator: 4), staffStyle: .fiveLine, startingMeasureCount: 1)
@@ -565,6 +562,15 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         let scene = try XCTUnwrap(activeScene)
+        // PencilKit's replica data can exceed the persistent defaults limit during
+        // a full suite. Set this fixture's mode in the process-only argument domain
+        // so a preferences reload cannot switch the editor midway through writing.
+        let defaults = IChartStorageNamespace.defaults
+        let domain = UserDefaults.argumentDomain
+        let previous = defaults.volatileDomain(forName: domain)
+        var arguments = previous
+        arguments[ChordInkWorkflowSettings.manualRenderWithPreviewKey] = manual
+        defaults.setVolatileDomain(arguments, forName: domain)
         let previousWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds
@@ -583,8 +589,7 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
             window.isHidden = true
             window.rootViewController = nil
             previousWindow?.makeKeyAndVisible()
-            if let previous { defaults.set(previous, forKey: key) }
-            else { defaults.removeObject(forKey: key) }
+            defaults.setVolatileDomain(previous, forName: domain)
             try? FileManager.default.removeItem(at: directory)
         }
         addTeardownBlock { @MainActor in close() }
