@@ -13,16 +13,17 @@ final class SimpleArticulationCanvasTests: XCTestCase {
         let initialLayout = layout(for: chart)
         let pageFrame = LeadSheetActiveInkScope.pageWritingFrame(for: initialLayout)
         let paperPoint = CGPoint(x: initialLayout.paperFrame.midX, y: initialLayout.paperFrame.maxY - 130)
-        let source = accent(at: CGPoint(x: paperPoint.x - pageFrame.minX - 12,
+        let raw = accent(at: CGPoint(x: paperPoint.x - pageFrame.minX - 12,
             y: paperPoint.y - pageFrame.minY - 7), seed: 10)
-        let neighbor = stroke([CGPoint(x: source.renderBounds.maxX + 90, y: source.renderBounds.minY + 25),
-            CGPoint(x: source.renderBounds.maxX + 103, y: source.renderBounds.minY + 40)], seed: 1)
+        let source = chartPenSource(raw)
+        let neighbor = stroke([CGPoint(x: raw.renderBounds.maxX + 90, y: raw.renderBounds.minY + 25),
+            CGPoint(x: raw.renderBounds.maxX + 103, y: raw.renderBounds.minY + 40)], seed: 1)
         chart.pageHandwrittenNotationData = PKDrawing(strokes: [neighbor]).dataRepresentation()
         chart.pageHandwrittenNotationCoordinateSpace = LeadSheetPersistentInkCoordinateSpacePolicy.pageCoordinateSpace(
             for: initialLayout, relativeTo: pageFrame)
         let fixture = try mount(chart)
         defer { fixture.window.isHidden = true }
-        let mark = try await convert([source], in: fixture, kind: .accent)
+        let mark = try await convert([raw], in: fixture, kind: .accent)
         XCTAssertNil(mark.attachment)
         XCTAssertNil(mark.sourceCoordinateSpace?.measureAnchors)
         assertInk(try PKDrawing(data: mark.sourceInkData), matches: PKDrawing(strokes: [source]))
@@ -132,9 +133,10 @@ final class SimpleArticulationCanvasTests: XCTestCase {
         let chord = try XCTUnwrap(initialLayout.systems.flatMap(\.measures).flatMap(\.chordLayouts).first)
         let caretOrigin = CGPoint(x: chord.frame.midX - pageFrame.minX - 9,
             y: chord.frame.minY - pageFrame.minY - 14)
-        let caret = stroke([(0, 14), (4.5, 7), (9, 0), (13.5, 6.5), (18, 13.4)].map {
+        let rawCaret = stroke([(0, 14), (4.5, 7), (9, 0), (13.5, 6.5), (18, 13.4)].map {
             CGPoint(x: caretOrigin.x + $0.0, y: caretOrigin.y + $0.1)
         }, seed: 30)
+        let caret = chartPenSource(rawCaret)
         XCTAssertEqual(FreeInkArticulationSourceInk.automaticCandidate(
             in: PKDrawing(strokes: [caret]), firstNewStrokeIndex: 0)?.kind, .marcato)
         let fixture = try mount(chart)
@@ -142,7 +144,8 @@ final class SimpleArticulationCanvasTests: XCTestCase {
         let unexpected = expectation(description: "Simple carets remain handwriting")
         unexpected.isInverted = true
         fixture.view.onFreeInkArticulationWillSave = { unexpected.fulfill() }
-        write([caret], in: fixture)
+        write([rawCaret], in: fixture)
+        assertInk(fixture.canvas.drawing, matches: PKDrawing(strokes: [caret]))
         await fulfillment(of: [unexpected], timeout: 1.15)
         fixture.view.onFreeInkArticulationWillSave = nil
         XCTAssertTrue(fixture.view.chart.freeInkArticulations.isEmpty)
@@ -155,6 +158,7 @@ final class SimpleArticulationCanvasTests: XCTestCase {
             y: emptyMeasure.staffFrame.midY - pageFrame.minY)
         let accentInk = accent(at: CGPoint(x: bareStaffPoint.x - 12, y: bareStaffPoint.y - 7), seed: 40)
         let mark = try await convert([accentInk], in: fixture, kind: .accent)
+        assertInk(try PKDrawing(data: mark.sourceInkData), matches: PKDrawing(strokes: [chartPenSource(accentInk)]))
         XCTAssertNil(mark.attachment)
         XCTAssertNil(mark.measureID)
         XCTAssertNotNil(mark.pagePoint)
@@ -207,7 +211,11 @@ final class SimpleArticulationCanvasTests: XCTestCase {
             notified = true
             converted.fulfill()
         }
-        write(fixture.canvas.drawing.strokes + newStrokes, in: fixture)
+        let previous = fixture.canvas.drawing.strokes
+        write(previous + newStrokes, in: fixture)
+        if newStrokes.count == 1, let stroke = newStrokes.first {
+            assertInk(fixture.canvas.drawing, matches: PKDrawing(strokes: previous + [chartPenSource(stroke)]))
+        }
         await fulfillment(of: [converted], timeout: 4)
         fixture.view.onChartChanged = nil
         let mark = try XCTUnwrap(fixture.view.chart.freeInkArticulations.last)
@@ -219,7 +227,27 @@ final class SimpleArticulationCanvasTests: XCTestCase {
         fixture.view.canvasViewDidBeginUsingTool(fixture.canvas)
         fixture.canvas.drawing = PKDrawing(strokes: strokes)
         fixture.view.canvasViewDrawingDidChange(fixture.canvas)
+        assertInk(fixture.canvas.drawing, matches: PKDrawing(strokes: strokes))
         fixture.view.canvasViewDidEndUsingTool(fixture.canvas)
+    }
+
+    // A single new contact gets its Chart Pen width at lift, before mark recognition.
+    // Take only the widths from the live nib. Re-encode the fixture's original
+    // positions, times and Pencil attributes once, just as PencilKit stores them.
+    private func chartPenSource(_ raw: PKStroke) -> PKStroke {
+        let contact = HandwritingContact(settings: .init())
+        for point in raw.path {
+            contact.append(point.location, at: point.timeOffset, force: point.force, fromPencilKit: true)
+        }
+        var source = raw
+        source.path = PKStrokePath(controlPoints: raw.path.enumerated().map { index, point in
+            let width = FreeInkNib.pointWidth(for: contact.width(at: index))
+            XCTAssertGreaterThan(width, point.size.width)
+            return PKStrokePoint(location: point.location, timeOffset: point.timeOffset,
+                size: CGSize(width: width, height: width), opacity: point.opacity, force: point.force,
+                azimuth: point.azimuth, altitude: point.altitude, secondaryScale: 1)
+        }, creationDate: raw.path.creationDate)
+        return source
     }
 
     private func accent(at point: CGPoint, seed: UInt32) -> PKStroke {
