@@ -20,11 +20,12 @@ final class ChordRecognitionProviderBoundaryTests: XCTestCase {
         for sourceURL in sourceURLs {
             var source = try String(contentsOf: sourceURL, encoding: .utf8)
             if sourceURL.lastPathComponent == "EditorView.swift" {
-                // These two text-cue instructions describe native text entry.
-                // Leave every other occurrence subject to the provider guard.
-                source = source
-                    .replacingOccurrences(of: #""Tap Add Text in Quick Actions, tap where the cue should start, then choose Above or Below. Choose Keyboard to type, or choose Scribble and tap the field with Apple Pencil before writing. Tap Add.""#, with: "")
-                    .replacingOccurrences(of: #""Choose Keyboard to type. Choose Scribble, then tap the field with Apple Pencil before writing.""#, with: "")
+                // Only the Add Text tour describes Scribble for native cue entry.
+                // Keep every other occurrence subject to the provider guard.
+                let cueInstruction = #""In Quick Actions, tap Add Text. Tap a spot and choose Above or Below. Type with Keyboard or tap the field to write with Scribble. Tap Add.""#
+                if let range = source.range(of: cueInstruction) {
+                    source.removeSubrange(range)
+                }
             }
             for forbiddenToken in forbiddenTokens where source.contains(forbiddenToken) {
                 violations.append("\(sourceURL.path): \(forbiddenToken)")
