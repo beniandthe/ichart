@@ -44,6 +44,7 @@ final class PaperOpeningBoundaryWorkflowTests: XCTestCase {
             }, "The current manual preview must contain both chords and closing bars")
             XCTAssertTrue(host.model.chart.measures.flatMap(\.chordEvents).isEmpty)
             assertSameInk(PKDrawing(strokes: source), host.ink.drawing)
+            XCTAssertTrue(host.view.manualRenderWithPreview, "The editor must stay in Manual through preview")
             try await activate(["Render Chords", "Review & Render"], in: host)
             assertTrue(await eventually(timeout: 5) {
                 host.model.chart.measures.flatMap(\.chordEvents).count == 2
@@ -111,10 +112,6 @@ final class PaperOpeningBoundaryWorkflowTests: XCTestCase {
     }
 
     private func mount(style: ChartLayoutStyle, manual: Bool) async throws -> Host {
-        let defaults = IChartStorageNamespace.defaults
-        let key = ChordInkWorkflowSettings.manualRenderWithPreviewKey
-        let previous = defaults.object(forKey: key)
-        defaults.set(manual, forKey: key)
         var chart = Chart.draft(title: "Disposable chord-first paper chart", layoutStyle: style)
         chart.completeInitialSetup(title: chart.title, key: .cMajor,
             meter: .init(numerator: 4, denominator: 4), staffStyle: .fiveLine, startingMeasureCount: 1)
@@ -130,6 +127,7 @@ final class PaperOpeningBoundaryWorkflowTests: XCTestCase {
         .environmentObject(IChartPDFLibraryStore(baseDirectory: directory.appendingPathComponent("PDF Library")))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
+        let restoreMode = EditorRenderModeFixture.install(manual: manual)
         let previousWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds
@@ -148,8 +146,7 @@ final class PaperOpeningBoundaryWorkflowTests: XCTestCase {
             window.isHidden = true
             window.rootViewController = nil
             previousWindow?.makeKeyAndVisible()
-            if let previous { defaults.set(previous, forKey: key) }
-            else { defaults.removeObject(forKey: key) }
+            restoreMode()
             try? FileManager.default.removeItem(at: directory)
         }
         addTeardownBlock { @MainActor in close() }

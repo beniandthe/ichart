@@ -562,15 +562,7 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         let scene = try XCTUnwrap(activeScene)
-        // PencilKit's replica data can exceed the persistent defaults limit during
-        // a full suite. Set this fixture's mode in the process-only argument domain
-        // so a preferences reload cannot switch the editor midway through writing.
-        let defaults = IChartStorageNamespace.defaults
-        let domain = UserDefaults.argumentDomain
-        let previous = defaults.volatileDomain(forName: domain)
-        var arguments = previous
-        arguments[ChordInkWorkflowSettings.manualRenderWithPreviewKey] = manual
-        defaults.setVolatileDomain(arguments, forName: domain)
+        let restoreMode = EditorRenderModeFixture.install(manual: manual)
         let previousWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds
@@ -589,7 +581,7 @@ final class OnlineChordInkEditorWorkflowTests: XCTestCase {
             window.isHidden = true
             window.rootViewController = nil
             previousWindow?.makeKeyAndVisible()
-            defaults.setVolatileDomain(previous, forName: domain)
+            restoreMode()
             try? FileManager.default.removeItem(at: directory)
         }
         addTeardownBlock { @MainActor in close() }
