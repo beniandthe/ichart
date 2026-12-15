@@ -33,7 +33,7 @@ final class LibraryFlowConfigurationTests: XCTestCase {
         let app = try String(contentsOf: root.appendingPathComponent("iChart/App/IChartApp.swift"))
         let views = try String(contentsOf: root.appendingPathComponent("iChart/Features/Library/SetlistsView.swift"))
         XCTAssertTrue(source.contains("case setlists"))
-        XCTAssertTrue(source.contains("case .setlists:\n            SetlistsView()"))
+        XCTAssertTrue(source.contains("case .setlists:\n            SetlistsView(onOpenProOptions:"))
         XCTAssertTrue(app.contains("IChartPDFSetlistStore.live()"))
         XCTAssertTrue(app.contains(".environmentObject(setlistStore)"))
         XCTAssertTrue(views.contains("pdfStore.items"))

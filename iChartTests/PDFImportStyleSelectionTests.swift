@@ -91,7 +91,7 @@ final class PDFImportStyleSelectionTests: XCTestCase {
             XCTAssertTrue(paragraphs.contains { $0.contains("Measures and chords keep their order")
                 && $0.contains("row wrapping") })
             XCTAssertTrue(paragraphs.contains { $0.contains("separate from the chord field") })
-            XCTAssertTrue(paragraphs.contains { $0.contains("editable repeats") })
+            XCTAssertTrue(paragraphs.contains { $0.contains("edit repeats with matching start and end signs") })
             let noteExplanation = paragraphs.first { $0.contains("Printed PDF notes and rhythms") }
             if style == .rhythmSectionSheet {
                 XCTAssertTrue(noteExplanation?.contains("are not imported") == true)

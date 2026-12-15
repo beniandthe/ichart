@@ -644,6 +644,31 @@ extension StylePreset: Identifiable {
         sheetDetailText(for: .simpleChordSheet)
     }
 
+    /// Access applies to new choices only. Rendering and export always use the saved style.
+    func requiresPro(for layoutStyle: ChartLayoutStyle) -> Bool {
+        switch layoutStyle {
+        case .simpleChordSheet, .leadSheet:
+            return self != .cleanStudio && self != .plainWhite
+        case .rhythmSectionSheet:
+            // Older rhythm charts may store the original plain White variant.
+            return self != .rehearsalDraft && self != .plainWhite
+        }
+    }
+
+    static func basicDefault(for layoutStyle: ChartLayoutStyle) -> StylePreset {
+        layoutStyle == .rhythmSectionSheet ? .rehearsalDraft : .cleanStudio
+    }
+
+    func canUseForSetup(of chart: Chart, premiumStyleAccess: Bool) -> Bool {
+        premiumStyleAccess || !requiresPro(for: chart.layoutStyle)
+            || (chart.hasCompletedInitialSetup && chart.stylePreset == self)
+    }
+
+    /// Both rhythm White variants share a single row. Leave the saved variant intact.
+    func selectedSheetRow(for layoutStyle: ChartLayoutStyle) -> StylePreset {
+        layoutStyle == .rhythmSectionSheet && self == .plainWhite ? .rehearsalDraft : self
+    }
+
     static func sheetPresets(for layoutStyle: ChartLayoutStyle) -> [StylePreset] {
         switch layoutStyle {
         case .simpleChordSheet, .leadSheet:

@@ -142,25 +142,63 @@ final class RenderedEditTargetProvidersTests: XCTestCase {
             "Direct movement must not give every unselected chord the selected movement halo")
     }
 
-    func testSelectedControlCannotConsumeAnotherVisibleChordBody() throws {
-        let fixture = pageFixture(chordFrame: CGRect(x: 130, y: 128, width: 20, height: 28))
-        let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: fixture.chordLayout)
-        let point = CGPoint(x: controls.delete.midX, y: controls.delete.midY)
-        let neighborID = UUID()
-        let neighbor = LeadSheetChordLayout(id: neighborID, text: "G",
-            frame: CGRect(x: point.x - 8, y: point.y - 12, width: 16, height: 24),
-            snapGuideTarget: CGPoint(x: point.x, y: 178))
-        var page = fixture.pageLayout
-        page.systems[0].measures[0].chordLayouts.append(neighbor)
-        let context = RenderedEditContext(pageLayout: page,
-            selection: RenderedEditSelectionState(selectedObjectID: .chord(fixture.chordID)),
-            allowsUnselectedChordMove: true)
-        let router = RenderedEditRouter(providers: [ChordRenderedEditHitTargetProvider()])
+    func testSelectedChordXOwnsOnlyItsPaintedCircleOverAnotherChordInBothStyles() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for scale: CGFloat in [0.5, 1, 2.5] {
+                let fixture = pageFixture(chordFrame: CGRect(x: 130, y: 220, width: 20, height: 28))
+                let controls = LeadSheetChordEditOverlayGeometry.controlFrames(for: fixture.chordLayout,
+                    in: fixture.pageLayout, screenPointsPerDisplayedPoint: scale)
+                let center = CGPoint(x: controls.delete.midX, y: controls.delete.midY)
+                let neighbor = LeadSheetChordLayout(id: UUID(), text: "G",
+                    frame: controls.delete.insetBy(dx: -5 / scale, dy: -5 / scale), snapGuideTarget: center)
+                var page = fixture.pageLayout
+                page.systems[0].measures[0].chordLayouts.append(neighbor)
+                var context = RenderedEditContext(pageLayout: page, layoutStyle: style,
+                    screenPointsPerDisplayedPoint: scale, allowsUnselectedChordMove: true)
+                let router = RenderedEditRouter()
+                XCTAssertEqual(router.tapTarget(at: center, in: context)?.objectID, .chord(neighbor.id))
+                XCTAssertEqual(router.dragTarget(at: center, in: context)?.objectID, .chord(neighbor.id))
 
-        XCTAssertEqual(router.tapTarget(at: point, in: context)?.objectID, .chord(neighborID))
-        XCTAssertEqual(router.tapTarget(at: point, in: context)?.action, .select)
-        XCTAssertEqual(router.dragTarget(at: point, in: context)?.objectID, .chord(neighborID))
-        XCTAssertEqual(router.dragTarget(at: point, in: context)?.action, .move)
+                context.selection.select(.chord(fixture.chordID))
+                for point in [center, CGPoint(x: center.x + 8 / scale, y: center.y)] {
+                    let tap = try XCTUnwrap(router.tapTarget(at: point, in: context))
+                    XCTAssertEqual(tap.objectID, .chord(fixture.chordID))
+                    XCTAssertEqual(tap.action, .delete)
+                    XCTAssertTrue(tap.requiresSelection)
+                    XCTAssertNil(router.dragTarget(at: point, in: context))
+                    let hit = LeadSheetChordEditOverlayGeometry.hitTarget(at: point, in: page,
+                        selectedChordID: fixture.chordID, screenPointsPerDisplayedPoint: scale)
+                    XCTAssertEqual(hit?.chordID, fixture.chordID)
+                    XCTAssertEqual(hit?.action, .delete)
+                    XCTAssertNil(LeadSheetChordEditOverlayGeometry.moveHitTarget(at: point, in: page,
+                        selectedChordID: fixture.chordID, screenPointsPerDisplayedPoint: scale))
+                }
+
+                // The corner of the bounding square and the larger invisible
+                // tap padding belong to the visible chord underneath.
+                let corner = CGPoint(x: center.x + 8 / scale, y: center.y + 8 / scale)
+                XCTAssertTrue(controls.delete.contains(corner))
+                for point in [corner, CGPoint(x: center.x + 11 / scale, y: center.y)] {
+                    XCTAssertTrue(neighbor.frame.contains(point))
+                    let tap = try XCTUnwrap(router.tapTarget(at: point, in: context))
+                    XCTAssertEqual(tap.objectID, .chord(neighbor.id))
+                    XCTAssertEqual(tap.action, .select)
+                    let drag = try XCTUnwrap(router.dragTarget(at: point, in: context))
+                    XCTAssertEqual(drag.objectID, .chord(neighbor.id))
+                    XCTAssertEqual(drag.action, .move)
+                    XCTAssertNil(LeadSheetChordEditOverlayGeometry.selectedDeleteHitTarget(at: point, in: page,
+                        selectedChordID: fixture.chordID, screenPointsPerDisplayedPoint: scale))
+                }
+                var intent = RenderedEditTapIntent()
+                intent.begin(target: router.tapTarget(at: corner, in: context), startLocation: corner,
+                    screenPointsPerDisplayedPoint: scale)
+                let edge = CGPoint(x: center.x + 6 / scale, y: center.y + 6 / scale)
+                let end = try XCTUnwrap(router.tapTarget(at: edge, in: context))
+                XCTAssertEqual(end.action, .delete)
+                XCTAssertNil(intent.resolvedTarget(at: end, endLocation: edge),
+                    "A slight drift from the neighboring chord onto the X cannot acquire delete intent")
+            }
+        }
     }
 
     func testUnselectedChordBodyCannotStartMove() {

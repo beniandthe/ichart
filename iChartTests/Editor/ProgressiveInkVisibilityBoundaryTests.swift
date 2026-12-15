@@ -155,7 +155,7 @@ private struct ProgressiveInkBoundaryHarness: View {
     var body: some View {
         LeadSheetCanvasHostView(chart: $model.chart,
             selectedMeasureID: .constant(nil), selectedNoteSelection: .constant(nil),
-            selectedChordID: .constant(nil), selectedCommittedBarlineMeasureID: .constant(nil),
+            selectedChordID: .constant(nil), selectedCommittedBarline: .constant(nil),
             selectedCueTextID: .constant(nil), selectedRoadmapMarkerID: .constant(nil),
             interactionMode: .chordEntry, inkToolMode: .write,
             documentSize: CGSize(width: 932, height: 1_400), recognizesChordInk: false,

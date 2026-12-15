@@ -536,7 +536,7 @@ struct EditorView: View {
     @State private var selectedMeasureID: UUID?
     @State private var selectedNoteSelection: LeadSheetNoteSelection?
     @State private var selectedChordID: UUID?
-    @State private var selectedCommittedBarlineMeasureID: UUID?
+    @State private var selectedCommittedBarline: CommittedBarlineSelection?
     @State private var selectedCueTextID: UUID?
     @State private var selectedRoadmapMarkerID: UUID?
     @State private var selectedEndingSpanID: UUID?
@@ -784,6 +784,7 @@ struct EditorView: View {
         .sheet(isPresented: $showingSetupSheet) {
             ChartSetupSheetView(
                 chart: $chart,
+                premiumStyleAccess: { store.canUse(.sheetStyles) },
                 isCreateActionHighlighted: editorGuidedTourStep == .setup,
                 showsCreateTourBanner: editorGuidedTourStep == .setup,
                 onSkipTour: finishEditorGuidedTour,
@@ -799,11 +800,11 @@ struct EditorView: View {
         }
         .sheet(isPresented: $showingTypographySheet) {
             ChartTypographySheetView(chart: $chart,
-                premiumFontAccess: { store.entitlements.canUsePremiumFonts })
+                premiumFontAccess: { store.featureEntitlements.canUsePremiumFonts })
         }
         .sheet(isPresented: $showingNotationReadabilitySheet) {
             ChartAppearanceSheetView(chart: $chart, panel: .engraving,
-                premiumFontAccess: { store.entitlements.canUsePremiumFonts })
+                premiumFontAccess: { store.featureEntitlements.canUsePremiumFonts })
         }
         .fullScreenCover(isPresented: $showingCustomSystemSpacingPreview) {
             CustomSystemSpacingPreviewSheet(chart: chart) { draft in
@@ -1492,7 +1493,7 @@ struct EditorView: View {
             }
         }
         .animation(.easeOut(duration: 0.16), value: selectedChordID)
-        .animation(.easeOut(duration: 0.16), value: selectedCommittedBarlineMeasureID)
+        .animation(.easeOut(duration: 0.16), value: selectedCommittedBarline)
         .animation(.easeOut(duration: 0.16), value: selectedMeasureID)
         .animation(.easeOut(duration: 0.16), value: selectedCueTextID)
         .animation(.easeOut(duration: 0.16), value: selectedRoadmapMarkerID)
@@ -1509,7 +1510,7 @@ struct EditorView: View {
 
     private var hasSelectedRenderedObject: Bool {
         selectedChord != nil
-            || selectedCommittedBarlineMeasureID != nil
+            || selectedCommittedBarline != nil
             || selectedCueText != nil
             || selectedRoadmapMarker != nil
             || selectedEndingSpan != nil
@@ -1594,7 +1595,7 @@ struct EditorView: View {
                 entry("document-settings-style", "Page Style", value: chart.stylePreset.sheetDisplayText(for: chart.layoutStyle),
                     detail: "Choose the paper surface for this chart.", image: "paintpalette"),
                 entry("document-settings-fonts", "Fonts", value: chart.notationFont.displayText,
-                    detail: "Choose the text, chord and notation fonts. Pro fonts show their access requirements.", image: "textformat"),
+                    detail: "Choose fonts for chords, text and notation.", image: "textformat"),
                 entry("document-settings-engraving", "Notation Size & Weight", value: chart.engravingPreset.displayText,
                     detail: "Compare symbol size, line weight, repeat marks and horizontal spacing in the preview.", image: "slider.horizontal.3"),
                 entry("document-settings-spacing", "System Spacing",
@@ -1635,7 +1636,7 @@ struct EditorView: View {
             }
         case .pageStyle:
             ChartAppearanceSheetView(chart: $chart, panel: .documentStyle,
-                premiumFontAccess: { store.entitlements.canUsePremiumFonts })
+                premiumStyleAccess: { store.canUse(.sheetStyles) })
         case .measureNumbers:
             ChartMeasureNumberSettingsSheetView(chart: $chart, onClose: { chartSettingsPanel = nil })
         }
@@ -2159,13 +2160,27 @@ struct EditorView: View {
     }
 
     private var freeInkPenSettingsButton: some View {
-        activeToolButton(title: "Pen Settings", systemImage: nil, usesPictographs: false) {
+        let unlocked = store.canUse(.penSettings)
+        return IChartTapFeedbackButton(isRaised: true) {
             showingFreeInkPenSettings = true
+        } label: {
+            HStack(spacing: 6) {
+                Text("Pen Settings")
+                    .foregroundStyle(unlocked ? Color.primary : Color.secondary)
+                if !unlocked { ProFeatureBadge() }
+            }
+            .font(.caption.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: EditorCommandLayoutPolicy.minimumTapTarget)
+            .contentShape(Rectangle())
         }
-        .accessibilityHint("Try a pen on the practice staff. Done saves it for new Free Ink strokes.")
+        .accessibilityLabel("Pen Settings")
+        .accessibilityValue(unlocked ? "" : "Pro feature")
+        .accessibilityHint(unlocked ? "Try a pen on the practice staff. Done saves it for new Free Ink strokes." : "View Pro options.")
         .accessibilityIdentifier("editor-free-ink-pen-settings")
         .sheet(isPresented: $showingFreeInkPenSettings) {
-            FreeInkPenSettingsView(settings: penPreferences.value) { penPreferences.value = $0 }
+            FreeInkPenSettingsSheet()
         }
     }
 
@@ -2286,7 +2301,16 @@ struct EditorView: View {
                         isDestructive: true,
                         action: deleteSelectedChord
                     )
-                } else if selectedCommittedBarlineMeasureID != nil {
+                } else if let selection = selectedCommittedBarline, selection.doubleEdge != nil {
+                    activeToolButton(
+                        title: "Make Single",
+                        systemImage: nil,
+                        isDisabled: !selection.isValid(in: chart),
+                        usesPictographs: false,
+                        action: { makeSelectedBarlineSingle(selection) }
+                    )
+                    .accessibilityHint("Replace the double barline with a single barline and keep the measures.")
+                } else if selectedCommittedBarline != nil {
                     activeToolButton(
                         title: "Delete",
                         systemImage: "trash",
@@ -2392,8 +2416,12 @@ struct EditorView: View {
                 }
             }
             .frame(maxWidth: 160, alignment: .leading)
-        } else if selectedCommittedBarlineMeasureID != nil {
-            EditorPictographLabel(title: "Barline", pictograph: .barline)
+        } else if let selectedCommittedBarline {
+            if selectedCommittedBarline.doubleEdge != nil {
+                Text("Double barline").font(.headline)
+            } else {
+                EditorPictographLabel(title: "Barline", pictograph: .barline)
+            }
         } else if selectedCueText != nil {
             EditorPictographLabel(title: "Text", pictograph: .text)
         } else if selectedRoadmapMarker != nil {
@@ -3149,13 +3177,13 @@ struct EditorView: View {
             selectedMeasureID: $selectedMeasureID,
             selectedNoteSelection: $selectedNoteSelection,
             selectedChordID: $selectedChordID,
-            selectedCommittedBarlineMeasureID: $selectedCommittedBarlineMeasureID,
+            selectedCommittedBarline: $selectedCommittedBarline,
             selectedCueTextID: $selectedCueTextID,
             selectedRoadmapMarkerID: $selectedRoadmapMarkerID,
             selectedEndingSpanID: $selectedEndingSpanID,
             interactionMode: canvasMode,
             inkToolMode: inkToolMode,
-            freeInkPenSettings: penPreferences.value,
+            freeInkPenSettings: penPreferences.value.forNewStrokes(using: store.featureEntitlements),
             documentSize: documentSize,
             isInteractionSuspended: isPresentingEditorPanel,
             recognizesChordInk: recognizesChordInk,
@@ -3479,7 +3507,7 @@ struct EditorView: View {
     }
 
     private var personalPDFExportContext: ChartPDFExportContext {
-        .personalChart(entitlements: store.entitlements)
+        .personalChart(entitlements: store.featureEntitlements)
     }
 
     private func handleExportTapped() {
@@ -3647,11 +3675,8 @@ struct EditorView: View {
     }
 
     private var canDeleteSelectedCommittedChordBarline: Bool {
-        guard let selectedCommittedBarlineMeasureID else {
-            return false
-        }
-
-        return chart.canDeleteCommittedChordBarline(after: selectedCommittedBarlineMeasureID)
+        guard let selectedCommittedBarline, selectedCommittedBarline.doubleEdge == nil else { return false }
+        return selectedCommittedBarline.isValid(in: chart)
     }
 
     private var sourceMeasureWidthsForStructuralEdit: [UUID: Double] {
@@ -4566,23 +4591,31 @@ struct EditorView: View {
         chart = updatedChart
 
         self.selectedChordID = nil
-        selectedCommittedBarlineMeasureID = nil
+        selectedCommittedBarline = nil
         selectedMeasureID = sourceMeasureID ?? selectedMeasureID
         canvasMode = .browse
     }
 
+    private func makeSelectedBarlineSingle(_ selection: CommittedBarlineSelection) {
+        guard selection == selectedCommittedBarline, let edge = selection.doubleEdge else { return }
+        var updatedChart = chart
+        guard updatedChart.makeBarlineSingle(measureID: selection.measureID, edge: edge) else { return }
+        selectedCommittedBarline = nil
+        chart = updatedChart
+    }
+
     private func deleteSelectedCommittedChordBarline() {
+        guard let selection = selectedCommittedBarline, selection.doubleEdge == nil else { return }
         var updatedChart = chartPreservingVisibleSimpleArticulations()
-        guard let selectedCommittedBarlineMeasureID,
-              updatedChart.deleteCommittedChordBarline(after: selectedCommittedBarlineMeasureID,
+        guard updatedChart.deleteCommittedChordBarline(after: selection.measureID,
                 sourceMeasureWidths: sourceMeasureWidthsForStructuralEdit) else {
-            self.selectedCommittedBarlineMeasureID = nil
+            self.selectedCommittedBarline = nil
             return
         }
         chart = updatedChart
 
-        selectedMeasureID = selectedCommittedBarlineMeasureID
-        self.selectedCommittedBarlineMeasureID = nil
+        selectedMeasureID = selection.measureID
+        self.selectedCommittedBarline = nil
         selectedChordID = nil
         selectedCueTextID = nil
         selectedRoadmapMarkerID = nil
@@ -4617,7 +4650,7 @@ struct EditorView: View {
 
     private func clearSelectedCanvasObjectIDs() {
         selectedChordID = nil
-        selectedCommittedBarlineMeasureID = nil
+        selectedCommittedBarline = nil
         selectedCueTextID = nil
         selectedRoadmapMarkerID = nil
         selectedEndingSpanID = nil
@@ -4712,7 +4745,7 @@ struct EditorView: View {
     @discardableResult
     private func clearRenderedRhythm(in measureID: UUID) -> Bool {
         guard isDedicatedRhythmToolAvailable else {
-            noteEditErrorMessage = "Use Free Ink for page-level handwritten rhythm notes in this version."
+            noteEditErrorMessage = "Use Free Ink to write rhythm notes on the page."
             showingNoteEditError = true
             return false
         }
@@ -4805,7 +4838,7 @@ struct EditorView: View {
         }
 
         selectedChordID = chordID
-        selectedCommittedBarlineMeasureID = nil
+        selectedCommittedBarline = nil
         selectedCueTextID = nil
         selectedRoadmapMarkerID = nil
         selectedEndingSpanID = nil
@@ -4828,7 +4861,7 @@ struct EditorView: View {
 
         let shouldStayInBrowse = canvasMode == .browse
         selectedChordID = nil
-        selectedCommittedBarlineMeasureID = nil
+        selectedCommittedBarline = nil
         selectedCueTextID = cueTextID
         selectedRoadmapMarkerID = nil
         selectedEndingSpanID = nil
@@ -4849,7 +4882,7 @@ struct EditorView: View {
         }
 
         selectedChordID = nil
-        selectedCommittedBarlineMeasureID = nil
+        selectedCommittedBarline = nil
         selectedRoadmapMarkerID = roadmapMarkerID
         selectedEndingSpanID = nil
         selectedCueTextID = nil
@@ -6897,7 +6930,7 @@ struct EditorView: View {
         case .unsupportedRhythmValue:
             return "Choose a single rhythm or rest value."
         case .invalidMeterFit(let status):
-            return "That replacement would make the measure \(noteEditStatusDescription(status)). Choose a value with the same duration for now, or adjust the surrounding rhythms first."
+            return "That replacement would make the measure \(noteEditStatusDescription(status)). Choose the same duration or adjust the surrounding rhythms first."
         }
     }
 

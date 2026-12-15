@@ -34,16 +34,16 @@ final class PDFImportedCueGuidanceTests: XCTestCase {
     }
 
     func testImportDetailsDescribeOnlyTheRetainedKindsPresent() {
-        let repeats = "Matched opening and closing repeats are retained as editable repeats."
-        let captions = "Imported instructions stay with their measure when saved. Repeat counts and form captions are kept as text, separate from the chord field."
+        let repeats = "You can edit repeats with matching start and end signs."
+        let captions = "Instructions, repeat counts and section names stay with their measure as text, separate from the chord field."
         for hasCues in [false, true] {
             for hasRepeatRanges in [false, true] {
                 let paragraphs = PDFImportedCueReviewPresentation.importDetails(
                     hasCues: hasCues, hasRepeatRanges: hasRepeatRanges)
                 XCTAssertEqual(paragraphs.contains(repeats), hasRepeatRanges)
                 XCTAssertEqual(paragraphs.contains(captions), hasCues)
-                XCTAssertTrue(paragraphs.contains { $0.contains("Compare navigation, chord timing")
-                    && $0.contains("Original PDF") })
+                XCTAssertTrue(paragraphs.contains { $0.contains("Compare every measure with Original PDF")
+                    && $0.contains("including unmarked ones") && $0.contains("timing and repeats") })
                 XCTAssertTrue(paragraphs.contains { $0.contains("Cancel discards review edits")
                     && $0.contains("keeps the saved PDF unchanged") })
             }
@@ -54,15 +54,13 @@ final class PDFImportedCueGuidanceTests: XCTestCase {
         for style in ChartLayoutStyle.v1NewChartOptions {
             let paragraphs = PDFImportedCueReviewPresentation.importDetails(layoutStyle: style,
                 hasCues: false, hasRepeatRanges: false)
-            XCTAssertTrue(paragraphs.contains { $0.contains("use the available measure space")
-                && $0.contains("narrow only if needed")
-                && $0.contains("height stays unchanged")
-                && $0.contains("Manual chord width choices take priority") })
-            XCTAssertTrue(paragraphs.contains { $0.hasPrefix("New PDF conversion rows use the available width before chords are narrowed.")
-                && $0.contains("Reset Width restores automatic fitting at the chosen position") })
-            XCTAssertTrue(paragraphs.first?.contains("in 4/4 with chord changes evenly spaced in time within each measure") == true)
-            XCTAssertTrue(paragraphs.contains { $0.contains("Unread or invalid cells")
-                && $0.contains("stay empty in the preview until corrected")
+            XCTAssertTrue(paragraphs.contains { $0.contains("uses the full row before narrowing crowded chords")
+                && $0.contains("height stays the same")
+                && $0.contains("width changes override automatic fitting") })
+            XCTAssertTrue(paragraphs.contains { $0.contains("Reset Width restores automatic fitting without moving the chord") })
+            XCTAssertTrue(paragraphs.first?.contains("uses 4/4. Chord changes are evenly spaced within each measure") == true)
+            XCTAssertTrue(paragraphs.contains { $0.contains("the preview leaves the measure blank")
+                && $0.contains("Tap it to correct the text")
                 && $0.contains("A spacing warning keeps valid chords and does not block saving") })
             XCTAssertTrue(paragraphs.contains(PDFChartReviewPreview.importedFitNeedsMoreSpaceMessage))
             XCTAssertTrue(PDFImportedCueReviewPresentation.overview(hasCues: false)
@@ -74,12 +72,15 @@ final class PDFImportedCueGuidanceTests: XCTestCase {
         let section = try XCTUnwrap(IChartHelpArticleSection.sections(for: .howTo)
             .first { $0.id == "pdf-import" })
         let instructions = section.bullets.joined(separator: "\n")
-        XCTAssertTrue(instructions.contains("unambiguous opening and closing repeat pair"))
-        XCTAssertTrue(instructions.contains("retains an editable repeat range"))
-        XCTAssertTrue(instructions.contains("stay attached to their measures as text, separate from the chord field"))
-        XCTAssertTrue(instructions.contains("check navigation, chord timing"))
+        XCTAssertTrue(instructions.contains("edit repeats with matching start and end signs"))
+        XCTAssertTrue(instructions.contains("repeat counts and section names stay with their measure as text, separate from the chord field"))
+        XCTAssertTrue(instructions.contains("Compare every measure with Original PDF"))
+        XCTAssertTrue(instructions.contains("slash chords, timing and repeats"))
+        XCTAssertTrue(instructions.contains("Enter up to four chords separated by spaces"))
+        XCTAssertTrue(instructions.contains("Cancel discards your review edits and keeps the saved PDF"))
+        XCTAssertTrue(instructions.contains("A spacing warning still lets you save"))
         XCTAssertTrue(instructions.contains("Bbmaj7 Bm(maj7)"))
-        XCTAssertTrue(instructions.contains("New PDF conversion rows use the available width before chords are narrowed."))
+        XCTAssertTrue(instructions.contains("iChart uses the full row before narrowing crowded chords."))
         XCTAssertTrue(instructions.contains("Manual chord width choices take priority."))
         XCTAssertTrue(instructions.contains("Conversion uses 4/4 with chord changes evenly spaced in time."))
         XCTAssertTrue(instructions.contains("the original file stays where it is"))

@@ -35,9 +35,9 @@ struct AddPDFToSetlistSheet: View {
                             .foregroundStyle(IChartTourStyle.orange)
                             .accessibilityHidden(true)
                         Text("Choose a setlist").font(.headline)
-                        Text("Tap a setlist to add \(pdfItemIDs.count == 1 ? "this PDF" : "these PDFs") at the end, or open New Setlist, name it, then tap Create & Add PDFs.")
+                        Text("Tap a setlist to add \(pdfItemIDs.count == 1 ? "this PDF" : "these PDFs") at the end, or choose New Setlist.")
                             .foregroundStyle(.secondary)
-                        Text("The PDFs stay in your library. Open Setlists to read or reorder the songs.")
+                        Text("Your PDFs stay in the library. Reorder songs in Setlists.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     .multilineTextAlignment(.center)
@@ -57,7 +57,7 @@ struct AddPDFToSetlistSheet: View {
                 } else if !canAdd {
                     Section {
                         Label("A PDF is no longer available", systemImage: "exclamationmark.triangle")
-                        Text("Tap Cancel, then choose an available PDF from PDFs.")
+                        Text("Tap Cancel and select another PDF.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -93,7 +93,7 @@ struct AddPDFToSetlistSheet: View {
                 Section("Existing Setlists") {
                     if targets.isEmpty {
                         Text(setlistStore.setlists.isEmpty
-                            ? "Open New Setlist above, enter a name, then tap Create & Add PDFs."
+                            ? "In New Setlist, enter a name and tap Create & Add PDFs."
                             : "No matching setlists. Clear the search or open New Setlist.")
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)

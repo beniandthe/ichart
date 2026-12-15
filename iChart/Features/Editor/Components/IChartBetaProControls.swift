@@ -32,6 +32,18 @@ struct IChartPlanAccessPresentation: Equatable {
     var betaPresentationOverride: Bool? = nil
     var canUseHostedAccountFeatures = true
 
+    #if DEBUG
+    var isBasicPreview = false
+
+    func previewingBasic(_ enabled: Bool) -> Self {
+        guard enabled else { return self }
+        // Show Basic guidance and locked controls without changing account observers.
+        return Self(accessPolicy: .paidSubscription, isAccessChecking: false,
+                    canOfferPaidPurchases: false, accessStatusMessage: nil,
+                    canUseHostedAccountFeatures: canUseHostedAccountFeatures, isBasicPreview: true)
+    }
+    #endif
+
     static func fixed(_ policy: IChartProductAccessPolicy) -> Self {
         Self(accessPolicy: policy, isAccessChecking: false,
              canOfferPaidPurchases: IChartProductAccessPolicy.current.offersPaidPurchases,

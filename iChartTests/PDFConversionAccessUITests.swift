@@ -7,6 +7,33 @@ import XCTest
 
 @MainActor
 final class PDFConversionAccessUITests: XCTestCase {
+    func testLockedConversionShowsProOptionsWithoutStartingReviewOrSaving() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let exported = try fixturePDF(in: root)
+        let access = PDFConversionAccessModel()
+        let store = ChartLibraryStore(charts: [], entitlements: AppEntitlements(
+            activePlan: .free, accessPolicy: .paidSubscription))
+        let host = UIHostingController(rootView: PDFConversionPreviewHarness(exported: exported, access: access,
+            requiresPro: true)
+            .environmentObject(store)
+            .environmentObject(IChartStoreKitSubscriptionStore.live())
+            .environment(\.accessibilityEnabled, true))
+        let window = try mount(host)
+        defer { close(window) }
+        let conversion = try await node(identifier: "pdf.preview.create-editable-chart", in: window,
+                                        buttonsOnly: true, enabled: true)
+        assertVisible(conversion, in: window)
+        try activate(conversion)
+        _ = try await node(label: EntitledFeature.editablePDF.upgradeMessage, in: window)
+        XCTAssertEqual(access.saveAttempts, 0)
+        XCTAssertTrue(store.charts.isEmpty)
+        XCTAssertFalse(try NativeAccessibilityLookup.nodes(in: window).contains {
+            $0.element.accessibilityLabel == "Save as New Chart"
+        })
+    }
+
     func testBasicPersonalPDFRemainsReadableAndShareableWhileConversionIsDisabled() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -78,8 +105,8 @@ final class PDFConversionAccessUITests: XCTestCase {
 
         access.unavailableMessage = "Create Editable Chart requires Pro. Your saved PDFs stay available."
         let blockedSave = try await node(identifier: "pdf.editable-chart.save", in: window, buttonsOnly: true, enabled: false)
-        let guidance = try await node(label: "\(try XCTUnwrap(access.unavailableMessage)) Your review is kept here while this screen stays open.", in: window)
-        XCTAssertTrue(guidance.element.accessibilityLabel?.contains("Your review is kept here") == true)
+        let guidance = try await node(label: "\(try XCTUnwrap(access.unavailableMessage)) Keep this screen open to preserve your edits.", in: window)
+        XCTAssertTrue(guidance.element.accessibilityLabel?.contains("Keep this screen open to preserve your edits.") == true)
         let blockedInput = try await measureField(in: window)
         XCTAssertEqual(blockedInput.text, "Ebmaj7",
             "A plan change must retain the correction already entered in this review")
@@ -120,7 +147,7 @@ final class PDFConversionAccessUITests: XCTestCase {
         try activate(try await node(identifier: "pdf.preview.create-editable-chart", in: window, buttonsOnly: true))
         try activate(try await node(identifier: "pdf.editable-chart.save", in: window, buttonsOnly: true, enabled: true))
         let error = try await node(identifier: "pdf.editable-chart.save-error", in: window)
-        XCTAssertTrue(error.element.accessibilityLabel?.contains("Your edits stay in this review") == true)
+        XCTAssertTrue(error.element.accessibilityLabel?.contains("Keep this review open and tap Save as New Chart again.") == true)
         XCTAssertEqual(access.saveAttempts, 1)
         XCTAssertTrue(access.savedCharts.isEmpty)
         XCTAssertEqual(access.reviewDismissals, 0, "A failed save must keep the review open for correction or retry")
@@ -276,10 +303,12 @@ private final class PDFConversionAccessModel: ObservableObject {
 private struct PDFConversionPreviewHarness: View {
     let exported: ExportedPDF
     @ObservedObject var access: PDFConversionAccessModel
+    var requiresPro = false
 
     var body: some View {
         PDFExportPreviewView(exportedPDF: exported, source: .personalImport,
             pdfItemID: access.sourceID, editableChartConversionUnavailableMessage: access.unavailableMessage,
+            conversionRequiresPro: requiresPro,
             onSaveEditableChart: { chart in
                 access.saveAttempts += 1
                 guard access.saveSucceeds else { return false }

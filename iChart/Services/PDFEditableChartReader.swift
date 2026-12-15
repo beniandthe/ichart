@@ -14,11 +14,11 @@ enum PDFEditableChartReadError: LocalizedError, Equatable {
         case .unavailable:
             "This PDF cannot be opened for conversion."
         case .noSelectableText:
-            "This PDF has no selectable text. Use a printed chord chart saved as a text PDF."
+            "This PDF has no selectable text. Choose a PDF where you can select the chord names."
         case .noSelectableTextOnPage(let page):
-            "PDF page \(page) has no selectable text. Try a text PDF with selectable chords on every page. Your original PDF is unchanged."
+            "Page \(page) has no selectable text. Choose a PDF with selectable chords on every page. Your original PDF is unchanged."
         case .unsupportedStaffPage(let page):
-            "iChart couldn't find complete measure rows on PDF page \(page). Try a text PDF with clear measure dividers and one column of music. Your original PDF is unchanged."
+            "iChart couldn’t find complete rows on page \(page). Try a single column of music with clear barlines. Your original PDF is unchanged."
         case .noStaffChords:
             "iChart found the measures but couldn't find chord labels."
         }

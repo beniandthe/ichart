@@ -5,6 +5,7 @@ import SwiftUI
 /// cancelling never inserts a draft into the real library.
 struct NewChartCreationView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: ChartLibraryStore
     let onSkipTour: () -> Void
     let onCreate: (Chart) -> Bool
 
@@ -31,6 +32,7 @@ struct NewChartCreationView: View {
             if showingSetup {
                 ChartSetupSheetView(
                     chart: $stagedChart,
+                    premiumStyleAccess: { store.canUse(.sheetStyles) },
                     isCreateActionHighlighted: highlightsSimpleLayout
                         && stagedChart.layoutStyle == .simpleChordSheet,
                     showsCreateTourBanner: highlightsSimpleLayout
@@ -69,7 +71,7 @@ struct NewChartCreationView: View {
                             .fill(IChartTourStyle.orange)
                             .frame(width: 40, height: 3)
                             .accessibilityHidden(true)
-                        Text("Pick the example that fits your chart. Next, choose its setup. Nothing is saved until Create Blank Page.")
+                        Text("Tap a layout to set up your chart. You can change it until you tap Create Blank Page.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -141,7 +143,7 @@ struct NewChartCreationView: View {
         }
         .buttonStyle(.iChartTapFeedback)
         .accessibilityLabel(layoutStyle.displayText)
-        .accessibilityHint(layoutStyle.detailText + " Opens setup. No chart is saved yet.")
+        .accessibilityHint(layoutStyle.detailText + " Opens setup without saving a chart.")
         .accessibilityIdentifier("new-chart-layout-\(layoutStyle.rawValue)")
         .tourActionHighlight(isActive: isTourTarget, cornerRadius: 12, tint: .blue)
     }

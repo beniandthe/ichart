@@ -10,6 +10,83 @@ final class LocalChartDowngradeAccessTests: XCTestCase {
         func saveSnapshot(_ snapshot: ChartLibrarySnapshot) throws { snapshots.append(snapshot) }
     }
 
+    #if DEBUG
+    func testBasicPreviewMasksProWithoutSavingOrChangingActualAccess() async throws {
+        for policy in [IChartProductAccessPolicy.freeAllFeatures, .paidSubscription] {
+            for layout in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+                let actual = AppEntitlements(subscription: .activePro(), accessPolicy: policy)
+                let repo = RecordingRepository()
+                var charts = (1...6).map { Chart.blank(title: "Saved \($0)", layoutStyle: layout) }
+                charts[0].stylePreset = .gigSheet
+                let store = ChartLibraryStore(charts: charts, entitlements: actual, repository: repo)
+                let original = store.snapshot
+                var notified = false
+                store.onSnapshotSaved = { _ in notified = true }
+                XCTAssertFalse(store.previewAsBasic)
+                store.previewAsBasic = true
+                XCTAssertEqual(store.snapshot, original)
+                XCTAssertEqual(store.entitlements, actual)
+                XCTAssertEqual(store.subscriptionState, actual.subscription)
+                XCTAssertFalse(notified)
+                XCTAssertTrue(repo.snapshots.isEmpty)
+                XCTAssertEqual(store.localChartLimit, 5)
+                XCTAssertFalse(store.canCreateChart)
+                XCTAssertFalse(store.featureEntitlements.canUsePremiumFonts)
+                XCTAssertTrue(store.canUse(.pdfExport))
+                for feature: EntitledFeature in [.penSettings, .sheetStyles, .editablePDF, .projects, .cloudBackup, .forums] {
+                    XCTAssertFalse(store.canUse(feature))
+                    XCTAssertTrue(store.entitlements.includes(feature))
+                }
+                let converted = await store.saveConvertedPDFChart(Chart.blank(title: "PDF", layoutStyle: layout))
+                XCTAssertFalse(converted)
+                XCTAssertTrue(repo.snapshots.isEmpty)
+                #if canImport(UIKit)
+                let choice = FreeInkPenSettings(style: .fountainPen, width: 4, stabilization: 0.8)
+                XCTAssertEqual(choice.forNewStrokes(using: store.featureEntitlements), FreeInkPenSettings())
+                #endif
+                XCTAssertTrue(store.renameChart(id: charts[0].id, to: "Edited while previewing"))
+                let saved = try XCTUnwrap(repo.snapshots.last)
+                XCTAssertEqual(saved.entitlements, actual)
+                XCTAssertEqual(saved.charts.first?.stylePreset, .gigSheet)
+                XCTAssertEqual(saved.charts.first?.title, "Edited while previewing")
+                let reopened = ChartLibraryStore(snapshot: saved)
+                XCTAssertFalse(reopened.previewAsBasic)
+                XCTAssertTrue(reopened.canUse(.penSettings))
+                let writes = repo.snapshots.count
+                store.previewAsBasic = false
+                XCTAssertEqual(repo.snapshots.count, writes)
+                XCTAssertEqual(store.featureEntitlements, actual)
+                XCTAssertTrue(store.canCreateChart)
+                #if canImport(UIKit)
+                XCTAssertEqual(choice.forNewStrokes(using: store.featureEntitlements), choice)
+                #endif
+            }
+        }
+    }
+
+    func testBasicPreviewTracksLiveAccessWithoutRestoringStaleProOrGrantingPro() {
+        let store = ChartLibraryStore(charts: [], entitlements: AppEntitlements(
+            subscription: .activePro(), accessPolicy: .freeAllFeatures))
+        store.previewAsBasic = true
+        store.applyAccessPolicy(.paidSubscription)
+        store.applySubscriptionState(.proExpired())
+        store.previewAsBasic = false
+        XCTAssertFalse(store.canUse(.penSettings))
+        XCTAssertEqual(store.subscriptionState.status, .proExpired)
+
+        store.previewAsBasic = true
+        store.applySubscriptionState(.activePro())
+        XCTAssertFalse(store.canUse(.penSettings))
+        XCTAssertTrue(store.entitlements.canSyncPDFSetlists)
+        store.previewAsBasic = false
+        XCTAssertTrue(store.canUse(.penSettings))
+        store.applyAccessPolicy(.betaBasic)
+        store.previewAsBasic = true
+        store.previewAsBasic = false
+        XCTAssertFalse(store.canUse(.penSettings))
+    }
+    #endif
+
     func testExpiredPaidProKeepsEverySavedChartEditableAboveBasicCapacity() throws {
         let charts = [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet].flatMap { style in
             (1...3).map { Chart.blank(title: "Saved \(style.rawValue) \($0)", layoutStyle: style) }
@@ -92,7 +169,8 @@ final class LocalChartDowngradeAccessTests: XCTestCase {
                 XCTAssertTrue(store.createBlankChart(layoutStyle: style))
                 XCTAssertEqual(store.charts.count, 4)
                 XCTAssertTrue(store.canCreateChart)
-                let prepared = Chart.blank(title: "Prepared fifth", layoutStyle: style)
+                var prepared = Chart.blank(title: "Prepared fifth", layoutStyle: style)
+                prepared.stylePreset = .basicDefault(for: style)
                 XCTAssertTrue(prepared.hasCompletedInitialSetup)
                 XCTAssertTrue(store.createPreparedChart(prepared))
                 XCTAssertEqual(store.charts.count, 5)
@@ -102,7 +180,9 @@ final class LocalChartDowngradeAccessTests: XCTestCase {
                 let writesAtCapacity = repository.snapshots.count
 
                 XCTAssertFalse(store.createBlankChart(layoutStyle: style))
-                XCTAssertFalse(store.createPreparedChart(Chart.blank(title: "Blocked sixth", layoutStyle: style)))
+                var sixth = Chart.blank(title: "Blocked sixth", layoutStyle: style)
+                sixth.stylePreset = .basicDefault(for: style)
+                XCTAssertFalse(store.createPreparedChart(sixth))
                 XCTAssertNil(store.duplicateChart(id: existing[0].id))
                 XCTAssertEqual(store.charts, savedAtCapacity)
                 XCTAssertEqual(store.selectedChartID, selectedAtCapacity)

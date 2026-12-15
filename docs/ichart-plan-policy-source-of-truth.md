@@ -62,6 +62,8 @@ Basic includes
 - unlimited local PDF setlists and offline access to saved PDFs
 - individual instrument views and transposition
 - standard fonts and readability controls in both chart styles
+- Real Book and White on Simple Chord Sheets, White on Rhythm Section Sheets
+- Free Ink with Chart Pen
 - signed-in Forum browsing, search, chart details, discussion reading, contributor badges, reporting, and blocking
 - account/profile/password recovery
 - creation of up to 5 active local chart documents when 2.1 ships
@@ -82,6 +84,8 @@ Pro includes
 - unlimited local chart creation
 - PDF-to-editable-chart conversion, including the current on-device converter
 - the Petaluma, MuseJazz, and Finale Jazz font choices in both chart styles
+- Staff Paper and White Staff on Simple Chord Sheets, Paper and Warm Paper on Rhythm Section Sheets
+- Pen Settings for Free Ink
 - cloud chart backup
 - chart restore after reinstall or new iPad sign-in
 - cross-device chart sync when available
@@ -101,6 +105,10 @@ choices. Petaluma, MuseJazz, and Finale Jazz are the approved initial Pro font
 collection. More fonts may join that collection later. A chart's already applied
 font survives downgrade and remains available for that chart's editing and PDF
 export. Selecting a new Pro font requires Pro.
+
+Show locked choices with a Pro label and a link to plan options. A downgrade
+preserves each saved sheet style and existing ink. Use Chart Pen for new Basic
+strokes and retain the custom pen preferences for restored Pro access.
 
 Original PDFs and local PDF setlists do not consume chart slots. Converting a
 PDF creates a new editable chart and requires Pro. Existing converted charts
@@ -138,7 +146,8 @@ Pro gates
 - Projects
 - Project-level instrument variants
 - PDF-to-editable-chart conversion
-- selecting a new font from the Pro collection
+- selecting a new font or sheet style from the Pro collection
+- customizing the Free Ink pen
 - cloud backup/sync/restore
 - setlist and PDF backup/sync/restore
 - new full Forum PDF downloads, chart submission, voting, and commenting

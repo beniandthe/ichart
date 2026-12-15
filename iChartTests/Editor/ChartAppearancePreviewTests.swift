@@ -114,8 +114,15 @@ final class ChartAppearancePreviewTests: XCTestCase {
             let host = UIHostingController(rootView: ChartAppearanceSheetView(chart: .constant(source), panel: .engraving)
                 .environment(\.sizeCategory, .large)
                 .environment(\.accessibilityEnabled, true))
-            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                .first { $0.activationState == .foregroundActive })
+            // A cold Simulator launch may still be activating its first scene.
+            func activeScene() -> UIWindowScene? {
+                UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .first { $0.activationState == .foregroundActive }
+            }
+            for _ in 0..<60 where activeScene() == nil {
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            let scene = try XCTUnwrap(activeScene())
             let previousWindow = scene.windows.first(where: \.isKeyWindow)
             let window = UIWindow(windowScene: scene)
             window.frame = scene.coordinateSpace.bounds
@@ -183,7 +190,7 @@ final class ChartAppearancePreviewTests: XCTestCase {
             XCTAssertLessThanOrEqual(helperFrame.maxY, preview.frame(in: window).minY + 1)
             let appearanceChoice = try XCTUnwrap(nodes.first {
                 $0.isButton && $0.element.accessibilityHint ==
-                    "Updates this chart now; future PDF exports use the changes."
+                    "Updates this chart and future PDF exports."
             }, "Appearance choices must explain when PDF changes take effect")
             XCTAssertTrue(viewport.contains(appearanceChoice.frame(in: window)))
             attach(windowImage(window), name: "Notation preview and presets \(style.rawValue)")

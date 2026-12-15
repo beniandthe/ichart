@@ -110,12 +110,28 @@ final class ChartLibraryStore: ObservableObject {
         )
     }
 
+    #if DEBUG
+    // Session-only. Never send a simulated plan to StoreKit, sync, or a library snapshot.
+    @Published var previewAsBasic = false
+    #endif
+
+    /// UI and local admission use this projection. Account observers keep updating
+    /// entitlements while previewing, so ending the preview always uses live access.
+    var featureEntitlements: AppEntitlements {
+        #if DEBUG
+        if previewAsBasic {
+            return AppEntitlements(subscription: .basic, accessPolicy: .paidSubscription)
+        }
+        #endif
+        return entitlements
+    }
+
     var canCreateChart: Bool {
-        entitlements.canCreateChart(currentChartCount: charts.count)
+        featureEntitlements.canCreateChart(currentChartCount: charts.count)
     }
 
     var chartCapacityText: String {
-        entitlements.chartCapacityText(currentChartCount: charts.count)
+        featureEntitlements.chartCapacityText(currentChartCount: charts.count)
     }
 
     var subscriptionState: IChartSubscriptionEntitlement {
@@ -123,12 +139,12 @@ final class ChartLibraryStore: ObservableObject {
     }
 
     var localChartLimit: Int? {
-        entitlements.localChartLimit
+        featureEntitlements.localChartLimit
     }
 
     var editablePDFConversionUnavailableMessage: String? {
-        guard entitlements.canConvertPDFToEditableChart else {
-            return entitlements.accessPolicy.isFreeBeta
+        guard featureEntitlements.canConvertPDFToEditableChart else {
+            return featureEntitlements.accessPolicy.isFreeBeta
                 ? "Rejoin free Pro in Settings to create an editable chart from this PDF. Reading and sharing the PDF stay available."
                 : "Create Editable Chart requires Pro. Reading and sharing the PDF stay available on Basic."
         }
@@ -137,7 +153,7 @@ final class ChartLibraryStore: ObservableObject {
     }
 
     func canUse(_ feature: EntitledFeature) -> Bool {
-        entitlements.includes(feature)
+        featureEntitlements.includes(feature)
     }
 
     var projectChartIDSet: Set<Chart.ID> {
@@ -197,6 +213,7 @@ final class ChartLibraryStore: ObservableObject {
         // by the existing blank-chart path.
         guard !hasUnresolvedLoadFailure,
               preparedChart.hasCompletedInitialSetup,
+              !preparedChart.stylePreset.requiresPro(for: preparedChart.layoutStyle) || canUse(.sheetStyles),
               !charts.contains(where: { $0.id == preparedChart.id }),
               canCreateChart,
               projectID == nil || canUse(.projects),
@@ -219,7 +236,7 @@ final class ChartLibraryStore: ObservableObject {
     func saveConvertedPDFChart(_ preparedChart: Chart) async -> Bool {
         // Review can outlive a plan change. Recheck access at admission,
         // independently of the preview button and normal chart capacity.
-        guard entitlements.canConvertPDFToEditableChart,
+        guard featureEntitlements.canConvertPDFToEditableChart,
               convertedPDFChartSave == nil else { return false }
         return await withCheckedContinuation { continuation in
             convertedPDFChartSave = (preparedChart, selectedChartID, continuation)
@@ -264,7 +281,10 @@ final class ChartLibraryStore: ObservableObject {
             return false
         }
 
-        let newChart = Chart.draft(title: "Untitled Chart", key: key, layoutStyle: layoutStyle)
+        var newChart = Chart.draft(title: "Untitled Chart", key: key, layoutStyle: layoutStyle)
+        if !canUse(.sheetStyles) {
+            newChart.stylePreset = .basicDefault(for: layoutStyle)
+        }
         performPersistedBatch {
             charts.insert(newChart, at: 0)
             if let projectID {

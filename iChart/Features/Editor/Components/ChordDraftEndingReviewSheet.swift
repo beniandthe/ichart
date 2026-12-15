@@ -163,7 +163,7 @@ struct ChordDraftEndingReviewSheet: View {
                     } header: {
                         Text("Ending label")
                     } footer: {
-                        Text("Write or type any label, such as 1–3, 5; Last time; or On cue. Labels from the chart ink are shown above for you to review.")
+                        Text("Check the label above, or enter your own, such as 1–3, Last time or On cue.")
                     }
 
                     Section {

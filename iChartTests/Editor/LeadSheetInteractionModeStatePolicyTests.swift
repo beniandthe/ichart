@@ -4538,7 +4538,8 @@ final class LeadSheetInteractionModeStatePolicyTests: XCTestCase {
                 layoutStyle: style, manualRenderWithPreview: false)
             let withMarks = EditorCanvasMode.browse.toolGuidance(
                 layoutStyle: style, manualRenderWithPreview: false, hasFreeInkArticulations: true)
-            XCTAssertTrue(withoutMarks.referenceText.contains("Tap an eligible divider, then its red X to merge the measures."))
+            XCTAssertTrue(withoutMarks.referenceText.contains("To merge measures, tap a single barline and use its red X when available."))
+            XCTAssertTrue(withoutMarks.referenceText.contains("Make Single. Both measures stay separate."))
             XCTAssertFalse(withoutMarks.referenceText.contains("Tap a converted mark"))
             XCTAssertTrue(withMarks.referenceText.contains("Tap a converted mark, then drag to move it."))
             XCTAssertTrue(withMarks.referenceText.contains("Release to attach when the line is visible."))

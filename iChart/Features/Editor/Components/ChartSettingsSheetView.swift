@@ -168,7 +168,7 @@ struct ChartMeasureNumberSettingsSheetView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Enter how often measure numbers appear. Every 4 shows 4, 8, 12 and so on; measure 1 is not labeled. Numbers stay above their own opening barline, including when they overlap other content. Labels stop at 1000. This changes the chart and PDF without moving measures, chords or ink. Tap Apply to save.")
+                    Text("Enter how often to show numbers, then tap Apply. Enter 4 for measures 4, 8, 12 and so on. Labels skip measure 1 and stop at 1000.")
                         .font(.system(.subheadline))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

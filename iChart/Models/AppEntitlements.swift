@@ -23,6 +23,9 @@ enum EntitledFeature: String, Codable, CaseIterable, Hashable {
     case pdfExport
     case documentTransposition
     case fontPresets
+    case penSettings
+    case sheetStyles
+    case editablePDF
     case roadmapNotationTools
     case advancedRhythmEditing
     case syncedChartOrganization
@@ -43,6 +46,12 @@ enum EntitledFeature: String, Codable, CaseIterable, Hashable {
             return "Instrument Transposition"
         case .fontPresets:
             return "Font Presets"
+        case .penSettings:
+            return "Pen Settings"
+        case .sheetStyles:
+            return "Sheet Styles"
+        case .editablePDF:
+            return "Create Editable Chart"
         case .roadmapNotationTools:
             return "Repeats And Coda"
         case .advancedRhythmEditing:
@@ -67,17 +76,23 @@ enum EntitledFeature: String, Codable, CaseIterable, Hashable {
     var upgradeMessage: String {
         switch self {
         case .pdfExport:
-            return "PDF export is included in Basic because exporting charts is core to the local writing workflow."
+            return "You can export PDFs with Basic."
+        case .penSettings:
+            return "Choose a pen, set its width and steady your strokes in Free Ink. Basic includes the Chart Pen."
+        case .sheetStyles:
+            return "Choose additional paper styles for your charts. Your saved charts keep their backgrounds."
+        case .editablePDF:
+            return "Turn a PDF into a chart you can edit. You can still read and share your PDF with Basic."
         case .documentTransposition:
-            return "Instrument transposition is included in Basic because readable gig charts are core to iChart."
+            return "You can transpose charts with Basic."
         case .fontPresets:
             return "Pro adds Petaluma, MuseJazz, and Finale Jazz. You can keep using any font already saved in a chart."
         case .roadmapNotationTools:
-            return "Repeats and Coda are included in Basic because chart navigation is essential chart work."
+            return "You can add repeats and codas with Basic."
         case .advancedRhythmEditing:
-            return "Rhythm-aware editing is included in Basic because rhythm charts are a core iChart format."
+            return "You can edit rhythm charts with Basic."
         case .unlimitedLocalCharts:
-            return "Unlimited local chart capacity is part of the Pro account experience."
+            return "Create and duplicate as many charts as you need."
         case .projects:
             return "Pro lets you organize Projects and duplicate variants. You can still open, edit, and export charts in your saved Projects."
         case .forums:
@@ -87,7 +102,7 @@ enum EntitledFeature: String, Codable, CaseIterable, Hashable {
              .sharedBandLibraries,
              .setlistsAndVersionHistory,
              .aiRecognitionCleanup:
-            return "This is reserved for active Pro because it depends on account, cloud backup, or Forums service."
+            return "An active Pro subscription is required for this feature."
         }
     }
 }
@@ -171,7 +186,7 @@ struct AppEntitlements: Codable, Hashable {
 
     var canConvertPDFToEditableChart: Bool { canConvertPDFToEditableChart(at: Date()) }
 
-    func canConvertPDFToEditableChart(at now: Date) -> Bool { includesPremiumLocalTools(at: now) }
+    func canConvertPDFToEditableChart(at now: Date) -> Bool { includes(.editablePDF, at: now) }
 
     var canUsePremiumFonts: Bool { canUsePremiumFonts(at: Date()) }
 
@@ -204,7 +219,7 @@ struct AppEntitlements: Codable, Hashable {
             case .unlimitedLocalCharts,
                  .pdfExport,
                  .documentTransposition,
-                 .fontPresets,
+                 .fontPresets, .penSettings, .sheetStyles, .editablePDF,
                  .roadmapNotationTools,
                  .advancedRhythmEditing,
                  .projects:
@@ -231,7 +246,8 @@ struct AppEntitlements: Codable, Hashable {
                  .roadmapNotationTools,
                  .advancedRhythmEditing:
                 return true
-            case .syncedChartOrganization,
+            case .penSettings, .sheetStyles, .editablePDF,
+                 .syncedChartOrganization,
                  .cloudBackup,
                  .forums,
                  .sharedBandLibraries,
@@ -253,7 +269,7 @@ struct AppEntitlements: Codable, Hashable {
              .roadmapNotationTools,
              .advancedRhythmEditing:
             return true
-        case .unlimitedLocalCharts,
+        case .unlimitedLocalCharts, .penSettings, .sheetStyles, .editablePDF,
              .syncedChartOrganization,
              .cloudBackup,
              .forums,

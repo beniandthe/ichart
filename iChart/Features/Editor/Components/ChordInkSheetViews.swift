@@ -1271,7 +1271,7 @@ struct ChordCorrectionSheetView: View {
                             .accessibilityHidden(true)
                     }
 
-                Text("Choose an alternative or change the quality. Tap the chord field to type with the keyboard. Save applies the chord shown in Change to.")
+                Text("Choose a suggestion, change the quality or type a chord. Save applies the chord shown in Change to.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

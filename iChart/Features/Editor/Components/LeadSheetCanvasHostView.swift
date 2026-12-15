@@ -275,7 +275,7 @@ struct LeadSheetCanvasHostView: UIViewRepresentable {
     @Binding var selectedMeasureID: UUID?
     @Binding var selectedNoteSelection: LeadSheetNoteSelection?
     @Binding var selectedChordID: UUID?
-    @Binding var selectedCommittedBarlineMeasureID: UUID?
+    @Binding var selectedCommittedBarline: CommittedBarlineSelection?
     @Binding var selectedCueTextID: UUID?
     @Binding var selectedRoadmapMarkerID: UUID?
     var selectedEndingSpanID: Binding<UUID?> = .constant(nil)
@@ -328,7 +328,7 @@ struct LeadSheetCanvasHostView: UIViewRepresentable {
             selectedMeasureID: $selectedMeasureID,
             selectedNoteSelection: $selectedNoteSelection,
             selectedChordID: $selectedChordID,
-            selectedCommittedBarlineMeasureID: $selectedCommittedBarlineMeasureID,
+            selectedCommittedBarline: $selectedCommittedBarline,
             selectedCueTextID: $selectedCueTextID,
             selectedRoadmapMarkerID: $selectedRoadmapMarkerID,
             selectedEndingSpanID: selectedEndingSpanID
@@ -428,7 +428,7 @@ struct LeadSheetCanvasHostView: UIViewRepresentable {
             selectedMeasureID: selectedMeasureID,
             selectedNoteSelection: selectedNoteSelection,
             selectedChordID: selectedChordID,
-            selectedCommittedBarlineMeasureID: selectedCommittedBarlineMeasureID,
+            selectedCommittedBarlineMeasureID: selectedCommittedBarline,
             selectedCueTextID: selectedCueTextID,
             selectedRoadmapMarkerID: selectedRoadmapMarkerID,
             selectedEndingSpanID: selectedEndingSpanID.wrappedValue
@@ -456,8 +456,8 @@ struct LeadSheetCanvasHostView: UIViewRepresentable {
         view.onChordSelectionChanged = { chordID in
             context.coordinator.selectedChordID.wrappedValue = chordID
         }
-        view.onCommittedChordBarlineSelectionChanged = { measureID in
-            context.coordinator.selectedCommittedBarlineMeasureID.wrappedValue = measureID
+        view.onCommittedChordBarlineSelectionChanged = { selection in
+            context.coordinator.selectedCommittedBarline.wrappedValue = selection
         }
         view.onCueTextSelectionChanged = { cueTextID in
             context.coordinator.selectedCueTextID.wrappedValue = cueTextID
@@ -503,7 +503,7 @@ struct LeadSheetCanvasHostView: UIViewRepresentable {
         var selectedMeasureID: Binding<UUID?>
         var selectedNoteSelection: Binding<LeadSheetNoteSelection?>
         var selectedChordID: Binding<UUID?>
-        var selectedCommittedBarlineMeasureID: Binding<UUID?>
+        var selectedCommittedBarline: Binding<CommittedBarlineSelection?>
         var selectedCueTextID: Binding<UUID?>
         var selectedRoadmapMarkerID: Binding<UUID?>
         var selectedEndingSpanID: Binding<UUID?>
@@ -513,7 +513,7 @@ struct LeadSheetCanvasHostView: UIViewRepresentable {
             selectedMeasureID: Binding<UUID?>,
             selectedNoteSelection: Binding<LeadSheetNoteSelection?>,
             selectedChordID: Binding<UUID?>,
-            selectedCommittedBarlineMeasureID: Binding<UUID?>,
+            selectedCommittedBarline: Binding<CommittedBarlineSelection?>,
             selectedCueTextID: Binding<UUID?>,
             selectedRoadmapMarkerID: Binding<UUID?>,
             selectedEndingSpanID: Binding<UUID?> = .constant(nil)
@@ -522,7 +522,7 @@ struct LeadSheetCanvasHostView: UIViewRepresentable {
             self.selectedMeasureID = selectedMeasureID
             self.selectedNoteSelection = selectedNoteSelection
             self.selectedChordID = selectedChordID
-            self.selectedCommittedBarlineMeasureID = selectedCommittedBarlineMeasureID
+            self.selectedCommittedBarline = selectedCommittedBarline
             self.selectedCueTextID = selectedCueTextID
             self.selectedRoadmapMarkerID = selectedRoadmapMarkerID
             self.selectedEndingSpanID = selectedEndingSpanID
@@ -1578,7 +1578,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         selectedMeasureID: UUID?,
         selectedNoteSelection: LeadSheetNoteSelection?,
         selectedChordID: UUID?,
-        selectedCommittedBarlineMeasureID: UUID?,
+        selectedCommittedBarlineMeasureID selectedCommittedBarline: CommittedBarlineSelection?,
         selectedCueTextID: UUID?,
         selectedRoadmapMarkerID: UUID?,
         selectedEndingSpanID: UUID? = nil
@@ -1595,7 +1595,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         self.selectedMeasureID = selectedMeasureID
         self.selectedNoteSelection = selectedNoteSelection
         self.selectedChordID = selectedChordID
-        self.selectedCommittedBarlineMeasureID = selectedCommittedBarlineMeasureID
+        self.selectedCommittedBarline = selectedCommittedBarline
         self.selectedCueTextID = selectedCueTextID
         self.selectedRoadmapMarkerID = selectedRoadmapMarkerID
         self.selectedEndingSpanID = selectedEndingSpanID
@@ -1696,9 +1696,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
                chart.chordEvent(id: selectedChordID) == nil {
                 self.selectedChordID = nil
             }
-            if let selectedCommittedBarlineMeasureID,
-               !chart.canDeleteCommittedChordBarline(after: selectedCommittedBarlineMeasureID) {
-                self.selectedCommittedBarlineMeasureID = nil
+            if let selectedCommittedBarline, !selectedCommittedBarline.isValid(in: chart) {
+                self.selectedCommittedBarline = nil
             }
             if let selectedRoadmapMarkerID,
                chart.roadmapObject(id: selectedRoadmapMarkerID) == nil {
@@ -2090,7 +2089,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     var onChordCorrectionRequested: ((UUID) -> Void)?
     var onNoteSelectionChanged: ((LeadSheetNoteSelection?) -> Void)?
     var onChordSelectionChanged: ((UUID?) -> Void)?
-    var onCommittedChordBarlineSelectionChanged: ((UUID?) -> Void)?
+    var onCommittedChordBarlineSelectionChanged: ((CommittedBarlineSelection?) -> Void)?
     var onCueTextSelectionChanged: ((UUID?) -> Void)?
     var onRoadmapMarkerSelectionChanged: ((UUID?) -> Void)?
     var onMeasureSelectedFromCanvas: ((UUID) -> Void)?
@@ -2530,14 +2529,18 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         }
     }
     var selectedCommittedBarlineMeasureID: UUID? {
+        get { selectedCommittedBarline?.measureID }
+        set { selectedCommittedBarline = newValue.map { CommittedBarlineSelection(measureID: $0) } }
+    }
+    var selectedCommittedBarline: CommittedBarlineSelection? {
         didSet {
-            guard oldValue != selectedCommittedBarlineMeasureID else {
+            guard oldValue != selectedCommittedBarline else {
                 return
             }
             if selectedCommittedBarlineMeasureID != nil, !isSyncingSelectionFromSwiftUI { selectedEndingSpanID = nil }
 
             if !isSyncingSelectionFromSwiftUI {
-                onCommittedChordBarlineSelectionChanged?(selectedCommittedBarlineMeasureID)
+                onCommittedChordBarlineSelectionChanged?(selectedCommittedBarline)
                 updateAnnotationPositionSelection()
             }
             setNeedsDisplay()
@@ -4014,24 +4017,35 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
     }
 
     private func drawSelectedCommittedChordBarline(in pageLayout: LeadSheetPageLayout) {
-        guard let selectedCommittedBarlineMeasureID,
-              let measure = deletableCommittedChordBarlineMeasures(in: pageLayout).first(where: {
-                $0.sourceMeasureID == selectedCommittedBarlineMeasureID
-              }) else {
-            return
+        guard let selection = selectedCommittedBarline else { return }
+        let lineFrame: CGRect
+        let offsets: [CGFloat]
+        if selection.doubleEdge != nil {
+            guard interactionMode == .browse,
+                  let line = LeadSheetCommittedChordBarlineOverlayGeometry.doubleLines(
+                    in: pageLayout, layoutStyle: chart.layoutStyle
+                  ).first(where: { $0.selection == selection }) else { return }
+            lineFrame = line.frame
+            offsets = [-line.separation / 2, line.separation / 2]
+        } else {
+            guard let measure = deletableCommittedChordBarlineMeasures(in: pageLayout).first(where: {
+                $0.sourceMeasureID == selection.measureID
+            }) else { return }
+            lineFrame = LeadSheetCommittedChordBarlineOverlayGeometry.lineFrame(for: measure, layoutStyle: chart.layoutStyle)
+            offsets = [0]
         }
-
-        let lineFrame = LeadSheetCommittedChordBarlineOverlayGeometry.lineFrame(for: measure, layoutStyle: chart.layoutStyle)
-        let x = lineFrame.midX
         let selectedPath = UIBezierPath()
-        selectedPath.move(to: CGPoint(x: x, y: lineFrame.minY))
-        selectedPath.addLine(to: CGPoint(x: x, y: lineFrame.maxY))
+        for offset in offsets {
+            let x = lineFrame.midX + offset
+            selectedPath.move(to: CGPoint(x: x, y: lineFrame.minY))
+            selectedPath.addLine(to: CGPoint(x: x, y: lineFrame.maxY))
+        }
         UIColor(red: 0.06, green: 0.24, blue: 0.64, alpha: 0.92).setStroke()
-        selectedPath.lineWidth = 3
+        selectedPath.lineWidth = selection.doubleEdge == nil ? 3 : 1.8
         selectedPath.lineCapStyle = .round
         selectedPath.stroke()
 
-        let controlFrames = LeadSheetCommittedChordBarlineOverlayGeometry.controlFrames(for: measure, layoutStyle: chart.layoutStyle)
+        let controlFrames = LeadSheetCommittedChordBarlineOverlayGeometry.controlFrames(for: lineFrame)
         let deletePath = UIBezierPath(ovalIn: controlFrames.delete)
         UIColor.white.withAlphaComponent(0.98).setFill()
         deletePath.fill()
@@ -4879,6 +4893,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
 
         return LeadSheetChordObjectInteractionPolicy.resolvedTapTarget(
             LeadSheetChordEditOverlayGeometry.hitTarget(at: location, in: pageLayout,
+                selectedChordID: selectedChordID,
                 screenPointsPerDisplayedPoint: canvasScreenPointsPerDisplayedPoint()),
             selectedChordID: selectedChordID,
             requiresSelectionBeforeAction: interactionMode.requiresChordSelectionBeforeObjectActions
@@ -4889,10 +4904,8 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         if let selectedEndingSpanID {
             return RenderedEditSelectionState(selectedObjectID: .endingSpan(selectedEndingSpanID))
         }
-        if let selectedCommittedBarlineMeasureID {
-            return RenderedEditSelectionState(
-                selectedObjectID: .committedChordBarline(afterMeasureID: selectedCommittedBarlineMeasureID)
-            )
+        if let selectedCommittedBarline {
+            return RenderedEditSelectionState(selectedObjectID: selectedCommittedBarline.objectID)
         }
 
         if let selectedCueTextID {
@@ -4926,6 +4939,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         }
 
         if interactionMode == .browse {
+            providers.append(DoubleBarlineRenderedEditHitTargetProvider())
             providers.append(RoadmapMarkerRenderedEditHitTargetProvider())
         }
 
@@ -5006,6 +5020,7 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
 
         return LeadSheetChordObjectInteractionPolicy.resolvedMoveTarget(
             LeadSheetChordEditOverlayGeometry.moveHitTarget(at: location, in: pageLayout,
+                selectedChordID: selectedChordID,
                 screenPointsPerDisplayedPoint: canvasScreenPointsPerDisplayedPoint()),
             selectedChordID: selectedChordID,
             requiresSelectionBeforeMove: false
@@ -5039,6 +5054,12 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             for measure in system.measures.reversed() {
                 guard let measureID = measure.sourceMeasureID else { continue }
                 for chord in measure.chordLayouts.reversed() where chord.frame.contains(location) {
+                    // A selected X can be drawn over another row. Its visible
+                    // circle owns the tap, while the surrounding glyph still
+                    // accepts double-tap correction.
+                    if LeadSheetChordEditOverlayGeometry.selectedDeleteHitTarget(at: location, in: pageLayout,
+                        selectedChordID: selectedChordID,
+                        screenPointsPerDisplayedPoint: canvasScreenPointsPerDisplayedPoint()) != nil { return nil }
                     return ChordEditHitTarget(measureID: measureID, chordID: chord.id, action: .review)
                 }
             }
@@ -6003,7 +6024,9 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         case .chord(let chordID):
             handleRenderedChordTap(chordID: chordID, action: hitTarget.action)
         case .committedChordBarline(let measureID):
-            handleRenderedCommittedBarlineTap(measureID: measureID, action: hitTarget.action)
+            handleRenderedCommittedBarlineTap(.init(measureID: measureID), action: hitTarget.action)
+        case .doubleBarline(let measureID, let edge):
+            handleRenderedCommittedBarlineTap(.init(measureID: measureID, doubleEdge: edge), action: hitTarget.action)
         case .cueText(let cueTextID):
             handleRenderedCueTextTap(cueTextID: cueTextID, action: hitTarget.action)
         case .roadmapMarker(let markerID):
@@ -6133,19 +6156,6 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             onChordSelectedFromCanvas?(chordID)
         }
         setNeedsDisplay()
-    }
-
-    private func handleRenderedCommittedBarlineTap(measureID: UUID, action: RenderedEditAction) {
-        guard chart.measure(id: measureID) != nil else { return }
-        switch action {
-        case .select:
-            handleCommittedBarlineTap(CommittedChordBarlineHitTarget(measureID: measureID, action: .select))
-        case .delete:
-            handleCommittedBarlineTap(CommittedChordBarlineHitTarget(measureID: measureID, action: .delete))
-        case .move, .moveVertically, .resizeLeading, .resizeTrailing, .resizeLeft, .resizeRight,
-             .grow, .shrink, .editText, .correctChord, .openInspector:
-            return
-        }
     }
 
     private func handleRenderedCueTextTap(cueTextID: UUID, action: RenderedEditAction) {
@@ -6279,18 +6289,19 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
         }
     }
 
-    private func handleCommittedBarlineTap(_ hitTarget: CommittedChordBarlineHitTarget) {
+    private func handleRenderedCommittedBarlineTap(_ selection: CommittedBarlineSelection, action: RenderedEditAction) {
+        guard selection.isValid(in: chart) else { return }
         ChordLaneLocalBreadcrumbs.record(
             "committed_barline_tap",
             fields: [
                 "mode": interactionMode,
-                "action": hitTarget.action,
-                "measureID": hitTarget.measureID
+                "action": action,
+                "measureID": selection.measureID
             ]
         )
-        switch hitTarget.action {
+        switch action {
         case .select:
-            selectedCommittedBarlineMeasureID = hitTarget.measureID
+            selectedCommittedBarline = selection
             selectedDraftBarlineID = nil
             selectedChordID = nil
             selectedCueTextID = nil
@@ -6299,7 +6310,17 @@ final class LeadSheetCanvasUIKitView: UIView, PKCanvasViewDelegate, UIGestureRec
             setNeedsDisplay()
             return
         case .delete:
-            deleteCommittedBarline(after: hitTarget.measureID)
+            guard selectedCommittedBarline == selection else { return }
+            if let edge = selection.doubleEdge {
+                var updatedChart = chart
+                guard updatedChart.makeBarlineSingle(measureID: selection.measureID, edge: edge) else { return }
+                selectedCommittedBarline = nil
+                applyUpdatedChart(updatedChart, reason: .deleteCommittedBarline)
+            } else {
+                deleteCommittedBarline(after: selection.measureID)
+            }
+        default:
+            return
         }
     }
 

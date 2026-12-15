@@ -126,6 +126,12 @@ struct FreeInkPenSettings: Hashable {
         value.isFinite ? min(max(value, 0), 1) : 0
     }
 
+    // Resolve at use time. A plan change must never overwrite the saved preference
+    // or restyle strokes that are already part of a drawing.
+    func forNewStrokes(using access: AppEntitlements, at now: Date = Date()) -> Self {
+        access.includes(.penSettings, at: now) ? self : Self()
+    }
+
     var tool: PKInkingTool {
         PKInkingTool(style.inkType, color: LeadSheetPersistentInkColorPolicy.inkColor, width: CGFloat(width))
     }

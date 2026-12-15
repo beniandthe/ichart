@@ -1,10 +1,28 @@
 import CoreGraphics
 import Foundation
 
+/// Preserve the original intent even if the chart changes between selection
+/// and the second tap. A double-line reset must never become a measure join.
+struct CommittedBarlineSelection: Hashable {
+    let measureID: UUID
+    var doubleEdge: DoubleBarlineEdge? = nil
+
+    var objectID: RenderedEditObjectID {
+        if let doubleEdge { return .doubleBarline(measureID: measureID, edge: doubleEdge) }
+        return .committedChordBarline(afterMeasureID: measureID)
+    }
+
+    func isValid(in chart: Chart) -> Bool {
+        if let doubleEdge { return chart.canMakeBarlineSingle(measureID: measureID, edge: doubleEdge) }
+        return chart.canDeleteCommittedChordBarline(after: measureID)
+    }
+}
+
 enum RenderedEditObjectID: Hashable {
     case measure(UUID)
     case chord(UUID)
     case committedChordBarline(afterMeasureID: UUID)
+    case doubleBarline(measureID: UUID, edge: DoubleBarlineEdge)
     case cueText(UUID)
     case roadmapMarker(UUID)
     case repeatSpan(UUID)
@@ -78,6 +96,14 @@ enum RenderedEditMutationRisk: Int, Comparable {
     }
 }
 
+struct RenderedEditHitCircle: Hashable {
+    let bounds: CGRect
+
+    func contains(_ point: CGPoint) -> Bool {
+        hypot(point.x - bounds.midX, point.y - bounds.midY) <= min(bounds.width, bounds.height) / 2
+    }
+}
+
 struct RenderedEditHitTarget: Hashable {
     var objectID: RenderedEditObjectID
     var action: RenderedEditAction
@@ -85,12 +111,14 @@ struct RenderedEditHitTarget: Hashable {
     var frame: CGRect
     var requiresSelection: Bool
     var mutationRisk: RenderedEditMutationRisk
-    // Padded controls must never consume a visible object's body. Keep the
-    // generous outer target while reserving these regions for that object.
+    // Padding yields to neighboring bodies. Only the visible face of a
+    // foreground control can claim a point on an otherwise protected body.
     var excludedFrames: [CGRect] = []
+    var foregroundCircle: RenderedEditHitCircle? = nil
 
     func contains(_ location: CGPoint) -> Bool {
-        frame.contains(location) && !excludedFrames.contains { $0.contains(location) }
+        guard frame.contains(location) else { return false }
+        return foregroundCircle?.contains(location) == true || !excludedFrames.contains { $0.contains(location) }
     }
 
     static func highestPriority(in candidates: [RenderedEditHitTarget]) -> RenderedEditHitTarget? {

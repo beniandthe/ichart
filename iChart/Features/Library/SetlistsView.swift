@@ -22,6 +22,16 @@ private struct IChartSetlistAppearance: ViewModifier {
 struct SetlistsView: View {
     @EnvironmentObject private var setlistStore: IChartPDFSetlistStore
     @Environment(\.setlistCloudSyncStore) private var cloudSyncStore
+    #if DEBUG
+    @Environment(\.planAccessPresentation) private var planAccess
+    #endif
+
+    private func showCloudControls(_ store: IChartPDFSetlistCloudSyncStore) -> Bool {
+        #if DEBUG
+        if planAccess?.isBasicPreview == true { return false }
+        #endif
+        return store.canSync
+    }
     @State private var selectedSetlistID: UUID?
     @State private var showingCreate = false
     @State private var pendingDeletion: IChartPDFSetlist?
@@ -33,7 +43,10 @@ struct SetlistsView: View {
         IChartSetlistSearch.setlists(setlistStore.setlists, query: searchText, order: listOrder)
     }
 
-    init(initialPath: [UUID] = []) {
+    private let onOpenProOptions: (() -> Void)?
+
+    init(initialPath: [UUID] = [], onOpenProOptions: (() -> Void)? = nil) {
+        self.onOpenProOptions = onOpenProOptions
         _selectedSetlistID = State(initialValue: initialPath.last)
     }
 
@@ -58,13 +71,27 @@ struct SetlistsView: View {
                             .fill(IChartTourStyle.orange)
                             .frame(width: 40, height: 3)
                             .accessibilityHidden(true)
-                        Text("Open a setlist, or choose New Setlist to start one.")
+                        Text("Open a setlist or tap New Setlist.")
                             .font(.subheadline).foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
                         IChartSetlistSearchControls(query: $searchText, order: $listOrder,
                             placeholder: "Search setlists", identifier: "setlists.search")
-                        if let cloudSyncStore { IChartSetlistCloudControls(store: cloudSyncStore) }
+                        if let cloudSyncStore {
+                            if let onOpenProOptions, !showCloudControls(cloudSyncStore) {
+                                Button(action: onOpenProOptions) {
+                                    HStack {
+                                        Label("Back Up & Restore Setlists", systemImage: "icloud")
+                                            .foregroundStyle(.secondary)
+                                        ProFeatureBadge()
+                                    }
+                                    .frame(minHeight: 44)
+                                }
+                                .accessibilityHint("View Pro options. Local setlists stay on this iPad.")
+                            } else {
+                                IChartSetlistCloudControls(store: cloudSyncStore)
+                            }
+                        }
                     }
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     List {
@@ -78,7 +105,7 @@ struct SetlistsView: View {
                             ContentUnavailableView {
                                 Label("No Setlists Yet", systemImage: "music.note.list")
                             } description: {
-                                Text("Put your PDFs in playing order for a gig or rehearsal.")
+                                Text("Add PDFs in the order you’ll play them.")
                             } actions: {
                                 Button("Create Setlist") { showingCreate = true }
                                     .buttonStyle(.borderedProminent)
@@ -212,15 +239,15 @@ struct IChartSetlistDetailView: View {
                 List {
                     Section {
                         Text(editMode.isEditing
-                            ? "Drag the handles to reorder songs or use the delete controls to remove entries. Tap Done when finished; the PDFs stay in your library."
-                            : "Tap a song to read. Use Edit to reorder or remove songs; touch and hold a song for Replace PDF.")
+                            ? "Drag the handles to reorder songs. Removing a song keeps its PDF in your library. Tap Done to finish."
+                            : "Tap a song to read it. Tap Edit to reorder or remove songs. Touch and hold a song for Replace PDF.")
                             .font(.subheadline).foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
                             .accessibilityIdentifier("setlists.detail.guidance")
                         if unavailableCount > 0 {
                             Label("\(unavailableCount) unavailable \(unavailableCount == 1 ? "PDF" : "PDFs")", systemImage: "exclamationmark.triangle")
-                            Text("Open an unavailable song for details, or use its menu to Replace PDF. The entry stays in playing order until you replace or remove it.")
+                            Text("Tap an unavailable song for details. Replace PDF keeps its place in the setlist.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
@@ -230,7 +257,7 @@ struct IChartSetlistDetailView: View {
                         ContentUnavailableView {
                             Label("Add Your First Song", systemImage: "doc.badge.plus")
                         } description: {
-                            Text("Use Add PDFs above to choose songs, then tap Edit and drag the handles into playing order.")
+                            Text("Tap Add PDFs to choose songs. Tap Edit to change the order.")
                         }
                         .listRowBackground(Color.clear)
                     }
@@ -379,7 +406,7 @@ struct IChartSetlistNameSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Choose Keyboard to type, or choose Scribble and tap Setlist Name with Apple Pencil before writing. Tap \(saveTitle). Your PDFs stay in the PDF Library.")
+                    Text("Type a name or choose Scribble and tap Setlist Name with Apple Pencil. Tap \(saveTitle).")
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
@@ -447,8 +474,8 @@ private struct IChartSetlistPDFPicker: View {
             List {
                 Section {
                     Text(replacementEntryID == nil
-                        ? "Choose PDFs, then tap Add. Use Import PDF for a file in Files. New songs go at the end."
-                        : "Choose one PDF, then tap Replace. Use Import PDF for a new copy; the song keeps its place.")
+                        ? "Select PDFs and tap Add to put them at the end. Tap Import PDF to choose from Files."
+                        : "Choose a saved PDF or tap Import PDF. Tap Replace to keep the song in its current position.")
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
@@ -464,7 +491,7 @@ private struct IChartSetlistPDFPicker: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 if items.isEmpty {
-                    ContentUnavailableView("No PDFs Available", systemImage: "doc.richtext", description: Text("Use Import PDF above for a file in Files, or export a chart to save its PDF here."))
+                    ContentUnavailableView("No PDFs Available", systemImage: "doc.richtext", description: Text("Tap Import PDF to choose a file, or export a chart as a PDF."))
                 }
                 if !items.isEmpty && filteredItems.isEmpty {
                     Text("No PDFs match this search.").foregroundStyle(.secondary)
@@ -583,7 +610,7 @@ struct IChartSetlistPerformanceReader: View {
             VStack(spacing: 0) {
                 if let song = currentEntry {
                     if let item = song.pdfItem, let pdf = pdfStore.exportedPDF(for: item), unreadableID != song.id {
-                        readerGuidance("Scroll through this PDF. Previous Song and Next Song change songs; Done returns to the setlist.")
+                        readerGuidance("Scroll to read. Use Previous Song or Next Song to switch. Tap Done to return.")
                         IChartSetlistPDFDocumentView(url: pdf.url, songID: song.id,
                             onReadFailure: { reason in
                                 unreadableID = song.id
@@ -593,8 +620,8 @@ struct IChartSetlistPerformanceReader: View {
                             .accessibilityIdentifier("setlists.reader.pdf")
                     } else {
                         readerGuidance(adjacentID(by: 1) != nil
-                            ? "Choose Replace PDF to select or import a working copy, or use Next Song to continue. Done returns to the setlist."
-                            : "Choose Replace PDF to select or import a working copy. Done returns to the setlist.")
+                            ? "Tap Replace PDF to choose another copy, or Next Song to skip this song."
+                            : "Tap Replace PDF to choose another copy or Done to return.")
                         ContentUnavailableView {
                             Label {
                                 IChartSetlistUnavailableTitle()
@@ -619,13 +646,13 @@ struct IChartSetlistPerformanceReader: View {
                         .padding(14)
                 } else {
                     readerGuidance(setlist == nil
-                        ? "This setlist was removed. Tap Done to return."
-                        : "Tap Done, then use Add PDFs in the setlist to choose songs.")
+                        ? "Tap Done to return to Setlists."
+                        : "Tap Done to return to the setlist.")
                     ContentUnavailableView(setlist == nil ? "Setlist Unavailable" : "No Songs in This Setlist",
                         systemImage: "music.note.list",
                         description: Text(setlist == nil
                             ? "This setlist is no longer available."
-                            : "Add PDFs in the setlist to start reading."))
+                            : "Use Add PDFs to choose songs."))
                 }
             }
             .navigationTitle(currentEntry?.displayTitle ?? setlist?.name ?? "Setlist")
@@ -1046,7 +1073,7 @@ private struct IChartSetlistCloudControls: View {
             Button("Use Cloud Versions") { store.resolveConflicts(.cloud) }
             Button("Cancel", role: .cancel) { store.cancelConflict() }
         } message: {
-            Text("The same setlists were edited locally and in the cloud. Keep Both Versions saves the local versions as separate copies. Your PDF files stay in the library.")
+            Text("These setlists changed both here and in the cloud. Keep Both Versions saves your local changes as separate copies. Your PDFs stay in the library.")
         }
     }
 }

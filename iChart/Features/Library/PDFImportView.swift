@@ -100,7 +100,7 @@ struct IChartPDFImportConfirmationView: View {
                     Text(sourceURL.lastPathComponent)
                         .lineLimit(3)
                         .accessibilityIdentifier("pdf.import.filename")
-                    Text("Check the title, then tap Import. iChart saves a copy for offline reading and setlists; the original file stays unchanged.")
+                    Text("Check the title and tap Import to save an offline copy. Your original file stays unchanged.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }

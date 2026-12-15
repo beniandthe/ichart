@@ -7,8 +7,183 @@ final class ToolMeasureSelectionUITests: XCTestCase {
     private let layoutActionIDs = ["startNewRow", "joinRowAbove", "moveToRowBelow", "evenRowWidths", "mergeWithNext"]
 
     @MainActor
-    func testSettingsPenChoiceIsSharedWithFreeInkAndSurvivesCancelInBothChartStyles() throws {
+    func testPreviewAsBasicLocksPenSettingsWithoutPurchasesAndRestoresPro() throws {
+        let app = try fixtureApplication(proPens: true)
+        app.launch()
+        defer { app.terminate() }
+
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let pen = app.buttons["settings-pen-settings"]
+        let preview = app.switches["settings-preview-as-basic"].firstMatch
+        let penDone = app.buttons["free-ink-pen-settings-done"]
+        XCTAssertTrue(pen.waitForExistence(timeout: 5))
+        let originalSummary = try XCTUnwrap(pen.value as? String)
+        XCTAssertNotEqual(originalSummary, "Pro feature")
+
+        // The Plan panel follows Pen Settings and the account section. Keep
+        // scroll gestures in the settings column on both split and full layouts.
+        @MainActor
+        func reveal(_ control: XCUIElement, towardPlan: Bool) -> Bool {
+            for _ in 0..<6 {
+                if control.exists && control.isHittable { return true }
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: towardPlan ? 0.68 : 0.38))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: towardPlan ? 0.38 : 0.68))
+                start.press(forDuration: 0.06, thenDragTo: end)
+            }
+            return control.exists && control.isHittable
+        }
+
+        guard reveal(preview, towardPlan: true) else { return XCTFail("Missing Preview as Basic in Plan") }
+        XCTAssertEqual(preview.value as? String, "0")
+        tapControlEdge(preview, at: 0.96)
+        XCTAssertEqual(preview.value as? String, "1")
+        attach(app, name: "Preview as Basic in Plan")
+        guard reveal(pen, towardPlan: false) else { return XCTFail("Missing Pen Settings during preview") }
+        XCTAssertEqual(pen.value as? String, "Pro feature")
+        attach(app, name: "Preview as Basic with locked Pen Settings")
+        pen.tap()
+
+        let close = app.buttons["basic-preview-done"]
+        guard close.waitForExistence(timeout: 5) else { return XCTFail("Expected the read-only Pro preview") }
+        XCTAssertTrue(app.navigationBars["Pro Access"].exists)
+        XCTAssertTrue(app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "Basic includes the Chart Pen")).firstMatch.exists)
+        XCTAssertFalse(penDone.exists)
+        for id in ["upgrade_restore", "upgrade_manage", "beta_pro_rejoin", "beta_pro_leave", "Use Pro Preview"] {
+            XCTAssertFalse(app.buttons[id].exists, "Preview exposed \(id)")
+        }
+        let purchase = NSPredicate(format: "label MATCHES[c] %@",
+            ".*(monthly|annual|yearly|subscribe|review one month free|review free month at renewal).*")
+        XCTAssertFalse(app.buttons.matching(purchase).firstMatch.exists)
+        attach(app, name: "Read-only Pen Settings upgrade preview")
+        close.tap()
+        waitForRemoval(close, message: "Done returns to the local Basic preview")
+
+        guard reveal(preview, towardPlan: true) else { return XCTFail("Preview must remain reversible") }
+        XCTAssertEqual(preview.value as? String, "1")
+        tapControlEdge(preview, at: 0.96)
+        XCTAssertEqual(preview.value as? String, "0")
+        guard reveal(pen, towardPlan: false) else { return XCTFail("Missing restored Pen Settings") }
+        XCTAssertEqual(pen.value as? String, originalSummary)
+        pen.tap()
+        XCTAssertTrue(penDone.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.sliders["free-ink-pen-width"].isHittable)
+        attach(app, name: "Restored Pro pen controls")
+        app.buttons["Cancel"].tap()
+        waitForRemoval(penDone, message: "Cancel keeps the original Pro settings")
+    }
+
+    @MainActor
+    func testBasicPreviewReachesStyleAndFontChoicesInBothEditors() throws {
+        let app = try fixtureApplication(proPens: true)
+        app.launch()
+        defer { app.terminate() }
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let preview = app.switches["settings-preview-as-basic"].firstMatch
+        let content = app.scrollViews.containing(.any, identifier: "rendering-mode-picker").firstMatch
+        XCTAssertTrue(content.waitForExistence(timeout: 5))
+        for _ in 0..<6 where !preview.exists || !preview.isHittable { content.swipeUp() }
+        guard preview.isHittable else { return XCTFail("Missing Basic preview switch") }
+        XCTAssertEqual(preview.value as? String, "0")
+        tapControlEdge(preview, at: 0.96)
+        XCTAssertEqual(preview.value as? String, "1")
+        app.buttons["Charts"].tap()
+        for title in fixtureTitles {
+            openFixture(title, in: app)
+            for (entry, option) in [("style", "appearance-style-gigSheet"), ("fonts", "font-matched-petaluma")] {
+                let menu = app.buttons["editor-document-settings"]
+                XCTAssertTrue(menu.waitForExistence(timeout: 5))
+                menu.tap()
+                let list = app.collectionViews["chart-settings-list"]
+                XCTAssertTrue(list.waitForExistence(timeout: 5))
+                let row = app.buttons["document-settings-\(entry)"]
+                for _ in 0..<4 where !row.exists || !row.isHittable { list.swipeUp() }
+                guard row.isHittable else { return XCTFail("Missing \(entry) entry") }
+                row.tap()
+                let choice = app.buttons[option]
+                guard choice.waitForExistence(timeout: 5) else {
+                    attach(app, name: "Missing \(entry) option")
+                    return XCTFail("Missing \(option)")
+                }
+                for _ in 0..<3 where !choice.isHittable { app.collectionViews.firstMatch.swipeUp() }
+                attach(app, name: "\(title) Basic preview \(entry)")
+                choice.tap()
+                let done = app.buttons["basic-preview-done"]
+                guard done.waitForExistence(timeout: 5) else {
+                    attach(app, name: "Unexpected \(entry) result")
+                    return XCTFail("A locked choice must show a read-only upgrade prompt")
+                }
+                done.tap()
+                waitForRemoval(done, message: "Preview closes without changing the chart")
+                app.navigationBars.buttons["Done"].firstMatch.tap()
+                waitForRemoval(choice, message: "Dismiss \(entry)")
+            }
+            app.buttons["Free Ink"].tap()
+            let pen = app.buttons["editor-free-ink-pen-settings"]
+            XCTAssertTrue(pen.waitForExistence(timeout: 5))
+            XCTAssertEqual(pen.value as? String, "Pro feature")
+            exitChart(in: app)
+        }
+    }
+
+    @MainActor
+    func testBasicPenSettingsShowsProOptionsAndKeepsFreeInkAvailable() throws {
         let app = try fixtureApplication()
+        app.launch()
+        defer { app.terminate() }
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let row = app.buttons["settings-pen-settings"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertEqual(row.value as? String, "Pro feature")
+        attach(app, name: "Basic pen preferences")
+        row.tap()
+        let offer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Basic includes the Chart Pen")).firstMatch
+        XCTAssertTrue(offer.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["free-ink-pen-settings-done"].exists)
+        attach(app, name: "Pen Settings plan options")
+
+        // A swipe can stop at an intermediate sheet height. Exercise the
+        // offer's Done button in both Settings and the editor instead.
+        @MainActor
+        func dismissOffer() {
+            XCTAssertTrue(app.navigationBars["Pro Access"].exists)
+            let content = app.scrollViews.containing(.button, identifier: "upgrade_restore").firstMatch
+            guard content.waitForExistence(timeout: 5) else { return XCTFail("Missing plan options") }
+            let done = content.buttons["Done"].firstMatch
+            for _ in 0..<3 where !done.exists || !done.isHittable { content.swipeUp() }
+            guard done.isHittable else { return XCTFail("Cannot reach Done in plan options") }
+            done.tap()
+        }
+        dismissOffer()
+        waitForRemoval(offer, message: "Closing the offer returns to Settings")
+        app.buttons["Charts"].tap()
+        for title in fixtureTitles {
+            openFixture(title, in: app)
+            app.buttons["Free Ink"].tap()
+            let pen = app.buttons["editor-free-ink-pen-settings"]
+            XCTAssertTrue(pen.waitForExistence(timeout: 5))
+            XCTAssertEqual(pen.value as? String, "Pro feature")
+            XCTAssertTrue(pen.isHittable)
+            attach(app, name: "\(title) Basic Free Ink")
+            pen.tap()
+            XCTAssertTrue(offer.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["free-ink-pen-settings-done"].exists)
+            dismissOffer()
+            waitForRemoval(offer, message: "Closing the offer returns to Free Ink")
+            XCTAssertTrue(pen.isHittable)
+            exitChart(in: app)
+        }
+    }
+
+    @MainActor
+    func testSettingsPenChoiceIsSharedWithFreeInkAndSurvivesCancelInBothChartStyles() throws {
+        let app = try fixtureApplication(proPens: true)
         app.launch()
         defer { app.terminate() }
 
@@ -144,7 +319,7 @@ final class ToolMeasureSelectionUITests: XCTestCase {
 
     @MainActor
     func testFreeInkPenSettingsPersistAcrossChartStylesAndRelaunch() throws {
-        let app = try fixtureApplication()
+        let app = try fixtureApplication(proPens: true)
         app.launch()
         defer { app.terminate() }
 
@@ -230,7 +405,7 @@ final class ToolMeasureSelectionUITests: XCTestCase {
 
     @MainActor
     func testPenSettingsRequiresExplicitDismissalInBothStyles() throws {
-        let app = try fixtureApplication()
+        let app = try fixtureApplication(proPens: true)
         app.launch()
         defer { app.terminate() }
         for title in fixtureTitles {
@@ -270,7 +445,7 @@ final class ToolMeasureSelectionUITests: XCTestCase {
 
     @MainActor
     func testGuidedFreeInkStrokesStayOnBothPagesAfterLift() throws {
-        let app = try fixtureApplication()
+        let app = try fixtureApplication(proPens: true)
         app.launch()
         defer { app.terminate() }
         for title in fixtureTitles {
@@ -316,7 +491,7 @@ final class ToolMeasureSelectionUITests: XCTestCase {
 
     @MainActor
     func testFreeInkMorePenControlsRespectDependenciesAndPersistOnDone() throws {
-        let app = try fixtureApplication()
+        let app = try fixtureApplication(proPens: true)
         app.launch()
         defer { app.terminate() }
         openFixture(fixtureTitles[0], in: app)
@@ -425,7 +600,7 @@ final class ToolMeasureSelectionUITests: XCTestCase {
 
     @MainActor
     func testFreeInkPenSettingsStackAtLargeText() throws {
-        let app = try fixtureApplication()
+        let app = try fixtureApplication(proPens: true)
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         app.launch()
         defer { app.terminate() }
@@ -1358,10 +1533,17 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             XCTAssertTrue(settings.waitForExistence(timeout: 5))
             XCTAssertGreaterThan(settings.frame.width, app.windows.firstMatch.frame.width * 0.25)
             XCTAssertGreaterThanOrEqual(settings.frame.height, 44)
-            let addPage = app.buttons["Add Page"]
+            let addPage = app.buttons["document-settings-add-page"]
             for offset in [0.04, 0.96] {
                 tapControlEdge(settings, at: offset)
-                XCTAssertTrue(addPage.waitForExistence(timeout: 5))
+                XCTAssertTrue(app.buttons["chart-settings-close"].waitForExistence(timeout: 5))
+                // Pages is the last section of the scrolling Chart Settings list.
+                let list = app.collectionViews["chart-settings-list"]
+                for _ in 0..<4 where !addPage.exists || !addPage.isHittable {
+                    list.swipeUp()
+                }
+                XCTAssertTrue(addPage.isHittable)
+                XCTAssertEqual(addPage.label, "Add Page")
                 dismissOpenMenu(in: app)
                 waitForRemoval(addPage, message: "Dismissing document settings leaves its trigger ready")
             }
@@ -1369,7 +1551,7 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             tapControlEdge(app.buttons["Measures"], at: 0.95)
             waitForPurpose("Change measures and rows", in: app)
             assertLayoutActionsDisabled(in: app)
-            XCTAssertTrue(app.buttons["Add One After"].isHittable)
+            XCTAssertTrue(app.buttons["Add bar after"].isHittable)
             exitChart(in: app)
         }
     }
@@ -2502,7 +2684,7 @@ final class ToolMeasureSelectionUITests: XCTestCase {
     }
 
     @MainActor
-    private func fixtureApplication(narrow: Bool = false) throws -> XCUIApplication {
+    private func fixtureApplication(narrow: Bool = false, proPens: Bool = false) throws -> XCUIApplication {
         #if targetEnvironment(simulator)
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
@@ -2511,6 +2693,7 @@ final class ToolMeasureSelectionUITests: XCTestCase {
             "-iChartChartPreviewMode", "collapsed", "-iChartChartsWorkspaceMode", "charts",
             "-iChartHasSeenAccountLanding", "NO", "-iChartHasSeenGuidedTourOffer", "YES"
         ]
+        if proPens { app.launchArguments.append("-iChartEditorUIPro") }
         if narrow { app.launchArguments.append("-iChartEditorUINarrow") }
         return app
         #else

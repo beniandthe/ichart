@@ -1,6 +1,24 @@
 import PencilKit
 import SwiftUI
 
+/// The Settings and Free Ink shortcuts share the same live plan check.
+struct FreeInkPenSettingsSheet: View {
+    @EnvironmentObject private var store: ChartLibraryStore
+    private var preferences = PenSettingsPreferences()
+
+    var body: some View {
+        if store.canUse(.penSettings) {
+            FreeInkPenSettingsView(settings: preferences.value) { settings in
+                guard store.canUse(.penSettings) else { return }
+                preferences.value = settings
+            }
+        } else {
+            UpgradeSheetView(feature: .penSettings)
+                .accessibilityIdentifier("pen-settings-upgrade-sheet")
+        }
+    }
+}
+
 /// The practice canvas belongs to the sheet and never receives a chart binding.
 struct FreeInkPenSettingsView: View {
     @Environment(\.dismiss) private var dismiss

@@ -239,7 +239,8 @@ final class DividerToolGuidanceTests: XCTestCase {
 
         if tool == .browse {
             XCTAssertTrue(expected.referenceText.contains("Tap a converted mark"))
-            XCTAssertTrue(expected.referenceText.contains("Tap an eligible divider, then its red X to merge the measures."))
+            XCTAssertTrue(expected.referenceText.contains("To merge measures, tap a single barline and use its red X when available."))
+            XCTAssertTrue(expected.referenceText.contains("Make Single. Both measures stay separate."))
             XCTAssertEqual(mounted.canvas.interactionMode, .browse)
             let measureID = chart.measures[0].id
             XCTAssertTrue(chart.canDeleteCommittedChordBarline(after: measureID))
@@ -265,7 +266,7 @@ final class DividerToolGuidanceTests: XCTestCase {
             assertVisible(try await node(nextActionText, in: mounted.window), in: mounted.window)
             // The initial no-measure cue has one step. The selected divider
             // returns to the ordinary two-step Select guidance.
-            let resizeInstruction = try await node("Tap a chord for handles on the sides of its box. Drag its body to move it.",
+            let resizeInstruction = try await node("Drag a chord to move it. Tap it to resize or delete it.",
                                                    in: mounted.window)
             assertVisible(resizeInstruction, in: mounted.window)
             let delete = try await node("Delete", in: mounted.window, button: true)
@@ -284,9 +285,9 @@ final class DividerToolGuidanceTests: XCTestCase {
                 "The selected divider's red X must be reachable through the actual hit overlay")
         } else {
             let layoutGuide = try XCTUnwrap(expected.details.first { $0.title == "Layout actions" })
-            XCTAssertTrue(layoutGuide.text.contains("Quick Actions holds the Layout controls"))
+            XCTAssertTrue(layoutGuide.text.contains("Look for Quick Actions"))
             XCTAssertTrue(layoutGuide.text.contains("to the left of the chart"))
-            XCTAssertTrue(layoutGuide.text.contains("below the tool controls in narrow windows"),
+            XCTAssertTrue(layoutGuide.text.contains("below the tools in narrow windows"),
                 "The guide must explain the responsive placement rather than promise a left-only sidebar")
             let quickActions = try await node("Quick Actions", in: mounted.window)
             assertVisible(quickActions, in: mounted.window)

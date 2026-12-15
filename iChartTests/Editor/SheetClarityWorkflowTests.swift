@@ -235,7 +235,7 @@ final class SheetClarityWorkflowTests: XCTestCase {
             try await settle(window)
 
             let initial = try NativeAccessibilityLookup.nodes(in: window)
-            for text in ["Choose a font set", "Tap a matched set to update this chart. Export PDF again to save a PDF with these fonts.",
+            for text in ["Choose a font set", "Tap a set to change the fonts. Export again to update the PDF.",
                 "Tap Customize to choose separate fonts for chords, the heading, cues or notation symbols."] {
                 XCTAssertTrue(initial.contains {
                     !$0.isButton && $0.element.accessibilityLabel?.contains(text) == true

@@ -76,6 +76,104 @@ final class CommittedDividerCrossStyleCanvasTests: XCTestCase {
         }
     }
 
+    func testSelectEitherStrokeThenResetOpeningInteriorAndEndDoublesWithoutJoining() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for paper in [false, true] {
+                var original = try chart(style)
+                let ids = original.measures.map(\.id)
+                original.systems[0].measures[0].leadingBarlineOverride = .double
+                original.systems[0].measures[0].barlineAfter = .double
+                original.systems[0].measures[2].barlineAfter = .double
+                if paper {
+                    XCTAssertTrue(original.adoptPaperMeasureLayout([
+                        [ids[0]: 0...0.3, ids[1]: 0.3...0.6, ids[2]: 0.6...1]
+                    ]))
+                    original.systems[0].measures[1].paperLayout?.leadingBarline = .double
+                }
+                let host = mount(original)
+                defer { host.close() }
+                var publications = 0
+                host.canvas.onChartChanged = { _ in publications += 1 }
+                var expected = original
+                for (step, selection) in [
+                    CommittedBarlineSelection(measureID: ids[0], doubleEdge: .leading),
+                    CommittedBarlineSelection(measureID: ids[0], doubleEdge: .trailing),
+                    CommittedBarlineSelection(measureID: ids[2], doubleEdge: .trailing)
+                ].enumerated() {
+                    host.canvas.layoutIfNeeded()
+                    let lines = LeadSheetCommittedChordBarlineOverlayGeometry.doubleLines(
+                        in: layout(host.canvas), layoutStyle: style)
+                    let line = try XCTUnwrap(lines.first { $0.selection == selection })
+                    XCTAssertFalse(lines.contains { $0.selection == .init(measureID: ids[1], doubleEdge: .leading) })
+                    for offset in [-line.separation / 2, line.separation / 2] {
+                        let point = CGPoint(x: line.frame.midX + offset, y: line.frame.midY)
+                        try assertInstalledTapRouting(at: point, in: host.canvas)
+                        try tap(point, in: host.canvas)
+                        XCTAssertEqual(host.canvas.selectedCommittedBarline, selection)
+                        XCTAssertEqual(host.canvas.chart, expected)
+                        XCTAssertEqual(publications, step)
+                    }
+                    let control = LeadSheetCommittedChordBarlineOverlayGeometry.controlFrames(for: line.frame).delete
+                    let point = CGPoint(x: control.midX, y: control.midY)
+                    try assertInstalledTapRouting(at: point, in: host.canvas)
+                    try tap(point, in: host.canvas)
+                    XCTAssertNil(host.canvas.selectedCommittedBarline)
+                    XCTAssertEqual(publications, step + 1)
+                    if step == 0 {
+                        if paper { expected.systems[0].measures[0].paperLayout?.leadingBarline = .single }
+                        else { expected.systems[0].measures[0].leadingBarlineOverride = .single }
+                    } else if step == 1 {
+                        expected.systems[0].measures[0].barlineAfter = .single
+                        if paper { expected.systems[0].measures[1].paperLayout?.leadingBarline = .single }
+                    } else {
+                        expected.systems[0].measures[2].barlineAfter = .single
+                    }
+                    expected.updatedAt = host.canvas.chart.updatedAt
+                    XCTAssertEqual(host.canvas.chart, expected)
+                }
+                XCTAssertEqual(try reopen(host.canvas.chart), expected)
+            }
+        }
+    }
+
+    func testDoubleLineSelectionCannotBecomeAJoinAndRepeatEdgesAreNotResetTargets() throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            var source = try chart(style)
+            let ids = source.measures.map(\.id)
+            source.systems[0].measures[0].barlineAfter = .double
+            source.systems[0].measures[1].barlineAfter = .double
+            source.systems[0].measures[2].barlineAfter = .final
+            let host = mount(source)
+            defer { host.close() }
+            let stale = CommittedBarlineSelection(measureID: ids[0], doubleEdge: .trailing)
+            let line = try XCTUnwrap(LeadSheetCommittedChordBarlineOverlayGeometry.doubleLines(
+                in: layout(host.canvas), layoutStyle: style).first { $0.selection == stale })
+            try tap(CGPoint(x: line.frame.midX, y: line.frame.midY), in: host.canvas)
+            XCTAssertEqual(host.canvas.selectedCommittedBarline, stale)
+
+            var single = source
+            single.systems[0].measures[0].barlineAfter = .single
+            host.canvas.chart = single
+            host.canvas.layoutIfNeeded()
+            XCTAssertNil(host.canvas.selectedCommittedBarline)
+            XCTAssertFalse(stale.isValid(in: single))
+            let control = LeadSheetCommittedChordBarlineOverlayGeometry.controlFrames(for: line.frame).delete
+            try tap(CGPoint(x: control.midX, y: control.midY), in: host.canvas)
+            XCTAssertEqual(host.canvas.chart, single)
+
+            XCTAssertNotNil(source.addRepeatSpan(startMeasureID: ids[1], endMeasureID: ids[1]))
+            host.canvas.chart = source
+            host.canvas.layoutIfNeeded()
+            let targets = LeadSheetCommittedChordBarlineOverlayGeometry.doubleLines(
+                in: layout(host.canvas), layoutStyle: style)
+            XCTAssertFalse(targets.contains { $0.selection.doubleEdge == .trailing })
+            for id in ids {
+                XCTAssertFalse(source.makeBarlineSingle(measureID: id, edge: .trailing))
+            }
+            XCTAssertEqual(source, host.canvas.chart)
+        }
+    }
+
     func testProtectedRhythmBoundaryExposesNoDeleteTargetAndTapDoesNotChangeNotation() throws {
         var original = try chart(.rhythmSectionSheet)
         let leftID = original.measures[0].id

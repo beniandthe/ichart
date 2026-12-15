@@ -9,6 +9,14 @@ enum IChartSimulatorPreviewLaunch {
         #endif
     }
 
+    static var showsProEditorUIFixture: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        showsEditorUIFixture && ProcessInfo.processInfo.arguments.contains("-iChartEditorUIPro")
+        #else
+        false
+        #endif
+    }
+
     static var editorWidthLimit: CGFloat? {
         #if DEBUG && targetEnvironment(simulator)
         if showsEditorUIFixture, ProcessInfo.processInfo.arguments.contains("-iChartEditorUINarrow") {

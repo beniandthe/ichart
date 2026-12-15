@@ -4,6 +4,11 @@ import Foundation
 import PencilKit
 #endif
 
+enum DoubleBarlineEdge: Hashable {
+    case leading
+    case trailing
+}
+
 extension Chart {
     private func persistentInkCoordinateSpace(
         _ coordinateSpace: PersistentInkCoordinateSpace?,
@@ -1132,6 +1137,63 @@ extension Chart {
         }
 
         removeMeasures(in: deletionRange)
+        updatedAt = .now
+        return true
+    }
+
+    /// Only the printed edge changes. In particular this does not join measures
+    /// or rebuild the system, even when the boundary has ink or a meter change.
+    func canMakeBarlineSingle(measureID: UUID, edge: DoubleBarlineEdge) -> Bool {
+        guard layoutStyle == .simpleChordSheet || layoutStyle == .rhythmSectionSheet,
+              let location = measureLocation(id: measureID) else { return false }
+        let row = systems[location.systemIndex].measures
+        let i = location.measureIndex
+        let measure = row[i]
+        switch edge {
+        case .leading:
+            guard !roadmapObjects.contains(where: {
+                $0.type == .repeatSpan && $0.startMeasureID == measureID
+            }) else { return false }
+            if usesPaperMeasureLayout {
+                guard let paper = measure.paperLayout, paper.leadingBarline == .double else { return false }
+                // The left measure owns a shared boundary.
+                if i > 0, row[i - 1].authoringState == .committed,
+                   let previous = row[i - 1].paperLayout, previous.rowIndex == paper.rowIndex,
+                   abs(previous.endFraction - paper.startFraction) <= 0.0001 { return false }
+                return true
+            }
+            return (measure.leadingBarlineOverride ?? (measure.index == 1 ? .double : .single)) == .double
+        case .trailing:
+            guard measure.authoringState == .committed, measure.barlineAfter == .double else { return false }
+            let nextID = row.indices.contains(i + 1) ? row[i + 1].id : nil
+            return !roadmapObjects.contains {
+                $0.type == .repeatSpan && ($0.endMeasureID == measureID || $0.startMeasureID == nextID)
+            }
+        }
+    }
+
+    @discardableResult
+    mutating func makeBarlineSingle(measureID: UUID, edge: DoubleBarlineEdge) -> Bool {
+        guard canMakeBarlineSingle(measureID: measureID, edge: edge),
+              let (row, i) = measureLocation(id: measureID) else { return false }
+        switch edge {
+        case .leading:
+            if usesPaperMeasureLayout {
+                systems[row].measures[i].paperLayout?.leadingBarline = .single
+            } else {
+                systems[row].measures[i].leadingBarlineOverride = .single
+            }
+        case .trailing:
+            systems[row].measures[i].barlineAfter = .single
+            // Paper measures store both sides of a shared boundary. Leave
+            // independent opening bars across a gap or a row break alone.
+            if usesPaperMeasureLayout, systems[row].measures.indices.contains(i + 1),
+               let left = systems[row].measures[i].paperLayout,
+               let right = systems[row].measures[i + 1].paperLayout, left.rowIndex == right.rowIndex,
+               abs(left.endFraction - right.startFraction) <= 0.0001, right.leadingBarline == .double {
+                systems[row].measures[i + 1].paperLayout?.leadingBarline = .single
+            }
+        }
         updatedAt = .now
         return true
     }

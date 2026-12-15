@@ -10,6 +10,8 @@ struct PDFExportPreviewView: View {
     var source: IChartPDFLibrarySource? = nil
     var pdfItemID: UUID? = nil
     var editableChartConversionUnavailableMessage: String? = nil
+    var conversionRequiresPro = false
+    @State private var showingProOptions = false
     var onSaveEditableChart: ((Chart) async -> Bool)? = nil
     var onEditableChartReviewDismissed: (() -> Void)? = nil
     @State private var showingShareSheet = false
@@ -95,7 +97,7 @@ struct PDFExportPreviewView: View {
     }
 
     private var canCreateEditableChart: Bool {
-        supportsEditableChartConversion && editableChartConversionUnavailableMessage == nil
+        supportsEditableChartConversion && !conversionRequiresPro && editableChartConversionUnavailableMessage == nil
     }
 
     private var supportsEditableChartConversion: Bool {
@@ -135,10 +137,21 @@ struct PDFExportPreviewView: View {
             }
             if supportsEditableChartConversion {
                 Button {
+                    if conversionRequiresPro {
+                        showingProOptions = true
+                        return
+                    }
                     guard canCreateEditableChart else { return }
                     showingEditableChartReview = true
                 } label: {
-                    if usesEditorPictographs {
+                    if conversionRequiresPro {
+                        HStack {
+                            Label("Create Editable Chart", systemImage: "square.and.pencil")
+                                .foregroundStyle(.secondary)
+                            ProFeatureBadge()
+                        }
+                        .frame(minHeight: 32)
+                    } else if usesEditorPictographs {
                         EditorPictographLabel(title: "Create Editable Chart", systemImage: "square.and.pencil")
                             .frame(minWidth: 44, minHeight: 44)
                     } else {
@@ -147,9 +160,10 @@ struct PDFExportPreviewView: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(IChartInterfaceStyle.actionText)
-                .disabled(!canCreateEditableChart)
-                .accessibilityHint(editableChartConversionUnavailableMessage
+                .tint(conversionRequiresPro ? Color(uiColor: .secondarySystemFill) : IChartInterfaceStyle.actionText)
+                .disabled(!canCreateEditableChart && !conversionRequiresPro)
+                .sheet(isPresented: $showingProOptions) { UpgradeSheetView(feature: .editablePDF) }
+                .accessibilityHint(conversionRequiresPro ? "View Pro options." : editableChartConversionUnavailableMessage
                     ?? "Review the chords and measures, choose Simple Chord Sheet or Rhythm Section Sheet, then choose Save as New Chart.")
                 .accessibilityIdentifier("pdf.preview.create-editable-chart")
                 Text(editableChartConversionUnavailableMessage

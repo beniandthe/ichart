@@ -22,7 +22,7 @@ enum ChartAppearancePanel: String, Identifiable {
     var subtitle: String {
         switch self {
         case .documentStyle:
-            return "Change the chart page surface without changing the app controls."
+            return "Choose a background for this chart and its PDF."
         case .notationFont:
             return "Choose the notation symbol style used in the chart."
         case .engraving:
@@ -41,7 +41,7 @@ enum ChartAppearancePanel: String, Identifiable {
     func instruction(for layoutStyle: ChartLayoutStyle) -> String {
         switch self {
         case .documentStyle:
-            return "Tap a style to change the chart’s page surface."
+            return "Tap a background to use it on every page."
         case .notationFont:
             return "Compare the symbol samples, then tap a font."
         case .engraving:
@@ -55,10 +55,11 @@ struct ChartAppearanceSheetView: View {
     @Binding var chart: Chart
     let panel: ChartAppearancePanel
     var premiumFontAccess: () -> Bool = { false }
+    var premiumStyleAccess: () -> Bool = { false }
     private var canUsePremiumFonts: Bool { premiumFontAccess() }
     @State private var operationMessage: String?
     @State private var operationID = UUID()
-    @State private var showingPremiumFontUpgrade = false
+    @State private var showingUpgrade = false
 
     var body: some View {
         NavigationStack {
@@ -68,7 +69,9 @@ struct ChartAppearanceSheetView: View {
                         panel.instruction(for: chart.layoutStyle),
                         "Changes apply immediately to this chart and to future PDF exports."
                     ] + (panel == .notationFont && !canUsePremiumFonts ? [
-                        "Petaluma, MuseJazz, and Finale Jazz require Pro to apply. Fonts already saved in a chart stay in use."
+                        "Tap a locked font to see Pro options. Saved fonts stay in use."
+                    ] : []) + (panel == .documentStyle && !premiumStyleAccess() ? [
+                        "Tap a locked style to see Pro options. Saved styles stay in use."
                     ] : []))
                     .accessibilityIdentifier("appearance-sheet-instruction")
                 }
@@ -105,9 +108,9 @@ struct ChartAppearanceSheetView: View {
         }
         .animation(.easeOut(duration: 0.16), value: operationMessage)
         .presentationDetents([.medium, .large])
-        .sheet(isPresented: $showingPremiumFontUpgrade) {
-            UpgradeSheetView(feature: .fontPresets)
-                .accessibilityIdentifier("fonts-upgrade-sheet")
+        .sheet(isPresented: $showingUpgrade) {
+            UpgradeSheetView(feature: panel == .documentStyle ? .sheetStyles : .fontPresets)
+                .accessibilityIdentifier(panel == .documentStyle ? "styles-upgrade-sheet" : "fonts-upgrade-sheet")
         }
     }
 
@@ -117,9 +120,21 @@ struct ChartAppearanceSheetView: View {
                 AppearanceChoiceRow(
                     title: preset.sheetDisplayText(for: chart.layoutStyle),
                     detail: preset.sheetDetailText(for: chart.layoutStyle),
-                    isSelected: chart.stylePreset == preset
+                    isSelected: chart.stylePreset.selectedSheetRow(for: chart.layoutStyle) == preset,
+                    requiresUpgrade: preset.requiresPro(for: chart.layoutStyle) && !premiumStyleAccess(),
+                    upgradeHint: "Opens Pro sheet style options. This chart keeps its current style."
                 ) {
+                    guard !preset.requiresPro(for: chart.layoutStyle) || premiumStyleAccess() else {
+                        showingUpgrade = true
+                        return
+                    }
+                    guard chart.stylePreset.selectedSheetRow(for: chart.layoutStyle) != preset else { return }
                     applyAppearanceChange("Updating page style...") {
+                        guard !preset.requiresPro(for: chart.layoutStyle) || premiumStyleAccess() else {
+                            operationMessage = nil
+                            showingUpgrade = true
+                            return
+                        }
                         chart.setStylePreset(preset)
                     }
                 }
@@ -142,14 +157,14 @@ struct ChartAppearanceSheetView: View {
                     let selection = ChartFontSelection.notation(preset)
                     guard ChartFontSelectionPolicy.canApply(selection, to: chart,
                         canUsePremiumFonts: canUsePremiumFonts) else {
-                        showingPremiumFontUpgrade = true
+                        showingUpgrade = true
                         return
                     }
                     applyAppearanceChange("Updating fonts...") {
                         guard ChartFontSelectionPolicy.apply(selection, to: &chart,
                             canUsePremiumFonts: premiumFontAccess()) else {
                             operationMessage = nil
-                            showingPremiumFontUpgrade = true
+                            showingUpgrade = true
                             return
                         }
                     }
@@ -430,6 +445,7 @@ private struct AppearanceChoiceRow: View {
     var previewFont: Font?
     let isSelected: Bool
     var requiresUpgrade = false
+    var upgradeHint = "Opens Pro font options. The chart keeps its current fonts."
     let action: () -> Void
 
     var body: some View {
@@ -438,25 +454,22 @@ private struct AppearanceChoiceRow: View {
                 HStack(spacing: 8) {
                     Text(title)
                         .font(.headline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(requiresUpgrade ? Color.secondary : Color.primary)
 
                     if requiresUpgrade {
-                        Text("Pro")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel("Pro font")
+                        ProFeatureBadge()
                     }
 
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(IChartInterfaceStyle.actionText)
+                            .foregroundStyle(requiresUpgrade ? Color.secondary : IChartInterfaceStyle.actionText)
                     }
                 }
 
                 if let preview {
                     Text(preview)
                         .font(previewFont ?? .subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(requiresUpgrade ? Color.secondary : Color.primary)
                 }
 
                 Text(detail)
@@ -472,7 +485,7 @@ private struct AppearanceChoiceRow: View {
         }
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .accessibilityHint(requiresUpgrade
-            ? "Opens Pro font options. The chart keeps its current fonts."
-            : "Updates this chart now; future PDF exports use the changes.")
+            ? upgradeHint
+            : "Updates this chart and future PDF exports.")
     }
 }

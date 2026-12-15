@@ -96,9 +96,9 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
                 try activate(try await node("chart-pitch-close", in: mounted.window))
                 try await waitForMenuDismissal(in: mounted.window)
 
-                let preset = try XCTUnwrap(StylePreset.sheetPresets(for: style).first {
-                    $0 != mounted.binding.wrappedValue.stylePreset
-                })
+                // Exercise an available page change even when this fixture runs on Basic.
+                let preset: StylePreset = style == .simpleChordSheet ? .plainWhite : .rehearsalDraft
+                XCTAssertNotEqual(preset, mounted.binding.wrappedValue.stylePreset)
                 try activate(try await node("editor-document-settings", in: mounted.window))
                 try activate(try await settingsControl("document-settings-style", in: mounted.window))
                 let currentStyle = try await settingsControl("appearance-style-\(mounted.binding.wrappedValue.stylePreset.rawValue)", in: mounted.window)
@@ -236,11 +236,22 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
         return PKDrawing(strokes: [stroke]).dataRepresentation()
     }
 
+    // iPadOS can wrap a visible popover in a zero-sized, non-clipping
+    // container. Query the presented content directly for those fixture rows.
+    private func menuNodes(_ identifier: String, in window: UIWindow) throws -> [NativeAccessibilityLookup.Node] {
+        if identifier.hasPrefix("fixture-"), !identifier.hasSuffix("-trigger"),
+           let content = presentedController(in: window.rootViewController)?.viewIfLoaded,
+           content.window === window {
+            return try NativeAccessibilityLookup.nodes(in: content)
+        }
+        return try NativeAccessibilityLookup.nodes(in: window)
+    }
+
     private func node(_ identifier: String, in window: UIWindow,
                       buttonsOnly: Bool = true) async throws -> NativeAccessibilityLookup.Node {
         for _ in 0..<60 {
             window.layoutIfNeeded()
-            if let found = try NativeAccessibilityLookup.nodes(in: window).first(where: {
+            if let found = try menuNodes(identifier, in: window).first(where: {
                 $0.identifier == identifier && (!buttonsOnly || $0.isButton)
                     && (buttonsOnly || !$0.frame(in: window).intersection(window.bounds).isEmpty)
             }) { return found }
@@ -339,7 +350,7 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
     }
 
     private func contains(_ identifier: String, in window: UIWindow) -> Bool {
-        (try? NativeAccessibilityLookup.nodes(in: window).contains { $0.identifier == identifier }) ?? false
+        (try? menuNodes(identifier, in: window).contains { $0.identifier == identifier }) ?? false
     }
 
     private func containsLabel(_ label: String, in window: UIWindow) -> Bool {

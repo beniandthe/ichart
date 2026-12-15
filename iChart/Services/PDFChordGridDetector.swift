@@ -19,8 +19,8 @@ enum PDFChordGridDetector {
 
         var errorDescription: String? {
             switch self {
-            case .unableToRender: "The chord-grid rules could not be read from this PDF page."
-            case .unsupportedLayout: "This PDF page has an incomplete or ambiguous chord-grid row."
+            case .unableToRender: "iChart couldn’t read the barlines on this page."
+            case .unsupportedLayout: "iChart couldn’t tell where the measures begin and end in one row."
             }
         }
     }

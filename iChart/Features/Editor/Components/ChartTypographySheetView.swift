@@ -17,12 +17,11 @@ struct ChartTypographySheetView: View {
             List {
                 Section {
                     EditorSheetInstruction(title: "Choose a font set", steps: [
-                        "Tap a matched set to update this chart. Export PDF again to save a PDF with these fonts.",
-                        "Tap Customize to choose separate fonts for chords, the heading, cues or notation symbols.",
-                        canUsePremiumFonts
-                            ? "Your Pro access includes Petaluma, MuseJazz, and Finale Jazz."
-                            : "Petaluma, MuseJazz, and Finale Jazz require Pro to apply. Fonts already saved in a chart stay in use."
-                    ])
+                        "Tap a set to change the fonts. Export again to update the PDF.",
+                        "Tap Customize to choose separate fonts for chords, the heading, cues or notation symbols."
+                    ] + (canUsePremiumFonts ? [] : [
+                        "Tap a locked font to see Pro options. Saved fonts stay in use."
+                    ]))
                     .accessibilityIdentifier("fonts-sheet-instruction")
                 }
 
@@ -52,7 +51,7 @@ struct ChartTypographySheetView: View {
 
                 Section {
                     DisclosureGroup(isExpanded: $showsIndividualFonts) {
-                        Text("Choose separate fonts for chords, the heading, cues, or notation symbols. Choose Use Matched Set to restore that part to the selected family.")
+                        Text("Choose Use Matched Set to undo a font override.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -247,19 +246,16 @@ private struct TypographyChoiceRow: View {
                 HStack(spacing: 8) {
                     Text(title)
                         .font(.headline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(requiresUpgrade ? Color.secondary : Color.primary)
 
                     if requiresUpgrade {
-                        Text("Pro")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel("Pro font")
+                        ProFeatureBadge()
                     }
 
                     if isSelected {
                         Image(systemName: "checkmark")
                             .font(.headline)
-                            .foregroundStyle(IChartInterfaceStyle.actionText)
+                            .foregroundStyle(requiresUpgrade ? Color.secondary : IChartInterfaceStyle.actionText)
                             .accessibilityLabel("Selected")
                     }
                 }
@@ -267,7 +263,7 @@ private struct TypographyChoiceRow: View {
                 if let preview {
                     Text(preview)
                         .font(previewFont ?? .subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(requiresUpgrade ? Color.secondary : Color.primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
