@@ -26,11 +26,11 @@ enum MeasureLayoutAction: String, CaseIterable, Identifiable, Hashable {
         case .startNewRow:
             "Make the selected measure the start of a new row."
         case .joinRowAbove:
-            "Move this row’s first measure through the selected measure into the row above. Both rows resize evenly."
+            "Move the measures from the start of this row through the selected measure to the row above."
         case .moveToRowBelow:
-            "Move the selected measure and any measures after it in this row into the row below. Both rows resize evenly."
+            "Move the selected measure and the rest of this row to the row below."
         case .mergeWithNext:
-            "Remove the divider after the selected measure, combining it with the next measure."
+            "Remove the barline between this measure and the next."
         case .evenRowWidths:
             isOnlyMeasureInRow
                 ? "Expand this single measure to fill its row."
@@ -76,7 +76,7 @@ enum MeasureLayoutActionGuidance {
             }
             return chart.canInsertSystemBreak(before: measureID)
                 ? .available
-                : .unavailable("Select an eligible measure inside a row. Existing row, page and key boundaries stay in place.")
+                : .unavailable("Choose a measure that doesn’t already start a row, page or key change.")
         }
         guard chart.layoutStyle == .simpleChordSheet || chart.layoutStyle == .rhythmSectionSheet else {
             return .unavailable("This layout does not support measure row editing.")
@@ -110,11 +110,11 @@ enum MeasureLayoutActionGuidance {
                     ? "There is no row above this measure."
                     : "There is no row below this measure.")
             case .failure(.pageBreak):
-                return .unavailable("A measure cannot move across an explicit page break.")
+                return .unavailable("Measures can’t move across a page break.")
             case .failure(.keyChange):
-                return .unavailable("Keep the row boundary at this key change.")
+                return .unavailable("A key change starts a new row here.")
             case .failure(.measureLimit):
-                return .unavailable("The destination row would exceed the measure limit.")
+                return .unavailable("The measures won’t fit in that row.")
             }
 
         case .mergeWithNext:
@@ -133,7 +133,7 @@ enum MeasureLayoutActionGuidance {
                 return .unavailable("Render or finish this open measure before merging it.")
             }
             if left.barlineAfter != .single {
-                return .unavailable("Only an ordinary single barline can be removed by merging.")
+                return .unavailable("Choose two measures separated by a single barline.")
             }
             if chart.keyChange(atStartOf: right.id) != nil {
                 return .unavailable("The next measure starts a key change.")
@@ -143,12 +143,12 @@ enum MeasureLayoutActionGuidance {
             }
             if chart.layoutStyle == .rhythmSectionSheet,
                chart.hasFreeInkArticulations(in: [left.id, right.id]) {
-                return .unavailable("A converted mark uses these measures. Use Restore Ink in Free Ink first.")
+                return .unavailable("Use Restore Ink in Free Ink before merging these measures.")
             }
             if chart.layoutStyle == .rhythmSectionSheet, left.beatGridPreset != right.beatGridPreset {
                 return .unavailable("These measures use different rhythmic grids.")
             }
-            return .unavailable("These measures contain rhythm or handwriting that must be preserved separately.")
+            return .unavailable("The rhythm or handwriting in these measures prevents merging.")
         }
     }
 }

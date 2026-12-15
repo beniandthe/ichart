@@ -7,7 +7,7 @@ enum ChordInkWorkflowSettings {
     // parked API reader in the application factory.
     static let onlineRecognitionKey = "iChartOnlineChordRecognition"
     static let defaultOnlineRecognition = false
-    static let onDeviceRecognitionDescription = "Automatic and Manual read chords, barlines and ending brackets on your iPad without an account or internet connection. Your original ink stays saved."
+    static let onDeviceRecognitionDescription = "Automatic and Manual read chords, barlines and ending brackets on your iPad without an account or internet connection."
 
     static let manualRenderWithPreviewTitle = "Manual Render with Preview"
     static let automaticRenderingDescription = "Leave space between chords. Each chord renders as you move on. Pause to finish the last chord."

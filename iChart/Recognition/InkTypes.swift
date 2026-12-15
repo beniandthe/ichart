@@ -394,7 +394,7 @@ enum ChordInkRecognitionPolicy {
             return ChordInkRecognitionDecision(
                 action: .confirm,
                 acceptedText: result.match?.displayText,
-                reason: "This chord was edited. Check the complete chord before rendering.",
+                reason: "Check the edited chord before rendering.",
                 isCloseRace: false,
                 competingCandidateText: nil,
                 confidenceGap: nil
@@ -404,7 +404,7 @@ enum ChordInkRecognitionPolicy {
             return ChordInkRecognitionDecision(
                 action: .confirm,
                 acceptedText: nil,
-                reason: "No reliable read yet. Type the chord you meant, then use it on the chart.",
+                reason: "Couldn’t read the chord. Type it to add it to the chart.",
                 isCloseRace: false,
                 competingCandidateText: nil,
                 confidenceGap: nil
@@ -437,7 +437,7 @@ enum ChordInkRecognitionPolicy {
             return ChordInkRecognitionDecision(
                 action: .confirm,
                 acceptedText: acceptedText,
-                reason: "Low-confidence read. Choose a suggestion or type the chord you meant.",
+                reason: "Check this chord. Choose a suggestion or type the chord.",
                 isCloseRace: false,
                 competingCandidateText: nil,
                 confidenceGap: nil
@@ -464,7 +464,7 @@ enum ChordInkRecognitionPolicy {
             return ChordInkRecognitionDecision(
                 action: .confirm,
                 acceptedText: acceptedText,
-                reason: "Recognition candidate limit hit. Choose a suggestion or type the chord you meant.",
+                reason: "Check this chord. Choose a suggestion or type the chord.",
                 isCloseRace: false,
                 competingCandidateText: nil,
                 confidenceGap: nil
@@ -478,7 +478,7 @@ enum ChordInkRecognitionPolicy {
             return ChordInkRecognitionDecision(
                 action: .confirm,
                 acceptedText: acceptedText,
-                reason: "Unsupported high-confidence read. Choose a suggestion or type the chord you meant.",
+                reason: "Check the spelling. Choose a suggestion or type the chord.",
                 isCloseRace: false,
                 competingCandidateText: nil,
                 confidenceGap: nil
@@ -492,7 +492,7 @@ enum ChordInkRecognitionPolicy {
             return ChordInkRecognitionDecision(
                 action: .confirm,
                 acceptedText: acceptedText,
-                reason: "No clear root evidence. Choose a suggestion or type the chord you meant.",
+                reason: "Check the root note. Choose a suggestion or type the chord.",
                 isCloseRace: false,
                 competingCandidateText: nil,
                 confidenceGap: nil
@@ -507,7 +507,7 @@ enum ChordInkRecognitionPolicy {
             return ChordInkRecognitionDecision(
                 action: .confirm,
                 acceptedText: acceptedText,
-                reason: "Ambiguous root read. Choose a suggestion or type the chord you meant.",
+                reason: "Check the root note. Choose a suggestion or type the chord.",
                 isCloseRace: false,
                 competingCandidateText: nil,
                 confidenceGap: nil
@@ -521,7 +521,7 @@ enum ChordInkRecognitionPolicy {
             return ChordInkRecognitionDecision(
                 action: .confirm,
                 acceptedText: acceptedText,
-                reason: "Ambiguous root read. Choose a suggestion or type the chord you meant.",
+                reason: "Check the root note. Choose a suggestion or type the chord.",
                 isCloseRace: true,
                 competingCandidateText: rootRace.runnerUpRoot,
                 confidenceGap: rootRace.absoluteGapToRunnerUp
@@ -539,7 +539,7 @@ enum ChordInkRecognitionPolicy {
                 return ChordInkRecognitionDecision(
                     action: .confirm,
                     acceptedText: acceptedText,
-                    reason: "Close uncommon spelling. Choose the chord you meant, or type it in.",
+                    reason: "Check the spelling. Choose a suggestion or type the chord.",
                     isCloseRace: true,
                     competingCandidateText: competingText,
                     confidenceGap: gap
@@ -565,7 +565,7 @@ enum ChordInkRecognitionPolicy {
                 return ChordInkRecognitionDecision(
                     action: .confirm,
                     acceptedText: acceptedText,
-                    reason: "Close race. Choose the chord you meant, or type it in.",
+                    reason: "Choose the chord you meant or type it in.",
                     isCloseRace: true,
                     competingCandidateText: competingText,
                     confidenceGap: gap
@@ -590,26 +590,26 @@ enum ChordInkRecognitionPolicy {
         case .corroborated:
             return "Choose a suggestion or type the chord you meant."
         case .insufficientSymbolEvidence:
-            return "I couldn't verify every part of this chord. Choose a suggestion or type it in."
+            return "Check this chord. Choose a suggestion or type the chord."
         case .insufficientCapturedFamilyEvidence:
-            return "This chord form still needs handwriting confirmation. Choose the suggestion or type it in."
+            return "Check this chord. Choose a suggestion or type the chord."
         case .insufficientPointDensity:
-            return "This chord is too sparse to place confidently. Choose a suggestion or type it in."
+            return "Check the handwriting. Choose a suggestion or type the chord."
         case .conflictingExtensionEvidence:
-            return "The extension could be read more than one way. Choose a suggestion or type it in."
+            return "Check the extension. Choose a suggestion or type the chord."
         case .conflictingAccidentalEvidence:
-            return "The accidental could be read more than one way. Choose a suggestion or type it in."
+            return "Check the accidental. Choose a suggestion or type the chord."
         case .conflictingAlterationEvidence:
-            return "The alteration could be read more than one way. Choose a suggestion or type it in."
+            return "Check the alteration. Choose a suggestion or type the chord."
         case .conflictingQualityEvidence:
-            return "The chord quality could be read more than one way. Choose a suggestion or type it in."
+            return "Check the chord quality. Choose a suggestion or type the chord."
         case .implausibleRootGeometry:
-            return "This mark doesn't have a reliable chord-root shape. Choose a suggestion or type the chord you meant."
+            return "Check the root note. Choose a suggestion or type the chord."
         case .unstableUnderPointDensity,
              .unstableUnderScale,
              .unstableUnderCounterclockwiseRotation,
              .unstableUnderClockwiseRotation:
-            return "Small variations change this read. Choose a suggestion or type the chord you meant."
+            return "Check this chord. Choose a suggestion or type the chord."
         }
     }
 

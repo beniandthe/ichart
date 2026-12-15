@@ -65,7 +65,7 @@ struct IChartPlanAccessPresentation: Equatable {
     var showsBetaControls: Bool { isFreeBeta && !isAccessChecking }
     var showsPaidPlans: Bool { !isFreeBeta && !isAccessChecking && canOfferPaidPurchases }
     var checkingMessage: String {
-        accessStatusMessage ?? "Plan access is being checked. Your saved charts, PDFs and setlists remain available. Reconnect and try again."
+        accessStatusMessage ?? "Checking your plan. Reconnect and try again."
     }
     func forumEntitlements(from local: AppEntitlements) -> AppEntitlements {
         guard !canUseHostedAccountFeatures else { return local }
@@ -84,25 +84,25 @@ struct IChartPlanAccessPresentation: Equatable {
     }
     var projectReadOnlyMessage: String {
         if isAccessChecking {
-            return "Plan access is being checked. Open any saved chart to edit or export it. Use Retry Access Check in Settings to refresh Project organization."
+            return "Checking your plan. Open a saved chart to edit or export it. To check again, tap Retry Access Check in Settings."
         }
         return isFreeBeta
-            ? "Your Projects are read-only on Basic. Open any chart to edit or export it. Rejoin free Pro in Settings to manage Projects and variants."
-            : "Your Projects are read-only on Basic. Open any chart to edit or export it. Pro lets you manage Projects and variants."
+            ? "Projects are read-only on Basic. Open a chart to edit or export it. Rejoin free Pro in Settings to manage projects and variants."
+            : "Projects are read-only on Basic. Open a chart to edit or export it. Upgrade to Pro to manage projects and variants."
     }
     var projectCreationMessage: String {
         if isAccessChecking { return projectReadOnlyMessage }
         return isFreeBeta
-            ? "Rejoin free Pro in Settings to use Projects. Your existing projects and charts are kept."
-            : "Pro lets you group charts for the same song and manage variants. Every saved chart stays editable on Basic."
+            ? "Rejoin free Pro in Settings to use Projects."
+            : "Use Pro to group different versions of a song in one project."
     }
     var forumRecoveryMessage: String {
         if isAccessChecking {
-            return "Plan access is being checked. Open Plan Settings and use Retry Access Check. Your saved PDFs and queued charts are kept."
+            return "Checking your plan. Tap Open Plan Settings, then Retry Access Check."
         }
         return isFreeBeta
-            ? "Choose Open Plan Settings, then Rejoin Pro — Free to browse and share community charts. Your saved PDFs and queued charts are kept."
-            : "Open Plan Settings to check your Pro access. A verified account can still browse and read; your saved PDFs and queued charts are kept."
+            ? "Tap Open Plan Settings, then Rejoin Pro — Free to browse and share community charts."
+            : "Tap Open Plan Settings to check your Pro access. Sign in with a verified account to browse and read."
     }
 }
 
@@ -190,13 +190,13 @@ struct IChartBetaProControls: View {
             if store.isCoordinatedActivation && store.isAccessChecking {
                 IChartPlanAccessCheckView(presentation: .resolved(store: store, fallbackPolicy: store.resolvedAccessPolicy))
             } else if store.isCoordinatedActivation && !store.resolvedAccessPolicy.isFreeBeta {
-                Text("Paid plans are active. Use Restore Purchases or Manage Subscription for existing Apple billing. Your saved work is kept.")
+                Text("Paid plans are active. Use Restore Purchases or Manage Subscription for an existing Apple subscription.")
                     .font(.footnote)
             } else if store.ownerID == nil {
                 Text("Sign in to your verified iChart account to use free Pro.")
                     .font(.footnote)
             } else if store.status?.betaAvailable == false {
-                Text("Free Pro access is currently unavailable. Your saved work is kept.")
+                Text("Free Pro is unavailable right now.")
                     .font(.footnote)
             } else if store.freeProAccess {
                 if allowsLeaving {

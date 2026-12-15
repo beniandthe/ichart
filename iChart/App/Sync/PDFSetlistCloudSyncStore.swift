@@ -123,7 +123,7 @@ final class IChartPDFSetlistCloudSyncStore: ObservableObject {
         guard !isWorking, let service, let ownerID, canSync, isOnline,
               let lists = setlistStore, let pdfs = pdfStore else { return }
         guard !lists.cloudMetadataUnavailable else {
-            status = "Setlist sync metadata needs recovery. Your local setlists and PDFs remain available."
+            status = "Setlist sync is paused. You can still open your setlists and PDFs on this iPad."
             return
         }
         guard lists.loadError == nil, pdfs.recoveryErrorMessage == nil else {

@@ -169,7 +169,7 @@ final class SheetClarityWorkflowTests: XCTestCase {
             XCTAssertEqual(context.element.accessibilityLabel, guidance.context)
             XCTAssertEqual(guide.element.accessibilityLabel, guidance.detailsTitle)
             XCTAssertEqual(guide.element.accessibilityHint,
-                "Open examples and detailed instructions without changing the chart.")
+                "Opens instructions and examples for this tool.")
             for node in [purpose, context, guide] {
                 let frame = node.frame(in: window)
                 XCTAssertFalse(frame.isEmpty)
@@ -235,12 +235,10 @@ final class SheetClarityWorkflowTests: XCTestCase {
             try await settle(window)
 
             let initial = try NativeAccessibilityLookup.nodes(in: window)
-            for text in ["Choose a font set", "Tap a set to change the fonts. Export again to update the PDF.",
-                "Tap Customize to choose separate fonts for chords, the heading, cues or notation symbols."] {
-                XCTAssertTrue(initial.contains {
-                    !$0.isButton && $0.element.accessibilityLabel?.contains(text) == true
-                }, "The visible Fonts helper must explain \(text)")
-            }
+            XCTAssertFalse(initial.contains {
+                $0.element.accessibilityLabel == "Choose a font set"
+                    || $0.element.accessibilityLabel?.hasPrefix("Tap Customize to choose") == true
+            })
             XCTAssertFalse(initial.contains {
                 ($0.element.accessibilityLabel ?? "").hasPrefix("Use Matched Set")
             }, "Individual overrides should start collapsed")

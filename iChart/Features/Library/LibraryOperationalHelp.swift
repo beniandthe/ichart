@@ -8,125 +8,129 @@ extension IChartHelpArticleSection {
                 id: "account-plan", title: "Check Plan Access", systemImageName: "arrow.clockwise",
                 body: presentation.checkingMessage,
                 bullets: [
-                    "Open Settings → Plan. Reconnect, then tap Retry Access Check.",
-                    "Use Restore Purchases for an existing Apple purchase, or Manage Subscription to open Apple's billing controls.",
-                    "Keep using your saved charts, PDFs, and local setlists while the check finishes."
+                    "Reconnect to the internet, then open Settings → Plan and tap Retry Access Check.",
+                    "Tap Restore Purchases for a previous Apple purchase, or Manage Subscription to manage billing with Apple."
                 ])
         } else if presentation.isFreeBeta {
             planSection = Self(
                 id: "account-plan", title: "Choose Basic or Free Pro", systemImageName: "star.circle",
-                body: "Open Settings → Plan to check your access or change your free Pro choice.",
                 bullets: [
-                    "Sign in to a verified account in Settings → Account to use free Pro.",
+                    "To use free Pro, sign in with a verified account in Settings → Account.",
+                    "Open Settings → Plan to check access or change your plan.",
                     "To choose Basic, tap Leave Pro — Use Basic, then Use Basic. Choose Keep Free Pro to cancel.",
-                    "On Basic, tap Rejoin Pro — Free to return to free Pro. Basic allows creation and duplication up to \(AppEntitlements.recommendedBasicChartLimit) local charts. Saved charts remain editable.",
-                    "Use Manage My Subscription for existing Apple billing, or Restore Purchase History to refresh an existing Apple purchase."
+                    "On Basic, tap Rejoin Pro — Free to return to free Pro.",
+                    "On Basic, you can create or duplicate up to \(AppEntitlements.recommendedBasicChartLimit) local charts. Saved charts remain editable.",
+                    "Tap Manage My Subscription for Apple billing or Restore Purchase History to find a previous purchase."
                 ])
         } else {
             planSection = Self(
                 id: "account-plan", title: "Check Pro and Apple Purchases", systemImageName: "star.circle",
-                body: "Open Settings → Plan to see your current access and available Pro plans.",
                 bullets: [
-                    "Choose a displayed plan or offer and review Apple's confirmation before subscribing.",
-                    "Tap Restore Purchases to reconnect an existing Apple purchase. Read the resulting status before trying again.",
-                    "Tap Manage Subscription to open Apple's subscription controls.",
-                    "Basic allows creation and duplication up to \(AppEntitlements.recommendedBasicChartLimit) local charts. You can still open, edit, and export every saved chart, and read saved PDFs and local setlists."
+                    "Open Settings → Plan to see your plan and Pro options.",
+                    "Choose a plan or offer and review Apple’s confirmation before subscribing.",
+                    "If you’ve already subscribed through Apple, tap Restore Purchases.",
+                    "Tap Manage Subscription to manage billing with Apple.",
+                    "On Basic, you can create or duplicate up to \(AppEntitlements.recommendedBasicChartLimit) local charts.",
+                    "You can open, edit, and export every saved chart and read saved PDFs and setlists."
                 ])
         }
 
         let forumAccessInstruction: String
         let cloudAccessInstruction: String
         if presentation.isAccessChecking {
-            forumAccessInstruction = "If plan access is being checked, open Settings → Plan and tap Retry Access Check after reconnecting."
-            cloudAccessInstruction = "If access is being checked, open Settings → Plan and tap Retry Access Check after reconnecting."
+            forumAccessInstruction = "Reconnect to the internet, then open Settings → Plan and tap Retry Access Check."
+            cloudAccessInstruction = "Reconnect to the internet, then open Settings → Plan and tap Retry Access Check."
         } else if presentation.isFreeBeta {
-            forumAccessInstruction = "Sign in to a verified account. If Forums requires Pro, choose Open Plan Settings, then Rejoin Pro — Free."
-            cloudAccessInstruction = "Sign in to a verified account. If cloud backup requires Pro, open Settings → Plan and choose Rejoin Pro — Free."
+            forumAccessInstruction = "Sign in with a verified account. To rejoin free Pro, tap Open Plan Settings → Rejoin Pro — Free."
+            cloudAccessInstruction = "Sign in with a verified account. To rejoin free Pro, open Settings → Plan and choose Rejoin Pro — Free."
         } else {
-            forumAccessInstruction = "Sign in to a verified account to browse and read. Use View Pro Options for new PDF downloads, publishing, votes, and comments."
-            cloudAccessInstruction = "Sign in to a verified account with active Pro. Use Settings → Plan to restore an existing purchase or check Pro options."
+            forumAccessInstruction = "Sign in with a verified account to browse. Tap View Pro Options to download PDFs, publish charts, vote or comment."
+            cloudAccessInstruction = "Cloud backup requires Pro. Sign in with a verified account. To restore a purchase, open Settings → Plan."
         }
 
         return [
             Self(
                 id: "account-sign-in", title: "Sign In or Create an Account", systemImageName: "person.crop.circle",
-                body: "Open Settings → Account to sign in, create an account, or check your account status.",
                 bullets: [
-                    "Choose Sign In, enter your email and password, then tap Sign In.",
-                    "For a new account, choose Create Account. Enter your first name, last name, email, and a password with at least 8 characters, then tap Create Account.",
-                    "Open the verification email on this iPad. Tap Verify iChart Account, then Return to iChart on the browser page.",
-                    "If no email arrives after a few minutes, tap Email Didn't Arrive?, then Send Replacement Email. If you already verified, tap Already Verified? Sign In.",
-                    "Choose Keyboard to type. Choose Scribble, then tap the field with Apple Pencil before writing. Password fields use the keyboard."
+                    "Open Settings → Account. Choose Sign In, enter your email and password, then tap Sign In.",
+                    "For a new account, choose Create Account and enter your first name, last name and email.",
+                    "Choose a password with at least 8 characters, then tap Create Account.",
+                    "Open the verification email on this iPad. Tap Verify iChart Account, then Return to iChart.",
+                    "If the email hasn’t arrived after a few minutes, tap Email Didn't Arrive?, then Send Replacement Email.",
+                    "If you’ve verified your email, tap Already Verified? Sign In."
                 ]),
             Self(
                 id: "account-recovery", title: "Recover or Refresh an Account", systemImageName: "lock.rotation",
-                body: "Use Settings → Account when you need a password reset or an account connection check.",
                 bullets: [
-                    "To reset a password, choose Sign In, enter the account email, then tap Reset Password. Open the reset email on this iPad and return to iChart.",
-                    "In the recovery form, enter a new password with at least 8 characters, then tap Save Password.",
-                    "If Account says Offline, reconnect and tap Reconnect. When signed in, use Refresh to check the account again.",
-                    "If Complete Account Identity appears, enter your first and last name, then tap Save Account Name. Contact support to change an existing account name or email.",
-                    "Sign Out ends the current account session. Delete Account opens a separate confirmation for permanently removing the account and server data. Apple billing is managed through Settings → Plan."
+                    "In Settings → Account, choose Sign In, enter your email, then tap Reset Password.",
+                    "Open the link in the reset email on this iPad and return to iChart.",
+                    "Enter a new password with at least 8 characters, then tap Save Password.",
+                    "If Account says Offline, connect to the internet and tap Reconnect. Once signed in, tap Refresh to check your account.",
+                    "If you see Complete Account Identity, enter your first and last name, then tap Save Account Name.",
+                    "To change your name or email, contact support.",
+                    "To switch accounts, tap Sign Out.",
+                    "Confirming Delete Account permanently removes your account and its data from iChart’s servers.",
+                    "Deleting your account does not cancel an Apple subscription. Manage it in Settings → Plan."
                 ]),
             planSection,
             Self(
                 id: "account-chart-backup", title: "Back Up and Restore Charts", systemImageName: "icloud.and.arrow.up",
-                body: "Open Settings → Cloud Backup to send local charts to your account or bring cloud charts onto this iPad.",
                 bullets: [
                     cloudAccessInstruction,
-                    "Tap Back Up Now to include this iPad's local charts in cloud backup. Later saved changes to included charts can back up automatically while connected.",
-                    "Tap Restore Charts from Cloud when you want this account's cloud charts added here. Read the result and chart count after it finishes.",
-                    "If backup fails, read the message and tap Try Again after fixing the connection or account problem. For a failed restore, tap Retry Restore.",
-                    "If Restore not applied appears, the local library changed during the download. Finish your edits, then tap Restore Charts from Cloud again."
+                    "Open Settings → Cloud Backup and tap Back Up Now to back up charts on this iPad.",
+                    "After the first backup, iChart can back up saved edits automatically while you’re online.",
+                    "Tap Restore Charts from Cloud to add the charts from your account to this iPad.",
+                    "If a backup fails, check your connection and account, then tap Try Again. For a failed restore, tap Retry Restore.",
+                    "If you see Restore not applied, finish your edits and tap Restore Charts from Cloud again."
                 ]),
             Self(
                 id: "forum-find", title: "Find and Read Forum Charts", systemImageName: "bubble.left.and.bubble.right",
-                body: "Open Forums to browse chart PDFs and discussions shared by musicians.",
                 bullets: [
                     forumAccessInstruction,
-                    "Enter a song, artist, arranger, or tag in the search field, then tap Search. Tap Load More for further matches.",
-                    "Edit the search text and tap Search again to submit a different search. Clear the field to return to browsing.",
-                    "Open a chart to read its details, discussion, and the explanations beside its author's badges.",
-                    "If the list cannot load, reconnect and tap Retry. If search is unavailable, clear the field to browse or retry the search later."
+                    "In Forums, enter a song, artist, arranger or tag and tap Search. Tap Load More to see other matches.",
+                    "Clear the search to browse all charts.",
+                    "Tap a chart for details, comments and the author’s badges.",
+                    "If the list won’t load, reconnect and tap Retry. If search is unavailable, clear the field to browse."
                 ]),
             Self(
                 id: "forum-publish", title: "Submit a Chart to Forums", systemImageName: "paperplane",
-                body: "Start with a local iChart chart and check its instrument view before submitting a PDF snapshot.",
                 bullets: [
-                    "In Forums, choose Submit To Forum and select a local chart. You can also open a chart's three-dot menu in Charts and choose Share To Forum.",
-                    "Enter Song Title, Artist, and Arranger Credit. Add optional tags or notes, then tap Submit. Cancel returns without submitting.",
-                    "Check Forum Uploads for progress. If the upload fails, read its message and tap Retry when available.",
-                    "During submission or validation, Withdraw cancels the submission when that action is shown. A completed row's X dismisses it from Forum Uploads.",
-                    "For your own chart, open its details and choose Withdraw Submission while pending, or Remove From Forums after publication."
+                    "Check your chart’s instrument view before sharing its PDF.",
+                    "In Forums, tap Submit To Forum and choose a chart.",
+                    "You can also tap the three dots beside a chart in Charts and choose Share To Forum.",
+                    "Enter Song Title, Artist and Arranger Credit. Add optional tags or notes, then tap Submit.",
+                    "Open Forum Uploads to check progress. If an upload fails, tap Retry when available.",
+                    "Tap Withdraw to stop a pending upload. Tap X to dismiss a completed upload.",
+                    "In your chart’s details, choose Withdraw Submission for a pending chart or Remove From Forums for a published chart."
                 ]),
             Self(
                 id: "forum-save", title: "Save and Share a Forum PDF", systemImageName: "arrow.down.doc",
-                body: "Open a forum chart to save its PDF for offline reading.",
                 bullets: [
-                    "Tap Save PDF & Open to save the download in PDFs and open the reading copy. New downloads require Pro and a connection.",
-                    "If the copy is already saved, tap Open Saved PDF to read it without downloading again.",
-                    "In the PDF preview, use Share to send a copy or Add to Setlist to place it in a setlist.",
-                    "The PDF keeps the publisher's instrument view and transposition. Instrument view unknown means the older upload lacks reliable view details.",
-                    "If download or storage fails, read the message, fix the connection or storage problem, then tap Save PDF & Open again."
+                    "Open a forum chart and tap Save PDF & Open to save a copy in PDFs for offline reading.",
+                    "New downloads require Pro and an internet connection.",
+                    "To read a copy you’ve downloaded, tap Open Saved PDF.",
+                    "In the PDF preview, tap Share to send a copy or Add to Setlist to add the song to a setlist.",
+                    "The PDF uses the publisher’s transposition. If you see Instrument view unknown, check the key before playing.",
+                    "If a download fails, check your connection and available storage, then tap Save PDF & Open again."
                 ]),
             Self(
                 id: "forum-discussion", title: "Vote and Join a Discussion", systemImageName: "text.bubble",
-                body: "Open a chart's details to read Discussion. Pro adds voting and posting comments.",
                 bullets: [
-                    "Tap Upvote or Downvote to set your vote. Choose the other button to change your vote.",
-                    "Enter a comment in Add a comment, then tap the upward arrow labeled Post comment.",
-                    "If posting fails, your draft stays in the discussion. Read the message and tap Post comment to try again.",
-                    "Tap Load Earlier Comments to add older messages above those already shown. If loading fails, tap it again.",
-                    "A pending, hidden, or removed chart can have its discussion and voting closed. Read the status shown above the actions."
+                    "Open a chart’s details to read Discussion. Pro lets you vote and comment.",
+                    "Tap Upvote or Downvote. To change your vote, tap the other button.",
+                    "Write in Add a comment, then tap the up arrow (Post comment).",
+                    "If posting fails, tap Post comment to try again.",
+                    "Tap Load Earlier Comments to read older messages.",
+                    "Voting and comments may be closed for pending, hidden or removed charts."
                 ]),
             Self(
                 id: "forum-safety", title: "Report or Block a Contributor", systemImageName: "flag",
-                body: "Use the safety menus beside a chart or comment when you need to report a concern or hide a contributor.",
                 bullets: [
-                    "On a chart's details, open Safety and choose the reason for your report.",
-                    "For a comment, tap its flag, labeled Comment safety options, and choose the report reason.",
-                    "Choose Block Contributor from Safety, or Block Commenter from a comment's flag menu. Tap Block in the confirmation to hide that account's posts and comments.",
-                    "Reporting and blocking are available while browsing with a verified account. Read the status message to check whether the action completed."
+                    "Sign in with a verified account to report a concern or block someone.",
+                    "To report a chart, open Safety in the chart’s details and choose a reason.",
+                    "To report a comment, tap its flag (Comment safety options) and choose a reason.",
+                    "Choose Block Contributor from Safety or Block Commenter from a comment’s flag menu.",
+                    "Tap Block to hide that account’s posts and comments."
                 ])
         ]
     }

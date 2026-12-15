@@ -11,9 +11,9 @@ final class UnusedPageCanvasCoordinator {
 
         var userMessage: String {
             switch self {
-            case .unavailable: return "Page removal is unavailable until the canvas is ready."
+            case .unavailable: return "Wait for the chart to load before deleting pages."
             case .activeInput: return "Finish the current stroke before removing pages."
-            case .pendingInk: return "Let the current ink update finish, then check pages again."
+            case .pendingInk: return "Wait for your ink to save, then tap Check Again."
             }
         }
     }

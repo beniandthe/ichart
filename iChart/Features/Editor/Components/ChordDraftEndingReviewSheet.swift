@@ -51,7 +51,7 @@ struct ChordDraftEndingReviewSheet: View {
                 Section {
                     EditorSheetInstruction(
                         title: "Check the handwritten ending",
-                        steps: ["Choose its measures and check the right edge. Choose Keyboard to type, or choose Scribble and tap the label with Apple Pencil before writing.", approvalMessage]
+                        steps: ["Check the measures and right edge. Type the label or tap Scribble to write it with Apple Pencil.", approvalMessage]
                     )
                     .accessibilityIdentifier("draft-ending-review-instruction")
                 }
@@ -62,7 +62,7 @@ struct ChordDraftEndingReviewSheet: View {
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .accessibilityIdentifier("draft-ending-review-measures")
-                        Text("Based on the existing and drawn barlines.")
+                        Text("Includes handwritten barlines.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -85,7 +85,7 @@ struct ChordDraftEndingReviewSheet: View {
                             .accessibilityLabel("Original handwritten ending bracket and label")
                     }
                     if request.availableMeasureCount > 0 {
-                        Text("The bracket suggests a range. You can correct its start and end measures below without redrawing the ink.")
+                        Text("Choose the first and last measures below.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -122,7 +122,7 @@ struct ChordDraftEndingReviewSheet: View {
                             .accessibilityHint("Returns to writing and highlights this mark")
                         }
                     } else {
-                        Text("The measure range is unavailable. Tap Back to Writing and review the bracket again.")
+                        Text("Tap Back to Writing to check the bracket and barlines.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -130,11 +130,11 @@ struct ChordDraftEndingReviewSheet: View {
                     Text(request.blockingBarlines.isEmpty ? "Measures" : "Marks blocking the range")
                 } footer: {
                     if !request.blockingBarlines.isEmpty {
-                        Text("Tap a mark or Back to Writing to find it on the chart. Your ending ink stays on the chart.")
+                        Text("Tap a mark to find it on the chart.")
                     } else if request.availableMeasureCount > 0 {
                         Text(request.measureReferenceTitles == nil
-                            ? "Measure numbers include the barlines in the current draft."
-                            : "References include the current draft barlines. Writing targets are unfinished writing areas.")
+                            ? "Measure numbers include your handwritten barlines."
+                            : "A writing target is an unfinished part of the chart.")
                     }
                 }
 
@@ -162,8 +162,6 @@ struct ChordDraftEndingReviewSheet: View {
                         .frame(maxWidth: .infinity)
                     } header: {
                         Text("Ending label")
-                    } footer: {
-                        Text("Check the label above, or enter your own, such as 1–3, Last time or On cue.")
                     }
 
                     Section {
@@ -174,10 +172,9 @@ struct ChordDraftEndingReviewSheet: View {
                         }
                         .pickerStyle(.segmented)
                         .accessibilityIdentifier("draft-ending-review-right-edge")
+                        .accessibilityHint("Closed adds a downward hook. Open leaves the bracket open.")
                     } header: {
                         Text("Right edge")
-                    } footer: {
-                        Text("Closed adds a downward hook. Open leaves the bracket open at its end.")
                     }
                 }
             }
@@ -217,8 +214,8 @@ struct ChordDraftEndingReviewSheet: View {
 
     private var approvalMessage: String {
         continuesRendering
-            ? "Use Ending continues rendering. When it renders, the reviewed bracket and label ink are replaced with notation."
-            : "Use Ending keeps this ending ready for rendering. Its bracket and label ink stay until you render."
+            ? "Tap Use Ending to continue rendering. The ending bracket and label replace your handwriting."
+            : "Tap Use Ending to confirm the ending. The bracket and label remain handwritten until you render."
     }
 
     private func returnToWriting(focusing barline: DraftBarline?) {

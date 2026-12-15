@@ -201,8 +201,7 @@ final class ToolMeasureSelectionUITests: XCTestCase {
         XCTAssertTrue(row.isHittable, "Pen Settings should be visible without scrolling")
         let explanation = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS %@", "Pen Settings apply only to new Free Ink strokes")).firstMatch
-        XCTAssertTrue(explanation.waitForExistence(timeout: 4))
-        XCTAssertTrue(explanation.isHittable)
+        XCTAssertFalse(explanation.exists)
         attach(app, name: "Settings with shared Pen Settings entry")
         row.tap()
         XCTAssertTrue(monoline.waitForExistence(timeout: 5))
@@ -1101,9 +1100,8 @@ final class ToolMeasureSelectionUITests: XCTestCase {
         }
         tapControlEdge(numbers, at: 0.94)
         XCTAssertTrue(app.navigationBars["Measure Numbers"].waitForExistence(timeout: 5))
-        let instruction = app.staticTexts["chart-measure-numbers-instruction"]
-        XCTAssertTrue(instruction.waitForExistence(timeout: 5))
-        XCTAssertTrue(instruction.label.contains("Tap Apply to save"))
+        XCTAssertFalse(app.staticTexts["chart-measure-numbers-instruction"].exists)
+        XCTAssertTrue(app.buttons["chart-measure-numbers-apply"].exists)
         XCTAssertTrue(app.switches["chart-measure-numbers-shown"].firstMatch.exists)
     }
 
@@ -2523,6 +2521,30 @@ final class ToolMeasureSelectionUITests: XCTestCase {
         tapControlEdge(action, at: 0.94)
         XCTAssertTrue(action.exists, "Editing layout keeps the Layout actions available")
         XCTAssertFalse(app.navigationBars["Measure Layout"].exists)
+    }
+
+    @MainActor
+    func testSelectGuideShowsSeparateChordAndBarlineActionsInBothStyles() throws {
+        let app = try fixtureApplication()
+        app.launch()
+        defer { app.terminate() }
+        for title in fixtureTitles {
+            openFixture(title, in: app)
+            app.buttons["editor-tool-guide-button"].tap()
+            let done = app.buttons["editor-tool-guide-done"]
+            XCTAssertTrue(done.waitForExistence(timeout: 5))
+            for action in ["tap the red X to delete it", "Make Single", "To merge two measures"] {
+                let bullet = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", action)).firstMatch
+                XCTAssertTrue(bullet.waitForExistence(timeout: 5), action)
+                XCTAssertTrue(bullet.isHittable, action)
+                XCTAssertFalse(bullet.label.localizedCaseInsensitiveContains("even when the X overlaps"))
+                XCTAssertFalse(bullet.label.localizedCaseInsensitiveContains("both measures stay separate"))
+            }
+            attach(app, name: "\(title) Select guide actions")
+            done.tap()
+            waitForRemoval(done, message: "Close the Select guide")
+            exitChart(in: app)
+        }
     }
 
     /// Actual-app reachability, not the isolated 400-by-600 hosted fixture.

@@ -504,7 +504,7 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
             let nodes = try NativeAccessibilityLookup.nodes(in: mounted.window)
             XCTAssertFalse(nodes.contains {
                 guard $0.isButton, let label = $0.element.accessibilityLabel else { return false }
-                return label.hasPrefix("Rendering ") || label == "No supported read. Fix writing"
+                return label.hasPrefix("Rendering ") || label == "Couldn’t read this chord. Tap Fix Writing."
                     || label == "Reading chord" || label == "Writing chord"
                     || label.hasPrefix("Saved chord ink.") || label.hasPrefix("Still reading chord.")
             })
@@ -959,10 +959,10 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
         XCTAssertTrue(canvas.chordPreviewState.draftChords.isEmpty)
         try activate(render)
         let status = try await waitForNode(in: mounted.window) {
-            $0.element.accessibilityLabel?.contains("rhythmic boundary") == true
+            $0.element.accessibilityLabel?.contains("To split a measure") == true
         }
         let message = try XCTUnwrap(status.element.accessibilityLabel)
-        XCTAssertTrue(message.contains("A note cannot sustain across the split"))
+        XCTAssertTrue(message.contains("no note crosses it"))
         XCTAssertFalse(message.contains("Restore Ink"), "Restoring this mark cannot make the sustained note divisible")
         XCTAssertLessThanOrEqual(status.frame(in: mounted.window).maxY,
             render.frame(in: mounted.window).minY, "Recovery remains inline above the writing controls")

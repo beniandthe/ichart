@@ -8,18 +8,20 @@ import XCTest
 /// Mounted production views; no account, network, PDF upload or store mutation.
 @MainActor
 final class ForumBrowseLayoutTests: XCTestCase {
-    private let helperText = "Search songs, artists, arrangers, or tags, then tap Search. Use Load More for more matches. Open a chart to save its PDF or discuss it."
+    private func assertNoSearchCaption(in mounted: Mounted) throws {
+        XCTAssertFalse(try NativeAccessibilityLookup.nodes(in: mounted.window).contains {
+            $0.identifier == "forum.search.instructions"
+        })
+    }
 
-    func testBasicForumHasReadableSearchAndChartEntryWithProParticipationClearlyExplained() async throws {
-        let basicHelper = "Search for a song, artist, arranger, or tag. Open a chart to read the discussion. Tap a Pro button for download and posting options."
+    func testBasicForumHasReadableSearchAndChartEntryWithProActionsLabeled() async throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             let fixture = Fixture(style: style)
             fixture.canParticipate = false
             let mounted = try await mount(fixture, width: 360, category: .large)
             let search = try await searchField(in: mounted)
-            let helper = try await node(basicHelper, in: mounted)
+            try assertNoSearchCaption(in: mounted)
             assertContained(search.convert(search.bounds, to: mounted.window), in: mounted.viewport)
-            assertContained(helper.frame(in: mounted.window), in: mounted.viewport)
             var foundProOptions = false
             var foundChart = false
             try await inspectEveryScrollPosition(mounted) { nodes in
@@ -55,7 +57,7 @@ final class ForumBrowseLayoutTests: XCTestCase {
         let content = ForumContent(fixture: fixture).environment(\.planAccessPresentation, checking)
         let mounted = try await mountContent(AnyView(content), width: 360, category: .large)
         _ = try await searchField(in: mounted)
-        _ = try await node("You can search for charts and read discussions while we check your plan.", in: mounted)
+        try assertNoSearchCaption(in: mounted)
         var openedSettings = false
         try await inspectEveryScrollPosition(mounted) { nodes in
             for item in nodes where item.isButton {
@@ -82,7 +84,7 @@ final class ForumBrowseLayoutTests: XCTestCase {
                 let mounted = try await mount(fixture, width: requestedWidth, category: .large)
                 let original = fixture.summaries
                 let search = try await searchField(in: mounted)
-                let helper = try await node(helperText, in: mounted)
+                try assertNoSearchCaption(in: mounted)
                 assertContained(search.convert(search.bounds, to: mounted.window), in: mounted.viewport)
                 XCTAssertEqual(search.bounds.height, 44, accuracy: 1,
                     "Forum search stays a single line at standard text size")
@@ -99,17 +101,6 @@ final class ForumBrowseLayoutTests: XCTestCase {
                     XCTAssertNil(mode.window, "Keyboard-only search must not attach retired input-mode buttons")
                     XCTAssertFalse(mode.isDescendant(of: search))
                 }
-                assertContained(helper.frame(in: mounted.window), in: mounted.viewport)
-                let helperHeight = helper.frame(in: mounted.window).height
-                if mounted.viewport.width <= 568 {
-                    XCTAssertGreaterThan(helperHeight, 20,
-                        "The narrow entry helper must wrap into readable lines")
-                } else {
-                    XCTAssertGreaterThanOrEqual(helperHeight,
-                        UIFont.preferredFont(forTextStyle: .subheadline).lineHeight - 0.5,
-                        "A wider pane may fit the complete helper on one readable line")
-                }
-
                 var observedPeriods = Set<String>()
                 var observedCards = Set<UUID>()
                 try await inspectEveryScrollPosition(mounted) { nodes in
@@ -153,8 +144,7 @@ final class ForumBrowseLayoutTests: XCTestCase {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             let fixture = Fixture(style: style)
             let mounted = try await mount(fixture, width: 360, category: .accessibilityExtraExtraLarge)
-            let helper = try await node(helperText, in: mounted)
-            assertContained(helper.frame(in: mounted.window), in: mounted.viewport)
+            try assertNoSearchCaption(in: mounted)
             let field = try await searchField(in: mounted)
             assertContained(field.convert(field.bounds, to: mounted.window), in: mounted.viewport)
             var periodFrames: [String: CGRect] = [:]
@@ -347,7 +337,7 @@ final class ForumBrowseLayoutTests: XCTestCase {
             XCTAssertNil(findSearchField(in: mounted.host.view))
             let nodes = try NativeAccessibilityLookup.nodes(in: mounted.host.view)
             XCTAssertFalse(nodes.contains { $0.isButton && $0.element.accessibilityLabel == "Search" })
-            XCTAssertFalse(nodes.contains { $0.element.accessibilityLabel == helperText })
+            XCTAssertFalse(nodes.contains { $0.identifier == "forum.search.instructions" })
             XCTAssertFalse(nodes.contains { $0.element.accessibilityLabel?.hasPrefix("Submit To Forum") == true })
             XCTAssertTrue(fixture.searchRequests.isEmpty)
             XCTAssertEqual(fixture.publishCount, 0)

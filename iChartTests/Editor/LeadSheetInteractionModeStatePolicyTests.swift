@@ -4499,9 +4499,9 @@ final class LeadSheetInteractionModeStatePolicyTests: XCTestCase {
                     XCTAssertTrue(guidance.steps[1].contains("Tap Render for ready ink"))
                     XCTAssertTrue(guidance.steps[1].contains("Review & Render"))
                 } else {
-                    XCTAssertTrue(guidance.steps[1].contains("between strokes as you move on"))
-                    XCTAssertTrue(guidance.steps[1].contains("Pause to finish the last chord"))
-                    XCTAssertTrue(guidance.steps[1].contains("Follow review prompts when offered."))
+                    XCTAssertTrue(guidance.steps[1].contains("Chords render as you write"))
+                    XCTAssertTrue(guidance.steps[1].contains("Pause for the last chord"))
+                    XCTAssertTrue(guidance.steps[1].contains("follow any review prompts"))
                 }
                 XCTAssertFalse(guidance.accessibilitySummary.contains("note crosses"),
                     "Barline restrictions belong in local help, after the immediate writing action")
@@ -4513,14 +4513,14 @@ final class LeadSheetInteractionModeStatePolicyTests: XCTestCase {
                 XCTAssertTrue(reference.contains("Drawn bar-and-dot repeat signs are not recognized."))
                 XCTAssertFalse(reference.contains("stacked dots beside the middle"))
                 XCTAssertFalse(reference.contains("Right dots start; left dots end."))
-                XCTAssertTrue(reference.contains("Unplaced ink stays on the page."))
+                XCTAssertTrue(reference.contains("Finish any handwriting left in the lane."))
                 if style == .rhythmSectionSheet {
-                    XCTAssertTrue(reference.contains("split at a rhythmic boundary"))
-                    XCTAssertTrue(reference.contains("If a note crosses the cut, the line stays as ink."))
-                    XCTAssertTrue(reference.contains("Use Measures for other form edits."))
+                    XCTAssertTrue(reference.contains("Draw a barline at a beat"))
+                    XCTAssertTrue(reference.contains("If a note crosses the split, erase the barline and try again between notes."))
+                    XCTAssertTrue(reference.contains("Use Measures to edit existing measures."))
                 }
                 if style == .simpleChordSheet || style == .rhythmSectionSheet {
-                    XCTAssertTrue(reference.contains("A lone rendered chord moves to beat 1 when barlines form its measure."))
+                    XCTAssertTrue(reference.contains("beat 1"))
                 }
             }
         }
@@ -4538,11 +4538,11 @@ final class LeadSheetInteractionModeStatePolicyTests: XCTestCase {
                 layoutStyle: style, manualRenderWithPreview: false)
             let withMarks = EditorCanvasMode.browse.toolGuidance(
                 layoutStyle: style, manualRenderWithPreview: false, hasFreeInkArticulations: true)
-            XCTAssertTrue(withoutMarks.referenceText.contains("To merge measures, tap a single barline and use its red X when available."))
-            XCTAssertTrue(withoutMarks.referenceText.contains("Make Single. Both measures stay separate."))
+            XCTAssertTrue(withoutMarks.referenceText.contains("To merge two measures, tap the single barline between them"))
+            XCTAssertTrue(withoutMarks.referenceText.contains("To change a double barline to a single barline, tap it and choose Make Single or the red X."))
             XCTAssertFalse(withoutMarks.referenceText.contains("Tap a converted mark"))
             XCTAssertTrue(withMarks.referenceText.contains("Tap a converted mark, then drag to move it."))
-            XCTAssertTrue(withMarks.referenceText.contains("Release to attach when the line is visible."))
+            XCTAssertTrue(withMarks.referenceText.contains("To attach the mark, lift the Pencil when the line appears."))
             XCTAssertTrue(withMarks.referenceText.contains("Tap its red X to delete."))
         }
         XCTAssertTrue(EditorCanvasMode.chordEntry.allowsChordInkEditing)

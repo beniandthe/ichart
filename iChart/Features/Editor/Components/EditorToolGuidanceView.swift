@@ -159,7 +159,7 @@ struct EditorToolGuidanceHeader: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(guidance.detailsTitle)
-        .accessibilityHint("Open examples and detailed instructions without changing the chart.")
+        .accessibilityHint("Opens instructions and examples for this tool.")
         .accessibilityIdentifier("editor-tool-guide-button")
     }
 }
@@ -251,8 +251,15 @@ private struct EditorToolGuideSheet: View {
                         .frame(maxWidth: .infinity)
                         .accessibilityLabel("Example: \(example)")
                 }
-                Text(section.text)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(section.bullets.enumerated()), id: \.offset) { _, bullet in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("•").accessibilityHidden(true)
+                            Text(bullet)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
             }
         }
     }
@@ -270,7 +277,7 @@ private struct EditorPictographLegend: View {
         (.systemSymbol("pencil.and.scribble"), "Scribble — tap the field, then write"),
         (.startRepeat, "Start in Repeats / Start Repeat in Quick Actions"),
         (.endRepeat, "End Repeat — finish the range"),
-        (.repeatMeasure, "1 bar — enclose one measure with repeat boundaries"),
+        (.repeatMeasure, "1 bar — add repeat signs around one measure"),
         (.removeRepeat, "Delete in Repeats — remove the selected repeat range"),
         (.editEnding, "Edit Ending — change its label, measures or right edge"),
         (.removeEnding, "Delete Ending — remove the selected bracket"),

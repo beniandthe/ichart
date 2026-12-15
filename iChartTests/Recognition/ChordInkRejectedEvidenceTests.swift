@@ -86,7 +86,7 @@ final class ChordInkRejectedEvidenceTests: XCTestCase {
             XCTAssertEqual(ChordInkRenderResolutionPolicy.candidateTexts(for: result), ["C7"])
             if expectedAction == .confirm {
                 XCTAssertEqual(decision.reason,
-                    "Unsupported high-confidence read. Choose a suggestion or type the chord you meant.")
+                    "Check the spelling. Choose a suggestion or type the chord.")
             }
         }
     }

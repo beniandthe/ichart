@@ -28,14 +28,6 @@ struct ChartSettingsSheetView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Text("Choose a setting to edit this chart. Appearance changes also apply to future PDF exports.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("chart-settings-instruction")
-                }
-
                 ForEach(sections) { section in
                     Section {
                         ForEach(section.entries) { entry in
@@ -82,9 +74,6 @@ struct ChartSettingsSheetView: View {
                             .font(.subheadline)
                             .foregroundStyle(.primary)
                     }
-                    Text(entry.detail)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
                     if !entry.isEnabled, let reason = entry.disabledReason, !reason.isEmpty {
                         Text(reason)
                             .font(.subheadline)
@@ -168,11 +157,6 @@ struct ChartMeasureNumberSettingsSheetView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Enter how often to show numbers, then tap Apply. Enter 4 for measures 4, 8, 12 and so on. Labels skip measure 1 and stop at 1000.")
-                        .font(.system(.subheadline))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("chart-measure-numbers-instruction")
                     Toggle("Show Measure Numbers", isOn: $draft.showsNumbers)
                         .accessibilityIdentifier("chart-measure-numbers-shown")
                 }
@@ -208,8 +192,6 @@ struct ChartMeasureNumberSettingsSheetView: View {
                     .padding(.vertical, 4)
                 } header: {
                     Text("Numbering Interval")
-                } footer: {
-                    Text("The interval is remembered even when numbers are off.")
                 }
 
                 if let preview = draft.previewText {
@@ -220,8 +202,6 @@ struct ChartMeasureNumberSettingsSheetView: View {
                             .accessibilityIdentifier("chart-measure-numbers-preview")
                     } header: {
                         Text(draft.showsNumbers ? "Number Preview" : "Preview When Shown")
-                    } footer: {
-                        Text("Written empty measures are counted. Charts can continue past measure 1000; later measures have no number labels.")
                     }
                 }
             }

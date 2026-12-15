@@ -18,36 +18,6 @@ enum ChartAppearancePanel: String, Identifiable {
             return "Notation Size & Weight"
         }
     }
-
-    var subtitle: String {
-        switch self {
-        case .documentStyle:
-            return "Choose a background for this chart and its PDF."
-        case .notationFont:
-            return "Choose the notation symbol style used in the chart."
-        case .engraving:
-            return "Choose notation size, line weight and spacing."
-        }
-    }
-
-    var instructionTitle: String {
-        switch self {
-        case .documentStyle: return "Choose the page style"
-        case .notationFont: return "Choose notation symbols"
-        case .engraving: return "Make the notation easier to read"
-        }
-    }
-
-    func instruction(for layoutStyle: ChartLayoutStyle) -> String {
-        switch self {
-        case .documentStyle:
-            return "Tap a background to use it on every page."
-        case .notationFont:
-            return "Compare the symbol samples, then tap a font."
-        case .engraving:
-            return "Compare the \(layoutStyle.displayText) preview, then choose a notation preset. Adjust repeat visibility below."
-        }
-    }
 }
 
 struct ChartAppearanceSheetView: View {
@@ -64,18 +34,6 @@ struct ChartAppearanceSheetView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    EditorSheetInstruction(title: panel.instructionTitle, steps: [
-                        panel.instruction(for: chart.layoutStyle),
-                        "Changes apply immediately to this chart and to future PDF exports."
-                    ] + (panel == .notationFont && !canUsePremiumFonts ? [
-                        "Tap a locked font to see Pro options. Saved fonts stay in use."
-                    ] : []) + (panel == .documentStyle && !premiumStyleAccess() ? [
-                        "Tap a locked style to see Pro options. Saved styles stay in use."
-                    ] : []))
-                    .accessibilityIdentifier("appearance-sheet-instruction")
-                }
-
                 switch panel {
                 case .documentStyle:
                     documentStyleRows
@@ -122,7 +80,7 @@ struct ChartAppearanceSheetView: View {
                     detail: preset.sheetDetailText(for: chart.layoutStyle),
                     isSelected: chart.stylePreset.selectedSheetRow(for: chart.layoutStyle) == preset,
                     requiresUpgrade: preset.requiresPro(for: chart.layoutStyle) && !premiumStyleAccess(),
-                    upgradeHint: "Opens Pro sheet style options. This chart keeps its current style."
+                    upgradeHint: "Opens Pro sheet style options."
                 ) {
                     guard !preset.requiresPro(for: chart.layoutStyle) || premiumStyleAccess() else {
                         showingUpgrade = true
@@ -222,8 +180,6 @@ struct ChartAppearanceSheetView: View {
             .accessibilityHint("Add angled tips to repeat barlines.")
         } header: {
             Text("Notation Readability")
-        } footer: {
-            Text("Changes apply to this chart now and to future PDF exports.")
         }
     }
 
@@ -445,7 +401,7 @@ private struct AppearanceChoiceRow: View {
     var previewFont: Font?
     let isSelected: Bool
     var requiresUpgrade = false
-    var upgradeHint = "Opens Pro font options. The chart keeps its current fonts."
+    var upgradeHint = "Opens Pro font options."
     let action: () -> Void
 
     var body: some View {
@@ -471,18 +427,14 @@ private struct AppearanceChoiceRow: View {
                         .font(previewFont ?? .subheadline.weight(.semibold))
                         .foregroundStyle(requiresUpgrade ? Color.secondary : Color.primary)
                 }
-
-                Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             .multilineTextAlignment(.center)
             .padding(.horizontal, 10)
             .padding(.vertical, 10)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }
+        .accessibilityValue(detail)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .accessibilityHint(requiresUpgrade
             ? upgradeHint

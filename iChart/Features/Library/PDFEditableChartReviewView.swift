@@ -615,8 +615,8 @@ enum PDFImportedCueReviewPresentation {
     static func importDetails(layoutStyle: ChartLayoutStyle = .simpleChordSheet,
                               hasCues: Bool, hasRepeatRanges: Bool) -> [String] {
         var paragraphs = ["Your \(layoutStyle.displayText) uses 4/4. Chord changes are evenly spaced within each measure.",
-            "Measures and chords keep their order when you switch styles. Spacing and row wrapping may change.",
-            "iChart uses the full row before narrowing crowded chords. Their height stays the same. Your width changes override automatic fitting. Reset Width restores automatic fitting without moving the chord."]
+            "Switch styles to compare layouts.",
+            "After saving, drag a chord’s side handles to adjust its width. Tap Reset Width to fit it automatically."]
         if layoutStyle == .rhythmSectionSheet {
             paragraphs.append("Rhythm Section Sheet adds a staff for your own notes and rhythms. Printed PDF notes and rhythms are not imported.")
         }
@@ -624,13 +624,13 @@ enum PDFImportedCueReviewPresentation {
             paragraphs.append("You can edit repeats with matching start and end signs.")
         }
         if hasCues {
-            paragraphs.append("Instructions, repeat counts and section names stay with their measure as text, separate from the chord field.")
+            paragraphs.append("Section names, repeat counts and instructions appear as text.")
         }
-        paragraphs.append("Compare every measure with Original PDF, including unmarked ones. Check chord names, slash chords, single and double barlines, timing and repeats.")
-        paragraphs.append("If a chord is unreadable, the preview leaves the measure blank. Tap it to correct the text. A spacing warning keeps valid chords and does not block saving.")
+        paragraphs.append("Compare every measure with Original PDF. Check chord names, slash chords, single and double barlines, timing and repeats.")
+        paragraphs.append("If a chord is missing, tap its measure to enter it.")
         paragraphs.append(PDFChartReviewPreview.importedFitNeedsMoreSpaceMessage)
         paragraphs.append("Add any missing notes, repeats or endings after saving.")
-        paragraphs.append("Save as New Chart opens your editable copy. Cancel discards review edits and keeps the saved PDF unchanged.")
+        paragraphs.append("Tap Save as New Chart to edit the chart. Cancel discards your review edits.")
         return paragraphs
     }
 }

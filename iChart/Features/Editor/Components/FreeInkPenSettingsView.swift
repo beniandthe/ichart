@@ -112,13 +112,13 @@ struct FreeInkPenSettingsView: View {
         VStack(alignment: .leading, spacing: 4) {
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    Text("Practice staff").font(.headline).fixedSize()
+                    Text(showsOriginal ? "Original ink" : "Practice staff").font(.headline).fixedSize()
                     Spacer()
                     compareButton.fixedSize(horizontal: true, vertical: false)
                     clearButton.fixedSize(horizontal: true, vertical: false)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Practice staff").font(.headline)
+                    Text(showsOriginal ? "Original ink" : "Practice staff").font(.headline)
                     HStack { compareButton; Spacer(); clearButton }
                 }
             }
@@ -130,12 +130,6 @@ struct FreeInkPenSettingsView: View {
             .frame(height: 112)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.3)))
-            Text(showsOriginal
-                 ? "Original ink. Tap Show Preview to draw again."
-                 : "Write a chord at your usual pace. Try Small writing, then Show Original.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -144,7 +138,9 @@ struct FreeInkPenSettingsView: View {
             .frame(minHeight: 44)
             .padding(.horizontal, 6)
             .buttonStyle(.borderless)
-            .accessibilityHint("Compare your captured practice strokes with the current settings")
+            .accessibilityHint(showsOriginal
+                ? "Resume drawing with the current settings."
+                : "View the original practice strokes.")
             .accessibilityIdentifier("free-ink-practice-compare")
     }
 
@@ -167,13 +163,6 @@ struct FreeInkPenSettingsView: View {
                 VStack(spacing: 4) { penChoices(inOneRow: false) }
             }
             .listRowInsets(EdgeInsets(top: 5, leading: 5, bottom: 5, trailing: 5))
-        } header: {
-            Text("Try a pen for new Free Ink strokes.")
-                .textCase(nil)
-                .fixedSize(horizontal: false, vertical: true)
-        } footer: {
-            Text(style.writingHint)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -193,8 +182,8 @@ struct FreeInkPenSettingsView: View {
                     } else {
                         Text(preset.rawValue)
                     }
-                    Text(preset.explanation)
                 }
+                .accessibilityHint(preset.explanation)
                 .accessibilityIdentifier("pen-line-preset-\(preset.rawValue)")
             }
         } label: {
@@ -209,7 +198,7 @@ struct FreeInkPenSettingsView: View {
         }
         .accessibilityLabel("Line presets")
         .accessibilityValue(current?.rawValue ?? "Custom")
-        .accessibilityHint("Replace line correction settings. Keep your pen, width, pressure and taper.")
+        .accessibilityHint("Choose a line correction preset.")
         .accessibilityIdentifier("pen-line-presets")
     }
 
@@ -284,7 +273,7 @@ struct FreeInkPenSettingsView: View {
         }
         Section("Shake reduction") {
             strengthSlider("Motion Filtering", value: $motionFiltering, id: "free-ink-pen-motion-filtering",
-                hint: "Trims sudden bumps while you write, even on slow lines.")
+                hint: "Smooths sudden bumps as you write.")
             strengthSlider("Expression", value: $expression, id: "free-ink-pen-expression",
                 hint: motionFiltering == 0
                     ? "Turn on Motion Filtering to bring back some detail."
@@ -295,7 +284,7 @@ struct FreeInkPenSettingsView: View {
             strengthSlider("Pressure Sensitivity", value: $pressureSensitivity, id: "free-ink-pen-sensitivity",
                 hint: style == .monoline
                     ? "Choose Chart Pen or Fountain Pen for pressure control."
-                    : "Off keeps the pen’s natural response. Raise it for more contrast between light and firm strokes.")
+                    : "Increase for more contrast between light and firm strokes.")
                 .disabled(style == .monoline)
             strengthSlider("Pressure Smoothing", value: $pressureSmoothing, id: "free-ink-pen-pressure-smoothing",
                 hint: style == .monoline
@@ -307,7 +296,7 @@ struct FreeInkPenSettingsView: View {
             strengthSlider("Start Taper", value: $taper, id: "free-ink-pen-taper",
                 hint: "Narrows the starting tip as the stroke gets longer.")
             strengthSlider("End Taper", value: $endTaper, id: "free-ink-pen-end-taper",
-                hint: "Narrows the moving tip. Short ticks and dots keep their width.")
+                hint: "Narrows the end of each long stroke.")
         }
         Section("Broad curves") {
             strengthSlider("Smoothing", value: $smoothing, id: "free-ink-pen-smoothing",
@@ -329,11 +318,6 @@ struct FreeInkPenSettingsView: View {
                 .accessibilityValue(label)
                 .accessibilityHint(hint)
                 .accessibilityIdentifier(id)
-            Text(hint)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
         }
     }
 
@@ -354,6 +338,7 @@ struct FreeInkPenSettingsView: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(selected ? [.isSelected] : [])
+            .accessibilityHint(candidate.writingHint)
             .accessibilityIdentifier("free-ink-pen-style-\(candidate.rawValue)")
         }
     }

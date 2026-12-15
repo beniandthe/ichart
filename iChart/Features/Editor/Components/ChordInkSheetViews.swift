@@ -118,7 +118,7 @@ private struct ChordInkSourcePreview: View {
                 .stroke(IChartInterfaceStyle.cardBorder, lineWidth: 1)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(sourceImage == nil ? "Source handwriting unavailable" : accessibilityDescription)
+        .accessibilityLabel(sourceImage == nil ? "Handwriting preview unavailable" : accessibilityDescription)
     }
 }
 
@@ -280,7 +280,7 @@ struct PendingChordInkBatchConfirmation: Identifiable {
         if requiresSeparatedChordInk {
             return "Separate the grouped chords before rendering."
         }
-        return "Check the guesses and type any missing chords with the keyboard. \(actionTitle) uses the chord shown in each row."
+        return "Check each chord and type any corrections. Tap \(actionTitle) when you’re ready."
     }
 
     var actionTitle: String {
@@ -316,29 +316,29 @@ enum ChordInkDraftReviewRejection: String, Error {
     var recoveryMessage: String {
         switch self {
         case .wrongReviewSource:
-            return "This review is not attached to the current draft. Return to writing and reopen review."
+            return "This review is for another draft. Return to writing and reopen review."
         case .missingSnapshot:
-            return "This review is missing its draft snapshot. Return to writing and reopen review."
+            return "Couldn’t load the draft. Return to writing and reopen review."
         case .draftCountChanged:
-            return "The number of draft chords changed while review was open. Return to writing and reopen review."
+            return "The chord count changed. Return to writing and reopen review."
         case .draftsChanged:
-            return "The draft chords changed while review was open. Return to writing and reopen review."
+            return "The chords changed. Return to writing and reopen review."
         case .barlinesChanged:
-            return "The draft barlines changed while review was open. Return to writing and reopen review."
+            return "The barlines changed. Return to writing and reopen review."
         case .endingsChanged:
-            return "The draft endings changed while review was open. Return to writing and reopen review."
+            return "The endings changed. Return to writing and reopen review."
         case .layoutChanged:
-            return "The draft layout changed while review was open. Return to writing and reopen review."
+            return "The layout changed. Return to writing and reopen review."
         case .confirmationIDsChanged:
-            return "The review rows no longer match the draft. Return to writing and reopen review."
+            return "The chords in this review are out of date. Return to writing and reopen review."
         case .emptyDraft:
-            return "There are no draft chords in this review. Return to writing and reopen review."
+            return "There are no chords to review. Return to writing and add a chord."
         case .entryIDsChanged:
-            return "The review entries do not match this batch. Return to writing and reopen review."
+            return "Couldn’t match your edits to the chords. Return to writing and reopen review."
         case .emptyEntry:
-            return "One reviewed entry is empty. Enter a chord in every review row, then render again."
+            return "Fill in the missing chord, then render again."
         case .unsupportedEntry:
-            return "One reviewed entry is unsupported. Correct that entry or choose a suggestion, then render again."
+            return "Check the chord spelling or choose a suggestion, then render again."
         case .requiresSeparatedChordInk:
             return "Tap Back to Writing, then rewrite the grouped chords with more space between them."
         }
@@ -359,7 +359,7 @@ enum ChordInkDraftReviewPolicy {
             let decision = draft.isRenderable ? (draft.recognitionDecision ?? ChordInkRecognitionDecision(
                 action: .confirm,
                 acceptedText: primaryDecision.acceptedText,
-                reason: "I couldn't verify every part of this chord. Choose a suggestion or type it in.",
+                reason: "Check this chord. Choose a suggestion or type the chord.",
                 isCloseRace: false,
                 competingCandidateText: nil,
                 confidenceGap: nil
@@ -368,7 +368,7 @@ enum ChordInkDraftReviewPolicy {
                 acceptedText: nil,
                 reason: result.requiresTriangleQualityReview
                     ? primaryDecision.reason
-                    : "No supported read. Type the chord or rewrite just this ink.",
+                    : "Couldn’t read this chord. Type it or rewrite it.",
                 isCloseRace: false,
                 competingCandidateText: nil,
                 confidenceGap: nil
@@ -771,7 +771,7 @@ struct ChordInkBatchConfirmationSheetView: View {
             Button("Clear Draft Ink", role: .destructive) { onClearAndRewrite() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This removes all unrendered writing in Write & Render. Rendered notation and Free Ink stay unchanged." + (onRewriteChord == nil ? "" : " Use Rewrite This Chord to keep the rest of your draft writing."))
+            Text("This clears all unrendered writing in Write & Render." + (onRewriteChord == nil ? "" : " Use Rewrite This Chord to keep the rest of your draft writing."))
         }
     }
 
@@ -1120,7 +1120,7 @@ struct ChordInkConfirmationSheetView: View {
             Button("Clear Draft Ink", role: .destructive) { onClearAndRewrite() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This removes all unrendered writing in Write & Render. Rendered notation and Free Ink stay unchanged.")
+            Text("This clears all unrendered writing in Write & Render.")
         }
     }
 
@@ -1271,7 +1271,7 @@ struct ChordCorrectionSheetView: View {
                             .accessibilityHidden(true)
                     }
 
-                Text("Choose a suggestion, change the quality or type a chord. Save applies the chord shown in Change to.")
+                Text("Choose or type a chord, then tap Save.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1333,7 +1333,7 @@ struct ChordCorrectionSheetView: View {
                 if canTeachHandwriting {
                     Toggle("Teach this handwriting correction", isOn: $teachesHandwriting)
                         .font(.callout)
-                    Text("Only enable this for a misread—not when changing the music or transposing a chord.")
+                    Text("Turn this on to correct a misread. Leave it off when changing or transposing the music.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 actionButtons
@@ -1374,10 +1374,6 @@ struct ChordCorrectionSheetView: View {
             if !correction.qualityChoiceTexts.isEmpty {
                 Text("Change quality")
                     .font(.subheadline.weight(.semibold))
-                Text("These keep the root, extensions and bass. They are editing choices, not new recognition guesses.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], spacing: 8) {
                     ForEach(correction.qualityChoiceTexts, id: \.self) { candidate in
                         compactButton(title: candidate) {
@@ -1386,7 +1382,7 @@ struct ChordCorrectionSheetView: View {
                             isManualEntryFocused = false
                         }
                         .accessibilityLabel("Change quality to \(candidate)")
-                        .accessibilityHint("Sets Change to. Tap Save to apply this edit.")
+                        .accessibilityHint("Change the chord quality without changing the root, extensions or bass. Tap Save to apply.")
                     }
                 }
             }

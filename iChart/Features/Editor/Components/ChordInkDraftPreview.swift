@@ -272,9 +272,9 @@ enum ChordDraftBarlineSpacingMode: String, CaseIterable, Identifiable {
     var detailText: String {
         switch self {
         case .drawn:
-            return "Measure spans follow the barlines you draw."
+            return "Place barlines where you draw them."
         case .even:
-            return "Draft barlines become evenly spaced measures on render."
+            return "Space the measures evenly when you render."
         }
     }
 

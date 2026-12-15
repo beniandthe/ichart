@@ -100,9 +100,6 @@ struct IChartPDFImportConfirmationView: View {
                     Text(sourceURL.lastPathComponent)
                         .lineLimit(3)
                         .accessibilityIdentifier("pdf.import.filename")
-                    Text("Check the title and tap Import to save an offline copy. Your original file stays unchanged.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
                 }
                 if isImporting {
                     HStack(spacing: 12) {

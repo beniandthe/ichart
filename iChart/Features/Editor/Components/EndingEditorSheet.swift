@@ -127,9 +127,8 @@ struct EndingEditorSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    EditorSheetInstruction(title: "Set the ending’s label and range", steps: [
-                        "Choose the start and end measures and check the right edge. Choose Keyboard to type, or choose Scribble and tap the label with Apple Pencil before writing.",
-                        "Tap Apply to save the ending. Cancel keeps the chart unchanged."
+                    EditorSheetInstruction(title: "Edit Ending", steps: [
+                        "Choose the label, measures and right edge. Tap Apply."
                     ])
                     .accessibilityIdentifier("ending-editor-instruction")
                 }
@@ -159,8 +158,6 @@ struct EndingEditorSheet: View {
                     .frame(maxWidth: .infinity)
                 } header: {
                     Text("Ending label")
-                } footer: {
-                    Text("Write any label, such as 1, 2, 3; 1–3, 5; or On cue.")
                 }
 
                 Section("Measures") {
@@ -185,10 +182,9 @@ struct EndingEditorSheet: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityLabel("Ending right edge")
+                    .accessibilityHint("Closed adds a downward hook. Open leaves the bracket open.")
                 } header: {
                     Text("Right edge")
-                } footer: {
-                    Text("Closed adds a downward hook. Open leaves the bracket open at its end.")
                 }
 
                 Section("Preview") {
@@ -266,7 +262,7 @@ struct EndingEditorSheet: View {
     private func applyChanges() {
         isLabelFocused = false
         guard let endingID = draft.apply(to: &chart) else {
-            operationError = "The ending or measure range is no longer available. Close the editor and choose the ending or measures again."
+            operationError = "Couldn’t find this ending or its measures. Close the editor and select them again."
             return
         }
         onApplied(endingID)

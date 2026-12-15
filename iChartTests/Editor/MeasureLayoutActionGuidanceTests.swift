@@ -162,7 +162,7 @@ final class MeasureLayoutActionGuidanceTests: XCTestCase {
             let merge = MeasureLayoutActionGuidance.availability(for: .mergeWithNext,
                 chart: protected, measureID: first, pageLayout: protectedLayout)
             XCTAssertFalse(merge.isEnabled)
-            XCTAssertEqual(merge.reason, "Only an ordinary single barline can be removed by merging.")
+            XCTAssertEqual(merge.reason, "Choose two measures separated by a single barline.")
             XCTAssertEqual(protected, protectedBefore)
         }
     }
@@ -202,7 +202,7 @@ final class MeasureLayoutActionGuidanceTests: XCTestCase {
         XCTAssertEqual(empty.reason, "Select a measure first.")
         let key = MeasureLayoutActionGuidance.availability(for: .joinRowAbove, chart: chart, measureID: id, pageLayout: layout)
         XCTAssertFalse(key.isEnabled)
-        XCTAssertEqual(key.reason, "Keep the row boundary at this key change.")
+        XCTAssertEqual(key.reason, "A key change starts a new row here.")
         XCTAssertEqual(chart, original)
     }
 

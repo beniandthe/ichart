@@ -165,7 +165,7 @@ struct IChartUpgradeSheetContent: View {
                         if presentation.showsPaidPlans {
                             storeKitPurchaseControls
                         } else {
-                            Text("New purchases are unavailable until account access is refreshed. Restore and subscription management remain available below.")
+                            Text("Refresh your account to make a new purchase. You can restore or manage an existing subscription below.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
@@ -209,7 +209,7 @@ struct IChartUpgradeSheetContent: View {
     private var billingRecoveryControls: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Existing Apple Purchases").font(.headline)
-            Text("App access and existing Apple billing are separate. Restoring or managing a subscription does not remove saved charts, PDFs or setlists.")
+            Text("Use Restore Purchases to check your Apple subscription or Manage Subscription to make changes.")
                 .font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if !presentation.isAccessChecking || store.subscriptionState.status != .basic {

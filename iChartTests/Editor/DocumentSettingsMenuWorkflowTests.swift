@@ -16,7 +16,7 @@ final class DocumentSettingsMenuWorkflowTests: XCTestCase {
                 let original = mounted.binding.wrappedValue
                 try activate(try await node("editor-document-settings", in: mounted.window))
                 try activate(try await settingsControl("document-settings-measure-numbers", in: mounted.window))
-                _ = try await settingsControl("chart-measure-numbers-instruction", in: mounted.window, buttonsOnly: false)
+                _ = try await settingsControl("chart-measure-numbers-apply", in: mounted.window)
                 let interval = try await settingsControl("chart-measure-numbers-custom-input", in: mounted.window,
                     buttonsOnly: false)
                 let input = try XCTUnwrap(interval.element as? UITextField)

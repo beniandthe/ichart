@@ -24,7 +24,7 @@ final class UnusedPagesReviewModel: ObservableObject {
         self.canvasCoordinator = canvasCoordinator
         // A provider can publish pending ink. Never call it during SwiftUI
         // StateObject initialization; the lifecycle explicitly checks it.
-        canvasBlockReason = "Checking the latest canvas handwriting…"
+        canvasBlockReason = "Checking handwriting…"
         review = ChartPageDeletionPolicy.review(for: chart, pageSize: Self.pageSize(for: chart))
         renderer = ChartPDFRenderer(chart: chart, exportContext: .standard)
         self.deletionBlockReason = deletionBlockReason
@@ -105,7 +105,7 @@ final class UnusedPagesReviewModel: ObservableObject {
         let snapshot = review.chartSnapshot
         guard checkCanvas(in: &chart) else { return false }
         guard chart == snapshot else {
-            statusMessage = "The chart changed. Check the refreshed pages and select them again."
+            statusMessage = "The chart changed. Select the pages again before deleting."
             return false
         }
         return true
@@ -144,7 +144,7 @@ final class UnusedPagesReviewModel: ObservableObject {
         guard let removal = ChartPageDeletionPolicy.execute(in: &chart, plan: plan) else {
             refresh(for: chart)
             assessSelection()
-            statusMessage = "The selected pages could not be deleted safely. Review the current selection."
+            statusMessage = "Couldn’t delete these pages. Check your selection and try again."
             return false
         }
         undo = removal
@@ -240,7 +240,7 @@ struct UnusedPagesReviewSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
-                        .accessibilityHint("Return to the chart. Pages are removed only after confirming Delete.")
+                        .accessibilityHint("Return to the chart.")
                         .accessibilityIdentifier("unused-pages-cancel")
                 }
             }
@@ -293,7 +293,7 @@ struct UnusedPagesReviewSheet: View {
                 Button("Check Again") { _ = model.checkCanvas(in: &chart) }
                     .frame(minHeight: 44)
                     .buttonStyle(.bordered)
-                    .accessibilityHint("Check the latest canvas handwriting without deleting pages.")
+                    .accessibilityHint("Check whether the ink is ready for page deletion.")
                     .accessibilityIdentifier("unused-pages-check-again")
             }
             if let message = model.statusMessage {
@@ -325,7 +325,7 @@ struct UnusedPagesReviewSheet: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .buttonStyle(.bordered)
-                .accessibilityHint("Restore the whole most recent page deletion while the chart is unchanged.")
+                .accessibilityHint("Restore the last group of deleted pages before making another edit.")
                 .accessibilityIdentifier("unused-pages-undo")
             }
             Button(role: .destructive) {
@@ -338,7 +338,7 @@ struct UnusedPagesReviewSheet: View {
             .buttonStyle(.borderedProminent)
             .disabled(!model.canDelete)
             .accessibilityHint(model.deletionBlockReason ?? model.canvasBlockReason
-                ?? model.selectionReason ?? "Review the selected page numbers and confirm their deletion.")
+                ?? model.selectionReason ?? "Check the page numbers, then confirm deletion.")
             .accessibilityIdentifier("unused-pages-delete")
         }
         .padding(.horizontal, 16)

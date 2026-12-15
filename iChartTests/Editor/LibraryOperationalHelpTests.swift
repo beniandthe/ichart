@@ -13,15 +13,32 @@ final class LibraryOperationalHelpTests: XCTestCase {
         XCTAssertTrue(text.contains("Manage My Subscription"))
         XCTAssertTrue(text.contains("up to 5 local charts"))
         XCTAssertTrue(text.contains("Saved charts remain editable."))
-        XCTAssertFalse(text.contains("Apple's confirmation before subscribing"))
+        XCTAssertTrue(text.contains("Keep Free Pro to cancel"))
+        XCTAssertFalse(text.contains("before subscribing"))
         XCTAssertEqual(sections.count, Set(sections.map(\.id)).count)
-        XCTAssertTrue(sections.allSatisfy { $0.bullets.count <= 5 })
+    }
+
+    func testHowToUsesConciseSearchableStepsInEveryTopicForBothPlans() {
+        for policy in [IChartProductAccessPolicy.freeAllFeatures, .paidSubscription] {
+            let articles = IChartHelpArticleSection.sections(for: .howTo, presentation: presentation(policy))
+            XCTAssertFalse(articles.isEmpty)
+            for section in articles {
+                XCTAssertTrue(section.body.isEmpty, section.id)
+                XCTAssertFalse(section.bullets.isEmpty, section.id)
+                for step in section.bullets {
+                    XCTAssertFalse(step.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, section.id)
+                    XCTAssertLessThanOrEqual(step.count, 150, section.id)
+                    XCTAssertTrue(section.matches(searchText: step), section.id)
+                }
+            }
+        }
     }
 
     func testPaidPlanInstructionsUseRestoreAndManageSubscription() throws {
         let sections = IChartHelpArticleSection.operationalSections(presentation: presentation(.paidSubscription))
         let plan = try XCTUnwrap(sections.first { $0.id == "account-plan" })
         let text = ([plan.body] + plan.bullets).joined(separator: " ")
+        XCTAssertTrue(text.contains("review Apple’s confirmation before subscribing"))
         XCTAssertTrue(text.contains("Restore Purchases"))
         XCTAssertTrue(text.contains("Manage Subscription"))
         XCTAssertTrue(text.contains("up to 5 local charts"))
@@ -50,45 +67,38 @@ final class LibraryOperationalHelpTests: XCTestCase {
         XCTAssertTrue(text.contains("Slide Stabilization right to reduce wiggles"))
         XCTAssertTrue(text.contains("Chord corrections, searches and passwords use the keyboard."))
         XCTAssertTrue(text.contains("Header, text cues and other text fields offer Keyboard and Scribble."))
-        XCTAssertFalse(text.contains("In text fields, Keyboard and Scribble sit together"))
+        XCTAssertTrue(text.contains("tap the field with Apple Pencil before writing"))
     }
 
     func testQuickActionsHelpSeparatesDisabledLayoutFromPlacementTools() throws {
         let section = try XCTUnwrap(IChartHelpArticleSection.sections(for: .howTo,
             presentation: presentation(.freeAllFeatures)).first { $0.id == "editor-structure-tools" })
         let text = ([section.body] + section.bullets).joined(separator: " ")
-        XCTAssertTrue(text.contains("The five Layout actions stay visible; gray actions are unavailable."))
-        XCTAssertTrue(text.contains("Select a measure in Select or Measures to enable its eligible actions."))
-        XCTAssertTrue(text.contains("Selecting a chord or another object does not enable Layout."))
-        XCTAssertTrue(text.contains("Other tools, pending ranges and protected row, page, key or content boundaries can keep an action gray."))
-        XCTAssertTrue(text.contains("Add Text, Form Markers and Time Signature can open before a measure is selected"))
-        XCTAssertTrue(text.contains("choose the placement in that tool before adding anything."))
-        XCTAssertTrue(text.contains("Rhythm works the same way when available."))
-        XCTAssertTrue(text.contains("Start Repeat needs a selected eligible measure."))
-        XCTAssertFalse(text.contains("They hide when"))
+        XCTAssertTrue(text.contains("arrow beside Quick Actions"))
+        XCTAssertTrue(text.contains("In Select or Measures, tap a measure"))
+        XCTAssertTrue(text.contains("Layout actions"))
+        XCTAssertTrue(text.contains("If an action is gray, check your selection"))
+        XCTAssertTrue(text.contains("finish any repeat or deletion in progress"))
+        XCTAssertTrue(text.contains("For Add Text, Form Markers or Time Signature, open the tool first"))
+        XCTAssertTrue(text.contains("choose where the item goes"))
+        XCTAssertTrue(text.contains("select the first measure and tap Start Repeat"))
+        XCTAssertTrue(text.contains("tap Start on the first measure and End Repeat on the last"))
     }
 
-    func testMeasureNumberHelpExplainsCadenceCompatibilityAndApplyCancel() throws {
+    func testMeasureNumberHelpExplainsIntervalPositionAndApply() throws {
         let section = try XCTUnwrap(IChartHelpArticleSection.sections(for: .howTo,
             presentation: presentation(.freeAllFeatures)).first { $0.id == "editor-page-export" })
-        let text = ([section.body] + section.bullets).joined(separator: " ")
-        XCTAssertTrue(text.contains("Chart Settings → Measure Numbers opens its own settings panel."))
-        XCTAssertTrue(text.contains("Turn Show Measure Numbers on or off"))
-        XCTAssertTrue(text.contains("enter a whole number from 1 to 1000 in Show every."))
-        XCTAssertFalse(text.contains("Every 5 measures"))
-        XCTAssertFalse(text.contains("Custom with a positive whole number."))
-        XCTAssertTrue(text.contains("Tap Apply to save for this chart; Cancel keeps its current settings."))
-        XCTAssertTrue(text.contains("Turning numbers off remembers the interval."))
-        XCTAssertTrue(text.contains("Entering 4 shows 4, 8, 12… across rows and pages."))
-        XCTAssertTrue(text.contains("Measure 1 is not labeled"))
-        XCTAssertTrue(text.contains("Numbers stop at 1000 without limiting the chart's size."))
-        XCTAssertTrue(text.contains("the initial choice is every 4 measures."))
-        XCTAssertTrue(text.contains("Older charts with numbering already on keep every measure until you change it."))
-        XCTAssertTrue(text.contains("Only actual bars count; empty writing lanes are not numbered."))
-        XCTAssertTrue(text.contains("Editor and PDF use the same cadence."))
-        XCTAssertTrue(text.contains("including crowded measures"))
-        XCTAssertFalse(text.contains("Collision checks may leave a label out"))
-        XCTAssertTrue(text.contains("staffs, chords and ink stay in place."))
+        let text = section.bullets.joined(separator: " ")
+        XCTAssertTrue(text.contains("Chart Settings → Measure Numbers"))
+        XCTAssertTrue(text.contains("turn on Show Measure Numbers"))
+        XCTAssertTrue(text.contains("whole number from 1 to 1000 in Show every"))
+        XCTAssertTrue(text.contains("above the opening barline"))
+        XCTAssertTrue(text.contains("The default is 4"))
+        XCTAssertTrue(text.contains("measures 4, 8, 12"))
+        XCTAssertTrue(text.contains("across rows and pages"))
+        XCTAssertTrue(text.contains("Enter 1 to label every measure after the first"))
+        XCTAssertTrue(text.contains("Numbering ends at measure 1000"))
+        XCTAssertTrue(text.contains("Tap Apply to save the interval for this chart"))
     }
 
     private func presentation(_ policy: IChartProductAccessPolicy, checking: Bool = false) -> IChartPlanAccessPresentation {

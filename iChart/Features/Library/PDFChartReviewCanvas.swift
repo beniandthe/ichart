@@ -137,7 +137,7 @@ private final class PDFChartReviewDrawingView: UIView {
             button.accessibilityIdentifier = "pdf.editable-chart.select-measure.\(measure.number)"
             button.accessibilityLabel = "Measure \(measure.number)"
             var value = [measure.previewText.isEmpty ? "No chord change" : measure.previewText]
-            if !measure.cueText.isEmpty { value.append("Retained text: \(measure.cueText)") }
+            if !measure.cueText.isEmpty { value.append("PDF text: \(measure.cueText)") }
             if let issue = measure.issue { value.append(issue) }
             if let page = measure.sourcePageNumber { value.append("PDF page \(page)") }
             button.accessibilityValue = value.joined(separator: ". ")

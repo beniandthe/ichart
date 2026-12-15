@@ -111,21 +111,6 @@ struct ChartSetupSheetView: View {
                         .accessibilityHint("Choose a different chart layout before creating the chart")
                     }
 
-                    VStack(spacing: 6) {
-                        Text(chart.hasCompletedInitialSetup ? "Update this chart's setup" : "Prepare a blank chart")
-                            .font(.headline)
-                        Text(chart.hasCompletedInitialSetup
-                            ? "Tap the checkmark to apply changes or × to cancel."
-                            : "Choose the key, meter and sheet style, then tap Create Blank Page.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("chart-setup-instruction")
-
                     if let creationError {
                         Text(creationError)
                             .font(.subheadline)
@@ -284,16 +269,10 @@ struct ChartSetupSheetView: View {
                     .foregroundStyle(IChartInterfaceStyle.actionText)
                     .frame(width: 28, height: 28)
 
-                VStack(spacing: 4) {
-                    Text(chart.layoutStyle.displayText)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Text(chart.layoutStyle.detailText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(chart.layoutStyle.displayText)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .accessibilityHint(chart.layoutStyle.detailText)
             }
             .multilineTextAlignment(.center)
             .padding(14)
@@ -304,12 +283,6 @@ struct ChartSetupSheetView: View {
     private var sheetStyleSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             setupSectionHeading("Sheet Style")
-            if !premiumStyleAccess() {
-                Text("Tap a locked style to see Pro options. Saved styles stay in use.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
 
             VStack(spacing: 0) {
                 ForEach(StylePreset.sheetPresets(for: chart.layoutStyle)) { preset in
@@ -322,22 +295,16 @@ struct ChartSetupSheetView: View {
                         }
                         if !selected { selectedStylePreset = preset }
                     } label: {
-                        HStack(alignment: .top, spacing: 12) {
+                        HStack(spacing: 12) {
                             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(selected && !locked ? IChartInterfaceStyle.actionText : .secondary)
                                 .frame(width: 24, height: 24)
 
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(preset.sheetDisplayText(for: chart.layoutStyle))
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(locked ? Color.secondary : Color.primary)
-
-                                Text(preset.sheetDetailText(for: chart.layoutStyle))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .multilineTextAlignment(.leading)
-                            }
+                            Text(preset.sheetDisplayText(for: chart.layoutStyle))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(locked ? Color.secondary : Color.primary)
+                                .multilineTextAlignment(.leading)
 
                             Spacer(minLength: 8)
                             if locked { ProFeatureBadge() }
@@ -351,7 +318,7 @@ struct ChartSetupSheetView: View {
                     .accessibilityLabel(preset.sheetDisplayText(for: chart.layoutStyle))
                     .accessibilityAddTraits(selected ? [.isSelected] : [])
                     .accessibilityHint(locked
-                        ? "Opens Pro sheet style options. Your selection stays the same."
+                        ? "Opens Pro sheet style options."
                         : preset.sheetDetailText(for: chart.layoutStyle))
 
                     Divider()
@@ -519,7 +486,7 @@ struct ChartSetupSheetView: View {
                     dismiss()
                 }
             } else {
-                creationError = "The chart could not be added. Check your chart limit and project access, then try again. Your setup is still here."
+                creationError = "Couldn’t create the chart. Check your chart limit and project access, then try again."
                 isApplyingSetup = false
             }
             try? await Task.sleep(nanoseconds: 180_000_000)
