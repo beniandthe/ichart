@@ -1918,7 +1918,7 @@ final class ProjectConfigurationTests: XCTestCase {
         XCTAssertTrue(projectText.contains("https://github.com/supabase/supabase-swift.git"))
         XCTAssertTrue(projectText.contains("product: Supabase"))
         XCTAssertTrue(projectText.contains("path: iChart/App/Info.plist"))
-        XCTAssertTrue(projectText.contains("MARKETING_VERSION: \"2.1\""))
+        XCTAssertTrue(projectText.contains("MARKETING_VERSION: \"2.2\""))
         // project.yml owns the current build number. Pin the host artifact
         // to that declaration without freezing this integration test to a
         // previous private build whenever the release number advances.
