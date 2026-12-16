@@ -48,12 +48,6 @@ enum ChordInkAutomaticSourcePrefixPolicy {
         }
     }
 
-    static func containsTargetDrawing(_ data: Data, in prefix: PKDrawing) -> Bool {
-        guard let target = try? PKDrawing(data: data), !target.strokes.isEmpty else { return false }
-        return ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(expected: target, current: prefix)
-            || ChordInkDraftSourceCoveragePolicy.addedVisibleStrokes(in: prefix, after: target) != nil
-    }
-
     static func retainingUnchangedTargets(
         in state: ChordPreviewState, current: PKDrawing, prefixCount: Int
     ) -> ChordPreviewState {

@@ -114,23 +114,27 @@ final class FormMarkerPlacementUITests: XCTestCase {
             }
             attach(app, name: "\(title) centered Free Ink helper and symbol instructions")
 
-            app.buttons["Free Ink guide"].tap()
+            let guideButton = app.buttons["editor-tool-guide-button"]
+            XCTAssertEqual(guideButton.label, "Free Ink guide")
+            guideButton.tap()
             let guideBar = app.navigationBars["Free Ink guide"]
             XCTAssertTrue(guideBar.waitForExistence(timeout: 10))
-            let ownership = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@",
-                "Rendering replaces only that symbol's strokes")).firstMatch
-            reveal(ownership, in: app)
-            XCTAssertTrue(ownership.label.contains("other handwriting stays on the page"))
-            XCTAssertTrue(ownership.label.contains("keeps the original strokes with the converted mark"))
-            XCTAssertTrue(ownership.isHittable)
+            let accent = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@",
+                "Draw an accent (>) in one or two strokes")).firstMatch
+            reveal(accent, in: app)
+            XCTAssertTrue(accent.isHittable)
+            let spacing = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@",
+                "Leave space around each symbol")).firstMatch
+            reveal(spacing, in: app)
+            XCTAssertTrue(spacing.isHittable)
             // These fixtures contain no converted marks. Recovery is offered
             // only when a mark exists; model tests cover its Restore Ink copy.
             XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Restore Ink")).count, 0)
-            attach(app, name: "\(title) Free Ink guide preserves symbol source ownership")
-            guideBar.buttons["Done"].tap()
+            attach(app, name: "\(title) Free Ink guide explains drawing and spacing symbols")
+            app.buttons["editor-tool-guide-done"].tap()
             XCTAssertTrue(symbolStep.waitForExistence(timeout: 10))
             XCTAssertTrue(freeInk.isSelected)
-            app.buttons["Done"].tap()
+            app.buttons["editor-active-tool-done"].tap()
             app.buttons["Exit Chart"].tap()
             XCTAssertTrue(chart.waitForExistence(timeout: 10))
         }
@@ -225,7 +229,11 @@ final class FormMarkerPlacementUITests: XCTestCase {
     private func disposableFixtureApplication() throws -> (XCUIApplication, [String]) {
         let languageArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         #if targetEnvironment(simulator)
-        return (XCUIApplication(), ["-iChartEditorUIPreview"] + languageArguments)
+        return (XCUIApplication(), [
+            "-iChartEditorUIPreview", "-iChartChartPreviewMode", "collapsed",
+            "-iChartChartsWorkspaceMode", "charts", "-iChartHasSeenAccountLanding", "NO",
+            "-iChartHasSeenGuidedTourOffer", "YES"
+        ] + languageArguments)
         #else
         let bundleID = ProcessInfo.processInfo.environment["ICHART_ENTRY_TEST_BUNDLE_ID"] ?? ""
         try XCTSkipUnless(bundleID.hasPrefix("com.ichart.claritycrash"),

@@ -14,11 +14,11 @@ enum RhythmicNotationQuantizationError: LocalizedError, Hashable {
     var userFacingMessage: String {
         switch self {
         case .unsupportedSymbol:
-            return "This measure contains a rhythm symbol that couldn’t be matched yet. The measure is still selected so you can adjust or rewrite it."
+            return "Check the rhythm symbols in this measure. Rewrite any unclear marks."
         case .underfilled(let expectedBeats, let actualBeats):
-            return "This rhythm only adds up to \(formattedBeats(actualBeats)) beats, but the measure needs \(formattedBeats(expectedBeats)). The measure is still selected so you can adjust or rewrite it."
+            return "Too few beats (\(formattedBeats(actualBeats)) of \(formattedBeats(expectedBeats))). Add notes or rests to this measure."
         case .overflow(let expectedBeats, let actualBeats):
-            return "This rhythm adds up to \(formattedBeats(actualBeats)) beats, which is more than the \(formattedBeats(expectedBeats)) beats allowed in this measure. The measure is still selected so you can adjust or rewrite it."
+            return "Too many beats (\(formattedBeats(actualBeats)) of \(formattedBeats(expectedBeats))). Shorten the rhythm in this measure."
         }
     }
 

@@ -66,15 +66,15 @@ enum ChordInkAutomaticFeedbackPresentationPolicy {
         }
         if let text = ChordInkAutomaticRenderPolicy.automaticCandidateText(for: draft) {
             if activity?.phase == .reading { return reading("Reading…") }
-            return .init(title: "Recognized \(text)", detail: "Waiting for a safe placement.",
-                accessibilityLabel: "Recognized \(text). Waiting for a safe placement. Fix writing",
+            return .init(title: "Recognized \(text)", detail: "Tap Fix Writing to check this chord.",
+                accessibilityLabel: "Recognized \(text). Tap Fix Writing to check this chord.",
                 canReview: true, isReading: false)
         }
         if activity?.phase == .reading || restored || activity == nil {
             return reading("Reading…")
         }
-        return .init(title: "Couldn’t read this chord", detail: "Enter the chord or rewrite this handwriting.",
-            accessibilityLabel: "No supported read. Fix writing", canReview: true, isReading: false)
+        return .init(title: "Couldn’t read this chord", detail: "Type the chord or write it again.",
+            accessibilityLabel: "Couldn’t read this chord. Tap Fix Writing.", canReview: true, isReading: false)
     }
 
     static func globalStatus(
@@ -97,7 +97,7 @@ enum ChordInkAutomaticFeedbackPresentationPolicy {
             return reading("Reading ink…")
         }
         if (restored && providedReason == nil) || providedReason == .restoredInk {
-            let detail = "Your handwriting is saved. Keep writing, or tap Fix Writing to check it."
+            let detail = "Keep writing, or tap Fix Writing to review it."
             return .init(title: "Saved handwriting", detail: detail,
                 accessibilityLabel: "Saved handwriting. \(detail)", canReview: true, isReading: false)
         }
@@ -312,21 +312,21 @@ enum IChartEditorGuidedTourStep: String, Identifiable {
     var message: String {
         switch self {
         case .setup:
-            "Choose the page settings, then create a blank page. You can write your own measure boundaries."
+            "Choose your page settings, then create a blank page."
         case .writeChords:
-            "Tap Write & Render. Write C | F | G | C | across a blue lane with Apple Pencil. Each nearly vertical barline closes a measure; iChart adds the first missing left edge. Leave space around chords and barlines. Complete chords render as you move on; pause to finish the last mark."
+            "Tap Write & Render. In a blue lane, write C | F | G | C | with Apple Pencil. Leave space around each barline. Pause after the last chord."
         case .renderChords:
-            "Double-tap a rendered chord with Apple Pencil to edit it. Use Fix Writing if handwriting needs attention. Choose Manual in Rendering to check previews, then use Render or Review & Render. In Review Chords, check each recognition guess."
+            "Double-tap a chord to edit it. Tap Fix Writing to check handwriting. For a preview, choose Manual in Rendering, then tap Render or Review & Render."
         case .shapeForm:
-            "Tap Measures, select one of your measures, then try Add bar after. The row layout buttons are in Quick Actions. Try one change, or continue."
+            "Tap Measures, select a measure, then tap Add bar after. Use Quick Actions to arrange the rows."
         case .addCue:
-            "Tap Add Text in Quick Actions, tap where the cue should start, then choose Above or Below. Choose Keyboard to type, or choose Scribble and tap the field with Apple Pencil before writing. Tap Add."
+            "In Quick Actions, tap Add Text. Tap a spot and choose Above or Below. Type with Keyboard or tap the field to write with Scribble. Tap Add."
         case .review:
             "Tap Done. In Select, use Apple Pencil to select, move, resize, or delete items on the chart."
         case .export:
-            "Tap Export PDF when the chart is ready. Your editable chart stays in Charts."
+            "Tap Export PDF to share or print your chart."
         case .finish:
-            "You know the core loop. Free Ink and every advanced structure tool remain available in Help > How To."
+            "Explore Free Ink, repeats and endings in Help > How To."
         }
     }
 
@@ -536,7 +536,7 @@ struct EditorView: View {
     @State private var selectedMeasureID: UUID?
     @State private var selectedNoteSelection: LeadSheetNoteSelection?
     @State private var selectedChordID: UUID?
-    @State private var selectedCommittedBarlineMeasureID: UUID?
+    @State private var selectedCommittedBarline: CommittedBarlineSelection?
     @State private var selectedCueTextID: UUID?
     @State private var selectedRoadmapMarkerID: UUID?
     @State private var selectedEndingSpanID: UUID?
@@ -592,6 +592,8 @@ struct EditorView: View {
     @State private var toolGuideResumeSnapshot: ToolGuideResumeSnapshot?
     @State private var canvasMode: EditorCanvasMode = .browse
     @State private var inkToolMode: EditorInkToolMode = .write
+    @State private var showingFreeInkPenSettings = false
+    private var penPreferences = PenSettingsPreferences()
     @State private var freeInkArticulationCoordinator = FreeInkArticulationCoordinator()
     @State private var canUndoFreeInkArticulationDeletion = false
     @State private var freeInkArticulationMessage = ""
@@ -670,7 +672,7 @@ struct EditorView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text("This removes all unrendered writing in Write & Render. Rendered notation and Free Ink stay unchanged.")
+                Text("This clears all unrendered writing in Write & Render.")
             }
             .onChange(of: chart.id) { _, _ in
                 cancelAutomaticChordRendering()
@@ -782,6 +784,7 @@ struct EditorView: View {
         .sheet(isPresented: $showingSetupSheet) {
             ChartSetupSheetView(
                 chart: $chart,
+                premiumStyleAccess: { store.canUse(.sheetStyles) },
                 isCreateActionHighlighted: editorGuidedTourStep == .setup,
                 showsCreateTourBanner: editorGuidedTourStep == .setup,
                 onSkipTour: finishEditorGuidedTour,
@@ -797,11 +800,11 @@ struct EditorView: View {
         }
         .sheet(isPresented: $showingTypographySheet) {
             ChartTypographySheetView(chart: $chart,
-                premiumFontAccess: { store.entitlements.canUsePremiumFonts })
+                premiumFontAccess: { store.featureEntitlements.canUsePremiumFonts })
         }
         .sheet(isPresented: $showingNotationReadabilitySheet) {
             ChartAppearanceSheetView(chart: $chart, panel: .engraving,
-                premiumFontAccess: { store.entitlements.canUsePremiumFonts })
+                premiumFontAccess: { store.featureEntitlements.canUsePremiumFonts })
         }
         .fullScreenCover(isPresented: $showingCustomSystemSpacingPreview) {
             CustomSystemSpacingPreviewSheet(chart: chart) { draft in
@@ -1188,14 +1191,15 @@ struct EditorView: View {
                     chartSettingsSourceID = chart.id
                     chartSettingsPanel = .settings
                 } label: {
-                    VStack(spacing: 2) {
+                    HStack(spacing: 5) {
                         Text(chart.title)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                             .font(.headline.weight(.semibold))
-                        Text("Chart Settings")
-                            .font(.caption2.weight(.medium))
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                     }
                     .padding(.horizontal, 10)
                     .frame(width: columnWidth)
@@ -1336,7 +1340,7 @@ struct EditorView: View {
                         // wrapped action group fits in the controls viewport.
                         .frame(height: max(1, (remaining.size.height - verticalPadding) * 0.6))
                         .accessibilityIdentifier("editor-compact-controls-scroll")
-                        .accessibilityHint("Scroll the tools area for more controls. The chart stays below it.")
+                        .accessibilityHint("Scroll for more tools.")
                     } else {
                         editorToolChrome(minWidth: contentSize.width, canvasLeadingInset: canvasLeadingInset)
                             .padding(.horizontal, horizontalPadding)
@@ -1490,7 +1494,7 @@ struct EditorView: View {
             }
         }
         .animation(.easeOut(duration: 0.16), value: selectedChordID)
-        .animation(.easeOut(duration: 0.16), value: selectedCommittedBarlineMeasureID)
+        .animation(.easeOut(duration: 0.16), value: selectedCommittedBarline)
         .animation(.easeOut(duration: 0.16), value: selectedMeasureID)
         .animation(.easeOut(duration: 0.16), value: selectedCueTextID)
         .animation(.easeOut(duration: 0.16), value: selectedRoadmapMarkerID)
@@ -1507,7 +1511,7 @@ struct EditorView: View {
 
     private var hasSelectedRenderedObject: Bool {
         selectedChord != nil
-            || selectedCommittedBarlineMeasureID != nil
+            || selectedCommittedBarline != nil
             || selectedCueText != nil
             || selectedRoadmapMarker != nil
             || selectedEndingSpan != nil
@@ -1566,7 +1570,7 @@ struct EditorView: View {
         ]
         if chart.pageHandwrittenHeaderData != nil {
             header.append(entry("document-settings-header-clear", "Clear Handwritten Header",
-                detail: "Remove the saved header handwriting. Typed fields stay saved.", image: "trash",
+                detail: "Erase the handwriting in the header.", image: "trash",
                 role: .destructive, disclosure: false))
         }
         var pages: [ChartSettingsEntry] = []
@@ -1592,13 +1596,13 @@ struct EditorView: View {
                 entry("document-settings-style", "Page Style", value: chart.stylePreset.sheetDisplayText(for: chart.layoutStyle),
                     detail: "Choose the paper surface for this chart.", image: "paintpalette"),
                 entry("document-settings-fonts", "Fonts", value: chart.notationFont.displayText,
-                    detail: "Choose the text, chord and notation fonts. Pro fonts show their access requirements.", image: "textformat"),
+                    detail: "Choose fonts for chords, text and notation.", image: "textformat"),
                 entry("document-settings-engraving", "Notation Size & Weight", value: chart.engravingPreset.displayText,
                     detail: "Compare symbol size, line weight, repeat marks and horizontal spacing in the preview.", image: "slider.horizontal.3"),
                 entry("document-settings-spacing", "System Spacing",
                     detail: "Use a live page preview and slider to fit more rows or give them more room.", image: "arrow.up.and.down"),
                 entry("document-settings-measure-numbers", "Measure Numbers", value: measureNumberSettingsValue,
-                    detail: "Enter how many measures to count between numbers. Staff positions stay fixed.",
+                    detail: "Enter how many measures to count between numbers.",
                     image: "number", requiresSetup: true)
             ]),
             ChartSettingsSection(id: "pages", title: "Pages", entries: pages)
@@ -1633,7 +1637,7 @@ struct EditorView: View {
             }
         case .pageStyle:
             ChartAppearanceSheetView(chart: $chart, panel: .documentStyle,
-                premiumFontAccess: { store.entitlements.canUsePremiumFonts })
+                premiumStyleAccess: { store.canUse(.sheetStyles) })
         case .measureNumbers:
             ChartMeasureNumberSettingsSheetView(chart: $chart, onClose: { chartSettingsPanel = nil })
         }
@@ -2020,9 +2024,11 @@ struct EditorView: View {
         }
 
         if canvasMode == .freeHand
-            && (chart.layoutStyle == .simpleChordSheet || chart.layoutStyle == .rhythmSectionSheet)
-            && !chart.freeInkArticulations.isEmpty {
-            restoreFreeInkMenu
+            && (chart.layoutStyle == .simpleChordSheet || chart.layoutStyle == .rhythmSectionSheet) {
+            freeInkPenSettingsButton
+            if !chart.freeInkArticulations.isEmpty {
+                restoreFreeInkMenu
+            }
         }
 
         if canvasMode == .rhythmicNotationEdit,
@@ -2096,18 +2102,18 @@ struct EditorView: View {
         case .browse where selectedCueText != nil, .textEdit where selectedCueText != nil:
             guidance = guidance.replacingNextAction("Hold the cue, then drag it to move it.")
         case .browse where selectedEndingSpan != nil:
-            guidance = guidance.replacingNextAction("Horizontal arrows move, the connected arrow lengthens, and vertical arrows change height. Staff spacing stays fixed.")
+            guidance = guidance.replacingNextAction("Drag the separate arrows to move the ending, the connected arrow to change its length or the vertical arrows to adjust its height.")
         case .browse where selectedRoadmapMarker != nil:
-            guidance = guidance.replacingNextAction("Drag the opposing vertical arrows to change the marker's height. Staff systems stay fixed.")
+            guidance = guidance.replacingNextAction("Drag the vertical arrows to adjust the marker’s height.")
         case .browse where isQuickActionsOpen && measureLayoutTargetID == nil && !hasSelectedRenderedObject:
-            guidance = guidance.replacingNextAction("Select a measure to enable its gray layout actions.")
+            guidance = guidance.replacingNextAction("Tap a measure to use its layout actions.")
         case .chordEntry:
             if let focus = draftEndingBlockerFocus, focus.matches(chart: chart, state: chordPreviewState) {
                 guidance = guidance.replacingNextAction("Use Erase on the highlighted barline. Switch to Write to redraw it, then review the ending again.")
             }
         case .measureEdit:
             if pendingDeleteStartMeasureID != nil {
-                guidance = guidance.replacingNextAction("Tap the last measure, then the checked measure-span icon (Delete To).")
+                guidance = guidance.replacingNextAction("Tap the last measure, check the highlighted range, then tap Delete To.")
             } else if freeInkArticulationBlocksMeasureEdit {
                 guidance = guidance.replacingNextAction("Choose a measure action. If a converted mark blocks an edit, use Restore Ink in Free Ink first.")
             }
@@ -2120,7 +2126,7 @@ struct EditorView: View {
                 guidance = guidance.replacingNextAction("Tap the last measure, then the numbered ending bracket to finish \(endingToolTitle(for: pendingEndingType)).")
             }
         case .headerEntry where chart.headerInputMode == .typed:
-            guidance = guidance.replacingNextAction("Choose Typed or Handwritten in the shared control. Typed opens the fields; Handwritten lets you write in the page header.")
+            guidance = guidance.replacingNextAction("Choose Typed to enter text or Handwritten to write on the page.")
         default:
             break
         }
@@ -2152,6 +2158,31 @@ struct EditorView: View {
             return "Start: measure \(chart.displayedMeasureNumber(for: startID) ?? start.index) · Current end: measure \(targetNumber)"
         }
         return "Measure \(targetNumber) selected"
+    }
+
+    private var freeInkPenSettingsButton: some View {
+        let unlocked = store.canUse(.penSettings)
+        return IChartTapFeedbackButton(isRaised: true) {
+            showingFreeInkPenSettings = true
+        } label: {
+            HStack(spacing: 6) {
+                Text("Pen Settings")
+                    .foregroundStyle(unlocked ? Color.primary : Color.secondary)
+                if !unlocked { ProFeatureBadge() }
+            }
+            .font(.caption.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: EditorCommandLayoutPolicy.minimumTapTarget)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Pen Settings")
+        .accessibilityValue(unlocked ? "" : "Pro feature")
+        .accessibilityHint(unlocked ? "Try a pen on the practice staff. Done saves it for new Free Ink strokes." : "View Pro options.")
+        .accessibilityIdentifier("editor-free-ink-pen-settings")
+        .sheet(isPresented: $showingFreeInkPenSettings) {
+            FreeInkPenSettingsSheet()
+        }
     }
 
     private var restoreFreeInkMenu: some View {
@@ -2207,7 +2238,7 @@ struct EditorView: View {
 
     private func restoreFreeInkArticulation(_ id: UUID) {
         if !freeInkArticulationCoordinator.restore(articulationID: id) {
-            presentFreeInkArticulationMessage("Couldn’t restore this mark at its original position. The source ink is still saved with the mark.")
+            presentFreeInkArticulationMessage("Couldn’t restore the original handwriting. Try Restore Ink again.")
         }
     }
 
@@ -2262,7 +2293,7 @@ struct EditorView: View {
                             systemImage: "arrow.uturn.backward",
                             action: resetSelectedChordWidth
                         )
-                        .accessibilityHint("Restore the chord's natural width without moving it")
+                        .accessibilityHint("Let iChart size this chord.")
                     }
 
                     activeToolButton(
@@ -2271,7 +2302,16 @@ struct EditorView: View {
                         isDestructive: true,
                         action: deleteSelectedChord
                     )
-                } else if selectedCommittedBarlineMeasureID != nil {
+                } else if let selection = selectedCommittedBarline, selection.doubleEdge != nil {
+                    activeToolButton(
+                        title: "Make Single",
+                        systemImage: nil,
+                        isDisabled: !selection.isValid(in: chart),
+                        usesPictographs: false,
+                        action: { makeSelectedBarlineSingle(selection) }
+                    )
+                    .accessibilityHint("Change the double barline to a single barline.")
+                } else if selectedCommittedBarline != nil {
                     activeToolButton(
                         title: "Delete",
                         systemImage: "trash",
@@ -2377,8 +2417,12 @@ struct EditorView: View {
                 }
             }
             .frame(maxWidth: 160, alignment: .leading)
-        } else if selectedCommittedBarlineMeasureID != nil {
-            EditorPictographLabel(title: "Barline", pictograph: .barline)
+        } else if let selectedCommittedBarline {
+            if selectedCommittedBarline.doubleEdge != nil {
+                Text("Double barline").font(.headline)
+            } else {
+                EditorPictographLabel(title: "Barline", pictograph: .barline)
+            }
         } else if selectedCueText != nil {
             EditorPictographLabel(title: "Text", pictograph: .text)
         } else if selectedRoadmapMarker != nil {
@@ -2498,7 +2542,7 @@ struct EditorView: View {
             )
             .accessibilityHint(choosingEnd
                 ? "Delete the range through the selected measure."
-                : "Use the selected measure as the beginning of a deletion range.")
+                : "Start the range at this measure.")
 
             activeToolButton(
                 title: choosingEnd ? cancelLabel.0 : singleLabel.0,
@@ -2631,7 +2675,7 @@ struct EditorView: View {
             }
         }
         .accessibilityHint(isPlacingBoundary
-            ? "Clear the pending range without changing the chart."
+            ? "Cancel the repeat selection."
             : "Place a repeat around the selected measure.")
     }
 
@@ -2751,7 +2795,7 @@ struct EditorView: View {
                 displayTitle: "Delete",
                 action: requestClearChordDraftInk
             )
-            .accessibilityHint("Clear all unrendered Write & Render ink after confirmation. Rendered notation and Free Ink stay unchanged.")
+            .accessibilityHint("Clear all unrendered writing in Write & Render after confirmation.")
         })
     }
 
@@ -2927,12 +2971,12 @@ struct EditorView: View {
         // The presence of a converted mark does not identify the failed guard.
         // Committed Rhythm splits preserve marks and their source anchors.
         if chart.usesPaperMeasureLayout {
-            return "Your barline is still on the page. Keep writing in the lane, or use Erase to change just that mark."
+            return "Keep writing or use Erase to redraw the barline."
         }
         if chart.layoutStyle == .rhythmSectionSheet {
-            return "Draw barlines on their own at the empty end of a row, or at a rhythmic boundary inside a measure. A note cannot sustain across the split. Use Measures for other form edits."
+            return "To split a measure, draw a barline where a beat starts and no note crosses it. To add a measure, draw a barline at the end of the row. Use Measures for other changes."
         }
-        return "Your draft ink is still on the page."
+        return "Use Erase to redraw the barline."
     }
 
     private func openAutomaticChordReview(focusedDraftID: UUID?) {
@@ -3134,12 +3178,13 @@ struct EditorView: View {
             selectedMeasureID: $selectedMeasureID,
             selectedNoteSelection: $selectedNoteSelection,
             selectedChordID: $selectedChordID,
-            selectedCommittedBarlineMeasureID: $selectedCommittedBarlineMeasureID,
+            selectedCommittedBarline: $selectedCommittedBarline,
             selectedCueTextID: $selectedCueTextID,
             selectedRoadmapMarkerID: $selectedRoadmapMarkerID,
             selectedEndingSpanID: $selectedEndingSpanID,
             interactionMode: canvasMode,
             inkToolMode: inkToolMode,
+            freeInkPenSettings: penPreferences.value.forNewStrokes(using: store.featureEntitlements),
             documentSize: documentSize,
             isInteractionSuspended: isPresentingEditorPanel,
             recognizesChordInk: recognizesChordInk,
@@ -3203,7 +3248,7 @@ struct EditorView: View {
         activeSheet != nil || chartSettingsPanel != nil
             || showingSetupSheet || showingHeaderSheet
             || showingTypographySheet || showingNotationReadabilitySheet || showingPersonalHandwriting
-            || showingUnusedPagesReview
+            || showingUnusedPagesReview || showingFreeInkPenSettings
             || showingToolGuide
             || pendingSingleMeasureDeletion != nil
             || endingEditorRequest != nil
@@ -3269,7 +3314,7 @@ struct EditorView: View {
                     }
                     .frame(width: RhythmDiagnosticPreviewMetrics.statusWidth, alignment: .leading)
                 } else if preview.isCertain {
-                    Text("Tap outside measure to render")
+                    Text("Tap outside the measure to render")
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.86)
@@ -3347,13 +3392,13 @@ struct EditorView: View {
 
     private var chordPreviewAccessibilityHint: String {
         if manualRenderWithPreview, chordDraftNeedsReview, hasIndependentlyRenderableNotation {
-            return "Render renders the ready notation. Review & Render checks the other entries."
+            return "Tap Render for ready chords and barlines. Tap Review & Render to check the rest."
         }
         if chordPreviewState.draftChords.contains(where: \.requiresSeparatedChordInk) {
             return "Use Review & Render to see which writing needs more space between chords."
         }
         if chordPreviewState.unresolvedChordCount > 0 {
-            return "Use Review & Render to check guesses and enter missing chords."
+            return "Use Review & Render to check suggested chords and enter missing ones."
         }
         return manualRenderWithPreview && requiresChordDraftReview
             ? "Use Review & Render to check the chord entries." : ""
@@ -3463,7 +3508,7 @@ struct EditorView: View {
     }
 
     private var personalPDFExportContext: ChartPDFExportContext {
-        .personalChart(entitlements: store.entitlements)
+        .personalChart(entitlements: store.featureEntitlements)
     }
 
     private func handleExportTapped() {
@@ -3631,11 +3676,8 @@ struct EditorView: View {
     }
 
     private var canDeleteSelectedCommittedChordBarline: Bool {
-        guard let selectedCommittedBarlineMeasureID else {
-            return false
-        }
-
-        return chart.canDeleteCommittedChordBarline(after: selectedCommittedBarlineMeasureID)
+        guard let selectedCommittedBarline, selectedCommittedBarline.doubleEdge == nil else { return false }
+        return selectedCommittedBarline.isValid(in: chart)
     }
 
     private var sourceMeasureWidthsForStructuralEdit: [UUID: Double] {
@@ -3793,7 +3835,7 @@ struct EditorView: View {
         }
         .accessibilityHint(isChoosingRepeatEnd
             ? "Finish the repeat at the selected measure."
-            : "Select a measure, then start its repeat. Gray means a measure or another prerequisite is missing.")
+            : "Select the first measure of the repeat.")
         .accessibilityIdentifier("editor-sidebar-repeat")
 
         ForEach(EditorCommandLayoutPolicy.sidebarDestinations(
@@ -4550,23 +4592,31 @@ struct EditorView: View {
         chart = updatedChart
 
         self.selectedChordID = nil
-        selectedCommittedBarlineMeasureID = nil
+        selectedCommittedBarline = nil
         selectedMeasureID = sourceMeasureID ?? selectedMeasureID
         canvasMode = .browse
     }
 
+    private func makeSelectedBarlineSingle(_ selection: CommittedBarlineSelection) {
+        guard selection == selectedCommittedBarline, let edge = selection.doubleEdge else { return }
+        var updatedChart = chart
+        guard updatedChart.makeBarlineSingle(measureID: selection.measureID, edge: edge) else { return }
+        selectedCommittedBarline = nil
+        chart = updatedChart
+    }
+
     private func deleteSelectedCommittedChordBarline() {
+        guard let selection = selectedCommittedBarline, selection.doubleEdge == nil else { return }
         var updatedChart = chartPreservingVisibleSimpleArticulations()
-        guard let selectedCommittedBarlineMeasureID,
-              updatedChart.deleteCommittedChordBarline(after: selectedCommittedBarlineMeasureID,
+        guard updatedChart.deleteCommittedChordBarline(after: selection.measureID,
                 sourceMeasureWidths: sourceMeasureWidthsForStructuralEdit) else {
-            self.selectedCommittedBarlineMeasureID = nil
+            self.selectedCommittedBarline = nil
             return
         }
         chart = updatedChart
 
-        selectedMeasureID = selectedCommittedBarlineMeasureID
-        self.selectedCommittedBarlineMeasureID = nil
+        selectedMeasureID = selection.measureID
+        self.selectedCommittedBarline = nil
         selectedChordID = nil
         selectedCueTextID = nil
         selectedRoadmapMarkerID = nil
@@ -4601,7 +4651,7 @@ struct EditorView: View {
 
     private func clearSelectedCanvasObjectIDs() {
         selectedChordID = nil
-        selectedCommittedBarlineMeasureID = nil
+        selectedCommittedBarline = nil
         selectedCueTextID = nil
         selectedRoadmapMarkerID = nil
         selectedEndingSpanID = nil
@@ -4696,7 +4746,7 @@ struct EditorView: View {
     @discardableResult
     private func clearRenderedRhythm(in measureID: UUID) -> Bool {
         guard isDedicatedRhythmToolAvailable else {
-            noteEditErrorMessage = "Use Free Ink for page-level handwritten rhythm notes in this version."
+            noteEditErrorMessage = "Use Free Ink to write rhythm notes on the page."
             showingNoteEditError = true
             return false
         }
@@ -4789,7 +4839,7 @@ struct EditorView: View {
         }
 
         selectedChordID = chordID
-        selectedCommittedBarlineMeasureID = nil
+        selectedCommittedBarline = nil
         selectedCueTextID = nil
         selectedRoadmapMarkerID = nil
         selectedEndingSpanID = nil
@@ -4812,7 +4862,7 @@ struct EditorView: View {
 
         let shouldStayInBrowse = canvasMode == .browse
         selectedChordID = nil
-        selectedCommittedBarlineMeasureID = nil
+        selectedCommittedBarline = nil
         selectedCueTextID = cueTextID
         selectedRoadmapMarkerID = nil
         selectedEndingSpanID = nil
@@ -4833,7 +4883,7 @@ struct EditorView: View {
         }
 
         selectedChordID = nil
-        selectedCommittedBarlineMeasureID = nil
+        selectedCommittedBarline = nil
         selectedRoadmapMarkerID = roadmapMarkerID
         selectedEndingSpanID = nil
         selectedCueTextID = nil
@@ -5190,6 +5240,7 @@ struct EditorView: View {
             )
             if !usesIncrementalChordDrafts,
                previousDraftByAnchor[incomingAnchor]?.recognitionResult?.personalizationRevision == payload.result.personalizationRevision,
+               previousDraftByAnchor[incomingAnchor]?.recognitionResult?.reviewCandidateScores == payload.result.reviewCandidateScores,
                let reusedInput = ChordInkDraftPreviewResolutionReusePolicy.reusedInput(
                 previousDraft: previousDraftByAnchor[incomingAnchor],
                 measureID: payload.target.measureID,
@@ -5464,7 +5515,7 @@ struct EditorView: View {
         ) else {
             resumeRenderAfterEndingReview = false
             pendingChordDraftEndingReview = nil
-            presentChordRenderError("The ending preview or chart changed during review. Review the current bracket again. Your ink has not been erased.")
+            presentChordRenderError("The ending changed. Check the bracket and its measures again.")
             return
         }
         chordPreviewState = reviewed
@@ -5516,7 +5567,7 @@ struct EditorView: View {
         chordRenderStatus = nil
         guard canRenderChordDrafts else {
             if chordPreviewState.unresolvedChordCount > 0 {
-                presentChordRenderError("One or more draft chords need a supported read before rendering.")
+                presentChordRenderError("Check the chords before rendering.")
             }
             return
         }
@@ -5532,7 +5583,7 @@ struct EditorView: View {
 
         if requiresChordDraftReview {
             guard let batch = ChordInkDraftReviewPolicy.batch(for: chordPreviewState, displayReferences: chordReviewDisplayReferences) else {
-                presentChordRenderError("One or more draft chords could not be prepared for review. Keep the ink and try again.")
+                presentChordRenderError("Couldn’t open chord review. Try again.")
                 return
             }
 
@@ -5542,7 +5593,7 @@ struct EditorView: View {
 
         if ChordDraftEndingReviewPolicy.firstEndingNeedingReview(chart: chart, state: chordPreviewState) != nil {
             guard let request = ChordDraftEndingReviewPolicy.request(for: chart, state: chordPreviewState) else {
-                presentChordRenderError("The ending could not be prepared for review. Finish the current stroke and try again. Your ink has not been erased.")
+                presentChordRenderError("Finish the stroke, then try reviewing the ending again.")
                 return
             }
             pendingChordDraftEndingReview = request
@@ -5595,30 +5646,30 @@ struct EditorView: View {
                     ?? .placementUnavailable
                 let recovery = reason == .barlinePlacementUnavailable
                     ? " " + barlineRecoveryMessage
-                    : " Your ink is still on the page. Use Rewrite This Chord, or return to writing and move it with more room."
+                    : " Try Rewrite This Chord or leave more space around the chord."
                 presentChordRenderError(reason.userMessage + recovery)
                 return false
             }
             preparedOutcome = ChordInkDraftRenderCoordinator.explicitOutcome(automaticOutcome)
         }
         guard let outcome = preparedOutcome else {
-            presentChordRenderError("The chord canvas is not ready to render. Finish the current stroke and try again. Your ink has not been erased.")
+            presentChordRenderError("Finish the stroke, then try rendering again.")
             return false
         }
         let renderResult = outcome.result
         let updatedChart = outcome.chart
         guard !renderResult.didRejectIncompleteSourceCoverage else {
-            presentChordRenderError("Some current ink is missing from chord review or the preview is out of date. Nothing was rendered or erased. Review or rewrite that ink, then try again.")
+            presentChordRenderError("The preview doesn’t match your writing. Check the preview and try again.")
             return false
         }
         guard renderResult.unresolvedDraftIDs.isEmpty else {
             let hasUnresolvedEnding = !Set(state.draftEndings.map(\.id)).isDisjoint(with: renderResult.unresolvedDraftIDs)
             let message = hasUnresolvedEnding
-                ? "An ending could not be placed. Review its measure range and check whether that ending is already on the chart. Nothing was rendered or erased."
+                ? "Couldn’t place the ending. Check its measure range and look for an existing ending there."
                 : renderResult.hasUnplacedPlainBarline(in: state)
                 ? ChordInkAutomaticRenderReason.barlinePlacementUnavailable.userMessage + " "
                     + barlineRecoveryMessage
-                : "One or more reviewed chords could not be rendered. The draft ink is still available."
+                : "Some chords couldn’t be placed. Check the remaining handwriting and try again."
             presentChordRenderError(message)
             return false
         }
@@ -5726,7 +5777,7 @@ struct EditorView: View {
             pendingChordInkBatchConfirmation = currentBatch
             presentChordRenderError("The preview updated. Check the current rows, then tap Render All.")
         } else {
-            presentChordRenderError("The preview has no chord rows yet. Your ink stays on the page.")
+            presentChordRenderError("Write a chord in a blue lane to see a preview.")
         }
     }
 
@@ -6148,7 +6199,7 @@ struct EditorView: View {
         let commitStartedAt = Date()
         #endif
         guard let match = ChordRecognitionCompendium.match(candidateText) else {
-            presentChordRenderError("That chord candidate is not supported yet. Try another candidate or edit the text.")
+            presentChordRenderError("Try another suggestion or type the chord.")
             IChartTelemetry.record(
                 "chord.recognition_failed",
                 properties: Self.chordTelemetryProperties(
@@ -6244,7 +6295,7 @@ struct EditorView: View {
         }
 
         guard acceptedCandidates.count == batch.confirmations.count else {
-            presentChordRenderError("One or more chord candidates are not supported yet. Edit the text and try again.")
+            presentChordRenderError("Check the spelling of the chords and try again.")
             IChartTelemetry.record(
                 "chord.recognition_failed",
                 properties: [
@@ -6365,7 +6416,7 @@ struct EditorView: View {
         let shouldReturnToBrowse = canvasMode == .browse
         let trimmedCandidateText = candidateText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let match = ChordRecognitionCompendium.match(trimmedCandidateText) else {
-            presentChordRenderError("That chord candidate is not supported yet. Try another candidate or edit the text.")
+            presentChordRenderError("Try another suggestion or type the chord.")
             return
         }
 
@@ -6683,7 +6734,7 @@ struct EditorView: View {
     ) -> ChordInkFixtureCopyResult {
         let trimmedCandidate = candidateText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let match = ChordRecognitionCompendium.match(trimmedCandidate) else {
-            return .failed("Unsupported chord. Use a supported target like C, Bb, F#, C-, C-△7, C△7, C7alt, Db7(b9), or G/B.")
+            return .failed("Check the chord spelling. Try C, Bb, F#, C-, C-△7, C△7, C7alt, Db7(b9) or G/B.")
         }
 
         do {
@@ -6880,7 +6931,7 @@ struct EditorView: View {
         case .unsupportedRhythmValue:
             return "Choose a single rhythm or rest value."
         case .invalidMeterFit(let status):
-            return "That replacement would make the measure \(noteEditStatusDescription(status)). Choose a value with the same duration for now, or adjust the surrounding rhythms first."
+            return "That replacement would make the measure \(noteEditStatusDescription(status)). Choose the same duration or adjust the surrounding rhythms first."
         }
     }
 
@@ -7917,7 +7968,7 @@ struct TimeSignatureScopeSheetView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("How far should this time signature apply?")
                         .font(.headline)
-                    Text("The new \(meter.displayText) starts on the selected measure. Include following measures below; 0 changes only this measure. Missing measures are added if needed.")
+                    Text("\(meter.displayText) starts here. Enter 0 for this measure alone. iChart adds measures if needed.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -7945,7 +7996,7 @@ struct TimeSignatureScopeSheetView: View {
                     cornerRadius: 10
                 )
 
-                Text("After a counted range, the earlier meter resumes unless another saved change starts there.")
+                Text("The previous meter resumes after the range unless another time signature starts there.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -7967,7 +8018,7 @@ struct TimeSignatureScopeSheetView: View {
                     }
                 }
 
-                Text("To Next Meter keeps the next saved change. To End replaces later time-signature changes.")
+                Text("To Next Meter stops at the next time signature. To End replaces all later time signatures.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

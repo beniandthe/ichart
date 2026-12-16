@@ -527,7 +527,7 @@ final class KeyboardOnlyInputUITests: XCTestCase {
         app.buttons["Add to Setlist"].tap()
         let destinationSearch = app.textFields["setlists.destination.search"]
         try enterQuery("zz_no_matching_keyboard_input", into: destinationSearch, in: app)
-        XCTAssertTrue(app.staticTexts["No matching setlists. Clear the search or open New Setlist."].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["No matching setlists."].waitForExistence(timeout: 4))
         try clearByKeyboard(destinationSearch, in: app)
         finishTyping(in: app)
         app.navigationBars["Add to Setlist"].buttons["Cancel"].tap()
@@ -728,7 +728,9 @@ final class KeyboardOnlyInputUITests: XCTestCase {
             app.launchArguments += ["-iChartChartsWorkspaceMode", "charts"]
         }
         if pdf {
-            app.launchArguments += ["-iChartPDFConversionUIPreview", "-iChartPDFConversionUIChordPair"]
+            // Conversion requires Pro. Use the existing signed-out Simulator
+            // fixture so this path reaches PDF review instead of the upgrade sheet.
+            app.launchArguments += ["-iChartEditorUIPro", "-iChartPDFConversionUIPreview", "-iChartPDFConversionUIChordPair"]
             app.launchEnvironment["ICHART_PDF_CONVERSION_UI_RUN_ID"] = UUID().uuidString
         }
         if narrow {

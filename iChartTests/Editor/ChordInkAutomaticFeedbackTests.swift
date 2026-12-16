@@ -28,7 +28,7 @@ final class ChordInkAutomaticFeedbackTests: XCTestCase {
         XCTAssertFalse(result.isReading)
         XCTAssertTrue(result.canReview)
         XCTAssertEqual(result.title, "Recognized Bb")
-        XCTAssertEqual(result.accessibilityLabel, "Recognized Bb. Waiting for a safe placement. Fix writing")
+        XCTAssertEqual(result.accessibilityLabel, "Recognized Bb. Tap Fix Writing to check this chord.")
     }
 
     func testStructuralPlacementRefusalDoesNotKeepPromisingToRenderARecognizedChord() throws {
@@ -55,7 +55,7 @@ final class ChordInkAutomaticFeedbackTests: XCTestCase {
         let result = try XCTUnwrap(status(draft, activity: activity(chart, phase: .settled, age: 2)))
         XCTAssertFalse(result.isReading)
         XCTAssertTrue(result.canReview)
-        XCTAssertEqual(result.accessibilityLabel, "No supported read. Fix writing")
+        XCTAssertEqual(result.accessibilityLabel, "Couldn’t read this chord. Tap Fix Writing.")
     }
 
     func testSupportedScoreAndRawEvidenceUsesAutomaticCandidateFeedbackWithoutPromotingTrust() {
@@ -212,7 +212,9 @@ final class ChordInkAutomaticFeedbackTests: XCTestCase {
         let result = try XCTUnwrap(status(trusted, activity: activity(chart, phase: .settled, age: 2),
             feedback: attempt.feedback))
         XCTAssertTrue(result.canReview)
-        XCTAssertTrue(result.accessibilityLabel.localizedCaseInsensitiveContains("space"))
+        XCTAssertTrue(result.title.contains("Needs room"))
+        XCTAssertEqual(result.detail, "Leave a wider gap.")
+        XCTAssertTrue(result.accessibilityLabel.contains(result.detail))
     }
 
     func testNewUnrepresentedSourceCannotBeMisreportedAsAPredictiveGlyphCollision() throws {
@@ -567,7 +569,7 @@ final class ChordInkAutomaticFeedbackTests: XCTestCase {
         XCTAssertFalse(ChordInkAutomaticRenderPolicy.isTrusted(draft))
         XCTAssertEqual(ChordInkAutomaticFeedbackPolicy.recognitionReason(for: draft), .recognitionReview)
         let presentation = try XCTUnwrap(status(draft, activity: activity(chart, phase: .settled, age: 2)))
-        XCTAssertEqual(presentation.accessibilityLabel, "Recognized Bb. Waiting for a safe placement. Fix writing")
+        XCTAssertEqual(presentation.accessibilityLabel, "Recognized Bb. Tap Fix Writing to check this chord.")
         XCTAssertTrue(presentation.canReview)
         XCTAssertEqual(try Data(contentsOf: fixture), bytes)
     }

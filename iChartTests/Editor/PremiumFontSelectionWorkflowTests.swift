@@ -94,8 +94,134 @@ final class PremiumFontSelectionWorkflowTests: XCTestCase {
         }
     }
 
+    func testPenPreferenceSurvivesExpiryAndRestoration() {
+        let saved = FreeInkPenSettings(style: .fountainPen, width: 4, stabilization: 0.6)
+        let now = Date()
+        let expiry = now.addingTimeInterval(60)
+        for grant in [IChartSubscriptionEntitlement.activePro(accessEndsAt: expiry),
+                      .proGrace(graceEndsAt: expiry)] {
+            let pro = AppEntitlements(subscription: grant, accessPolicy: .paidSubscription)
+            XCTAssertEqual(saved.forNewStrokes(using: pro, at: now), saved)
+            XCTAssertEqual(saved.forNewStrokes(using: pro, at: expiry.addingTimeInterval(1)), FreeInkPenSettings())
+            let restored = AppEntitlements(subscription: .activePro(), accessPolicy: .paidSubscription)
+            XCTAssertEqual(saved.forNewStrokes(using: restored), saved)
+        }
+    }
+
+    func testPenSheetRechecksAccessWhenPlanChangesWhileOpen() async throws {
+        let chart = Chart.blank(title: "Pens", layoutStyle: .simpleChordSheet)
+        let store = ChartLibraryStore(charts: [chart],
+            entitlements: AppEntitlements(activePlan: .studioSubscription, accessPolicy: .paidSubscription))
+        let mounted = try host(FreeInkPenSettingsSheet().environmentObject(store), chart: chart)
+        defer { mounted.close() }
+        let done = "free-ink-pen-settings-done"
+        _ = try await find(done, in: mounted.window)
+        store.applySubscriptionState(.proExpired())
+        try await wait(in: mounted.window) {
+            guard let nodes = try? NativeAccessibilityLookup.nodes(in: mounted.window) else { return false }
+            return !nodes.contains { $0.identifier == done }
+                && nodes.contains { $0.element.accessibilityLabel?.contains(EntitledFeature.penSettings.upgradeMessage) == true }
+        }
+        XCTAssertEqual(store.charts, [chart])
+    }
+
+    func testBasicStyleChoicesAndDefaultsDependOnLayout() {
+        for layout in styles + [.leadSheet] {
+            let available = StylePreset.sheetPresets(for: layout).filter { !$0.requiresPro(for: layout) }
+            XCTAssertEqual(available, layout == .rhythmSectionSheet ? [.rehearsalDraft] : [.cleanStudio, .plainWhite])
+            XCTAssertEqual(StylePreset.basicDefault(for: layout), available.first)
+            var saved = Chart.blank(title: "Saved style", layoutStyle: layout)
+            saved.setStylePreset(.gigSheet)
+            let draft = Chart.draft(title: "New style", layoutStyle: layout)
+            for preset in StylePreset.allCases {
+                XCTAssertTrue(preset.canUseForSetup(of: draft, premiumStyleAccess: true))
+                XCTAssertEqual(preset.canUseForSetup(of: draft, premiumStyleAccess: false),
+                    !preset.requiresPro(for: layout))
+                XCTAssertEqual(preset.canUseForSetup(of: saved, premiumStyleAccess: false),
+                    preset == saved.stylePreset || !preset.requiresPro(for: layout))
+            }
+        }
+        XCTAssertFalse(StylePreset.plainWhite.requiresPro(for: .rhythmSectionSheet))
+        XCTAssertEqual(StylePreset.plainWhite.selectedSheetRow(for: .rhythmSectionSheet), .rehearsalDraft)
+    }
+
+    func testBasicSetupShowsFreeDefaultAndOpensUpgradeWithoutChangingTheDraft() async throws {
+        for layout in styles {
+            var chart = Chart.draft(title: "New sheet", layoutStyle: layout)
+            let original = chart
+            let binding = Binding(get: { chart }, set: { chart = $0 })
+            let mounted = try host(ChartSetupSheetView(chart: binding), chart: chart)
+            defer { mounted.close() }
+            let expected = StylePreset.basicDefault(for: layout)
+            let selected = try await find("setup-style-\(expected.rawValue)", in: mounted.window)
+            XCTAssertTrue(selected.element.accessibilityTraits.contains(.selected))
+            let locked = try await find("setup-style-gigSheet", in: mounted.window)
+            XCTAssertTrue(locked.isEnabled)
+            XCTAssertTrue(locked.element.accessibilityHint?.contains("Pro sheet style options") == true)
+            activate(locked)
+            try await wait(in: mounted.window) { mounted.window.rootViewController?.presentedViewController != nil }
+            XCTAssertEqual(chart, original)
+        }
+    }
+
+    func testStyleUpgradePreservesSavedStylesAndChecksAccessAgainAfterTap() async throws {
+        for layout in styles {
+            for revokeAfterTap in [false, true] {
+                var chart = Chart.blank(title: "Sheet style", layoutStyle: layout)
+                chart.setStylePreset(revokeAfterTap ? .basicDefault(for: layout) : .gigSheet)
+                let original = chart
+                var hasAccess = revokeAfterTap
+                let binding = Binding(get: { chart }, set: { chart = $0 })
+                let mounted = try host(ChartAppearanceSheetView(chart: binding, panel: .documentStyle,
+                    premiumStyleAccess: { hasAccess }), chart: chart)
+                defer { mounted.close() }
+                let choice = try await find("appearance-style-gigSheet", in: mounted.window)
+                XCTAssertTrue(choice.isEnabled)
+                XCTAssertEqual(choice.element.accessibilityTraits.contains(.selected), !revokeAfterTap)
+                XCTAssertEqual(choice.element.accessibilityHint?.contains("Pro sheet style options") == true, !revokeAfterTap)
+                activate(choice)
+                hasAccess = false
+                try await wait(in: mounted.window) { mounted.window.rootViewController?.presentedViewController != nil }
+                XCTAssertEqual(chart, original)
+            }
+        }
+    }
+
+    func testProCanChangeToAPaidStyleInBothLayouts() async throws {
+        for layout in styles {
+            var chart = Chart.blank(title: "New style", layoutStyle: layout)
+            chart.setStylePreset(.basicDefault(for: layout))
+            let binding = Binding(get: { chart }, set: { chart = $0 })
+            let mounted = try host(ChartAppearanceSheetView(chart: binding, panel: .documentStyle,
+                premiumStyleAccess: { true }), chart: chart)
+            defer { mounted.close() }
+            activate(try await find("appearance-style-gigSheet", in: mounted.window))
+            try await wait(in: mounted.window) { chart.stylePreset == .gigSheet }
+            XCTAssertNil(mounted.window.rootViewController?.presentedViewController)
+        }
+    }
+
+    func testRevokingStyleAccessDuringCreateStopsTheQueuedCreation() async throws {
+        var draft = Chart.draft(title: "New sheet", layoutStyle: .rhythmSectionSheet)
+        let original = draft
+        var hasAccess = true
+        var applied = false
+        var finished = false
+        let binding = Binding(get: { draft }, set: { draft = $0 })
+        let mounted = try host(ChartSetupSheetView(chart: binding, premiumStyleAccess: { hasAccess },
+            onCreatePreparedChart: { _ in applied = true; return true },
+            onOperationFinished: { finished = true }), chart: draft)
+        defer { mounted.close() }
+        let selected = try await find("setup-style-gigSheet", in: mounted.window)
+        XCTAssertTrue(selected.element.accessibilityTraits.contains(.selected))
+        activate(try await find("Create Blank Page", in: mounted.window))
+        hasAccess = false
+        try await wait(in: mounted.window) { finished && mounted.window.rootViewController?.presentedViewController != nil }
+        XCTAssertFalse(applied)
+        XCTAssertEqual(draft, original)
+    }
+
     private func mount(chart: Binding<Chart>, premiumFontAccess: @escaping () -> Bool, notationOnly: Bool) throws -> MountedWindow {
-        let store = ChartLibraryStore(charts: [chart.wrappedValue])
         let content = Group {
             if notationOnly {
                 ChartAppearanceSheetView(chart: chart, panel: .notationFont, premiumFontAccess: premiumFontAccess)
@@ -103,9 +229,14 @@ final class PremiumFontSelectionWorkflowTests: XCTestCase {
                 ChartTypographySheetView(chart: chart, premiumFontAccess: premiumFontAccess)
             }
         }
-        .environmentObject(store)
-        .environmentObject(IChartStoreKitSubscriptionStore.live())
-        .environment(\.accessibilityEnabled, true)
+        return try host(content, chart: chart.wrappedValue)
+    }
+
+    private func host<Sheet: View>(_ sheet: Sheet, chart: Chart) throws -> MountedWindow {
+        let content = sheet
+            .environmentObject(ChartLibraryStore(charts: [chart]))
+            .environmentObject(IChartStoreKitSubscriptionStore.live())
+            .environment(\.accessibilityEnabled, true)
         let host = UIHostingController(rootView: content)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
@@ -125,7 +256,8 @@ final class PremiumFontSelectionWorkflowTests: XCTestCase {
             window.layoutIfNeeded()
             try await Task.sleep(nanoseconds: 50_000_000)
             if let node = try NativeAccessibilityLookup.nodes(in: window).first(where: {
-                $0.identifier == identifier && $0.isButton && window.bounds.intersects($0.frame(in: window))
+                ($0.identifier == identifier || $0.element.accessibilityLabel == identifier)
+                    && $0.isButton && window.bounds.intersects($0.frame(in: window))
             }) {
                 return node
             }
@@ -139,7 +271,7 @@ final class PremiumFontSelectionWorkflowTests: XCTestCase {
                 }
             }
         }
-        XCTFail("Missing reachable font choice: \(identifier)")
+        XCTFail("Missing reachable appearance control: \(identifier)")
         throw WorkflowError.missingControl
     }
 
@@ -157,7 +289,7 @@ final class PremiumFontSelectionWorkflowTests: XCTestCase {
             if ready() { return }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
-        XCTAssertTrue(ready(), "Font action did not complete")
+        XCTAssertTrue(ready(), "Appearance action did not complete")
     }
 
     private func descendants(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(descendants) }

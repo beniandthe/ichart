@@ -72,17 +72,20 @@ enum LeadSheetPersistentInkColorPolicy {
     }
 
     private static func normalizedStroke(_ stroke: PKStroke) -> PKStroke {
-        PKStroke(
-            ink: PKInk(.pen, color: inkColor),
-            path: stroke.path,
-            transform: stroke.transform,
-            mask: stroke.mask,
-            randomSeed: stroke.randomSeed
-        )
+        guard needsNormalization(stroke) else { return stroke }
+        var corrected = stroke
+        corrected.ink = PKInk(persistentType(for: stroke.ink.inkType), color: inkColor)
+        return corrected
+    }
+
+    private static let supportedTypes = Set(FreeInkPenStyle.allCases.map(\.inkType))
+
+    private static func persistentType(for type: PKInkingTool.InkType) -> PKInkingTool.InkType {
+        supportedTypes.contains(type) ? type : .pen
     }
 
     private static func needsNormalization(_ stroke: PKStroke) -> Bool {
-        stroke.ink.inkType != .pen || !matchesPersistentInkColor(stroke.ink.color)
+        !supportedTypes.contains(stroke.ink.inkType) || !matchesPersistentInkColor(stroke.ink.color)
     }
 
     static func matchesPersistentInkColor(_ color: UIColor) -> Bool {
@@ -673,7 +676,8 @@ struct LeadSheetInteractionModeStatePolicy {
 
     static func resolve(
         for interactionMode: EditorCanvasMode,
-        inkToolMode: EditorInkToolMode = .write
+        inkToolMode: EditorInkToolMode = .write,
+        freeInkPenSettings: FreeInkPenSettings = .init()
     ) -> LeadSheetInteractionModeStatePolicy {
         let allowsTransparentEditOverlay = interactionMode.allowsChordObjectEditing
             || interactionMode.allowsCueTextEditing
@@ -694,7 +698,7 @@ struct LeadSheetInteractionModeStatePolicy {
             clearsRenderedObjectInteractionState: !interactionMode.allowsChordObjectEditing
                 && !interactionMode.allowsCueTextEditing,
             hidesPageInkCanvas: !interactionMode.allowsAnyInkEditing,
-            inkTool: inkTool(for: interactionMode),
+            inkTool: interactionMode.allowsPageInkEditing ? freeInkPenSettings.tool : inkTool(for: interactionMode),
             inkToolMode: interactionMode.allowsAnyInkEditing ? inkToolMode : .write,
             drawingPolicy: LeadSheetLiveInkInputPolicy.drawingPolicy(for: interactionMode)
         )

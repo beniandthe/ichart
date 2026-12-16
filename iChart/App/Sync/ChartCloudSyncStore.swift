@@ -491,7 +491,8 @@ final class ChartCloudSyncStore: ObservableObject {
     }
 
     private var isCloudSyncEntitled: Bool {
-        libraryStore?.canUse(.cloudBackup) == true
+        // A local tool preview must not interrupt an authorized sync.
+        libraryStore?.entitlements.includes(.cloudBackup) == true
     }
 
     private func beginOperationFeedback(_ operation: ChartCloudSyncOperation) -> UUID {

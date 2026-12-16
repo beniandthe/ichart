@@ -213,23 +213,6 @@ enum IChartHelpTopic: String, CaseIterable, Identifiable {
         }
     }
 
-    var summary: String {
-        switch self {
-        case .tutorial:
-            "Make your first chart"
-        case .howTo:
-            "Find a tool or task"
-        case .faq:
-            "Common questions"
-        case .userPolicy:
-            "Use and conduct"
-        case .legal:
-            "Terms and privacy"
-        case .contactUs:
-            "Support and feedback"
-        }
-    }
-
     var systemImageName: String {
         switch self {
         case .tutorial:
@@ -263,55 +246,59 @@ enum IChartHelpTopic: String, CaseIterable, Identifiable {
             "Contact Us"
         }
     }
-
-    var detailText: String {
-        switch self {
-        case .tutorial:
-            "One short path to a first Simple Chord Sheet, plus an optional guide on the chart."
-        case .howTo:
-            "Find steps for writing, editing, PDFs, setlists, Projects, Forums, and your account."
-        case .faq:
-            "Answers about saved work, offline use, accounts, and plan access."
-        case .userPolicy:
-            "How to use iChart, keep account identity clear, and share community chart PDFs responsibly."
-        case .legal:
-            "Plain-language terms, privacy, subscription, and community notes for iChart."
-        case .contactUs:
-            "For feedback, bug reports, account questions, or Pro support, use the hosted support page and include the email tied to your iChart account."
-        }
-    }
 }
 
 private struct IChartQuickStartStep: Identifiable {
     let id: String
     let title: String
-    let detail: String
+    let bullets: [String]
 
     static let all: [IChartQuickStartStep] = [
         IChartQuickStartStep(
             id: "create",
             title: "Create A Simple Sheet",
-            detail: "Tap New Chart and choose Simple Chord Sheet. Choose the page settings, then create a blank page. Write your own barlines in the blue lanes."
+            bullets: [
+                "Tap New Chart and choose Simple Chord Sheet.",
+                "Check the settings and tap Create Blank Page."
+            ]
         ),
         IChartQuickStartStep(
             id: "chords",
             title: "Write And Render Chords",
-            detail: "Tap Write & Render. With Apple Pencil, write C | F | G | C | across one blue lane: each | is a nearly vertical barline that closes a measure. The first closing barline adds its missing left edge. Leave space around chords and barlines; pause to finish the last mark. Automatic renders as you continue. For previews, open the rendering-mode button beside the pen and eraser and choose Manual, then use Render or Review & Render."
+            bullets: [
+                "Tap Write & Render. With Apple Pencil, write C | F | G | C | across one blue lane.",
+                "A vertical line closes each measure.",
+                "Leave space around chords and barlines. Pause to finish the last mark.",
+                "In Automatic, iChart turns your writing into notation as you go.",
+                "To preview chords first, tap the mode beside the pen and eraser and choose Manual.",
+                "Check the previews, then tap Render or Review & Render."
+            ]
         ),
         IChartQuickStartStep(
             id: "form",
             title: "Shape The Form",
-            detail: "Tap Measures. Select a measure, then choose Add bar after or a row action."
+            bullets: [
+                "Tap Measures and select a measure.",
+                "Tap Add bar after to insert a measure, or Start New Row to begin a new line."
+            ]
         ),
         IChartQuickStartStep(
             id: "cue",
             title: "Add A Cue And Review",
-            detail: "Tap Add Text in Quick Actions, tap where the cue should start, then choose Above or Below. Check the position in the Text panel. Choose Keyboard to type, or choose Scribble and tap the field with Apple Pencil before writing. Tap Add, then tap Done for Select."
+            bullets: [
+                "Tap Add Text in Quick Actions and tap the cue’s location.",
+                "Choose Above or Below.",
+                "Type the cue or choose Scribble and tap the field with Apple Pencil.",
+                "Tap Add, then Done to return to Select."
+            ]
         ),
         IChartQuickStartStep(
             id: "export",
             title: "Export When Ready",
-            detail: "Tap Export PDF. Your editable chart stays in Charts. Use How To for Free Ink, repeats, time changes, form markers, and document settings."
+            bullets: [
+                "Tap Export PDF to save a reading copy in PDFs.",
+                "To make changes, open the original in Charts."
+            ]
         )
     ]
 }
@@ -322,6 +309,14 @@ struct IChartHelpArticleSection: Identifiable {
     let systemImageName: String
     let body: String
     let bullets: [String]
+
+    init(id: String, title: String, systemImageName: String, body: String = "", bullets: [String]) {
+        self.id = id
+        self.title = title
+        self.systemImageName = systemImageName
+        self.body = body
+        self.bullets = bullets
+    }
 
     /// Search only the guide on this device; every word may match a different
     /// part of the same task, so users need not know an exact article title.
@@ -353,8 +348,9 @@ struct IChartHelpArticleSection: Identifiable {
                 systemImageName: "arrow.clockwise", body: presentation.checkingMessage,
                 bullets: [
                     "Open Settings → Plan and use Retry Access Check after reconnecting.",
-                    "Your saved charts stay editable and exportable. Saved PDFs and local setlists remain available.",
-                    "Restore Purchases and Manage Subscription remain available for existing Apple billing. An access check never cancels a subscription or creates a new purchase."
+                    "While iChart checks your plan, you can edit and export saved charts and open local PDFs and setlists.",
+                    "Restore Purchases and Manage Subscription are available for existing Apple subscriptions.",
+                    "Checking your plan won’t start or cancel a subscription."
                 ])
         }
     }
@@ -365,49 +361,60 @@ struct IChartHelpArticleSection: Identifiable {
             id: "editor-edit-checkpoint",
             title: "Select",
             systemImageName: "cursorarrow",
-            body: "Use Select when you want to check the page or change something already on it.",
             bullets: [
-                "Tap Done to leave the current tool and return to Select.",
-                "You can switch directly between Write & Render, Free Ink, Measures, and Repeats, or choose a tool in Quick Actions.",
-                "Tap a chord, barline, text label, marker, or measure with Apple Pencil to show its buttons. Use a finger to scroll.",
-                "In Select, drag a chord with Apple Pencil, then lift to place it. You can start on the chord without selecting it first.",
-                "To move a measure within its system, tap the measure and drag its grab handle or an empty part of its selected area. Chords and attached ink follow. Drag either edge handle to resize within the row and neighboring measures. Moving across other measures changes their order. When measures reorder, the dashed outline shows where yours will land.",
-                "Moving or resizing a written measure does not add measures. Space left by the edit stays empty after Done or reopening. To add a measure there, write in that space with Write & Render.",
-                "Tap a chord to show handles on the sides of the chord box. Drag a handle left or right to change that chord's width, or tap the red X to delete it.",
-                "In either chart style, tap an eligible divider, then its red X or Delete to merge the two measures. Rhythm divider deletion is limited to chord-only measures; notes, attached marks or a merge that could move staff handwriting keep the boundary protected.",
-                "On a Simple Chord Sheet or Rhythm Section Sheet, tap a converted mark to select it. Drag to move it or tap the red X to delete it.",
-                "While you drag, a line points to a nearby chord. On a Rhythm Section Sheet, it can also point to a rhythm note or staff ink. Release to attach when the line is visible.",
-                "Drag out of range and the line disappears. Release in open space to leave the mark floating.",
-                "Tap Undo Delete to bring back the last deleted converted mark.",
-                "Use the buttons to correct, move, resize, delete, or clean up what you selected."
+                "In Select, tap a chord, barline, text cue, marker or measure with Apple Pencil to see its controls.",
+                "Use a finger to scroll.",
+                "Drag a chord with Apple Pencil, then lift to place it.",
+                "To move a measure with its chords and attached ink, tap it and drag its grab handle or an empty spot inside it.",
+                "Drag across measures to reorder them. The dashed outline shows where the measure will go.",
+                "Drag either edge handle to resize the measure.",
+                "To add a measure in an empty space, switch to Write & Render and draw its barlines.",
+                "Tap a chord and drag a side handle to change its width.",
+                "Tap a chord, then tap the red X to delete it.",
+                "To merge two measures, tap the single barline between them, then tap the red X or Delete.",
+                "To change a double barline to a single barline, tap it and choose Make Single or the red X.",
+                "On a Rhythm Section Sheet, you can merge measures that contain only chords.",
+                "If merging would move staff handwriting, the barline can’t be removed.",
+                "Tap a converted mark, such as an accent, to move it or delete it with the red X.",
+                "To attach a mark, drag it near a chord and lift when a line points to the chord.",
+                "On a Rhythm Section Sheet, the line can also point to a rhythm note or staff ink.",
+                "To leave a mark floating, drag it away until the line disappears.",
+                "Tap Undo Delete to bring back the last deleted mark.",
+                "Tap Done to return to Select from another tool."
             ]
         ),
         IChartHelpArticleSection(
             id: "editor-corridor-lane",
             title: "Write & Render",
             systemImageName: "pencil",
-            body: "Use Write & Render to turn handwritten chords, chord-repeat symbols (%), barlines, and ending brackets into chart notation.",
             bullets: [
-                "Use Apple Pencil to write in a highlighted blue lane. Keep suffixes close to their roots and leave space between chords.",
+                "Write chords with Apple Pencil in a blue lane. Keep suffixes close to the root and leave space between chords.",
                 ChordInkWorkflowSettings.onDeviceRecognitionDescription,
-                "Write chord-repeat symbols (%) in the lane alongside chords. Keep separate symbols apart and follow review prompts when offered.",
-                "Add measure repeats and repeat ranges with Repeats by selecting measures.",
-                "On a Rhythm Section Sheet, the first chord in each measure renders on beat 1 wherever you write it in that measure.",
-                "In Automatic, keep each chord together and leave clear gaps before the next. Complete chords render between strokes as you move on; pause to finish the last chord. Barlines and ending brackets wait briefly for their own writing to settle while ready chords can render elsewhere.",
-                "If a triangle is unclear, the ink stays on the chart. Tap Review Chord in Automatic, or Review & Render in Manual, to enter the intended chord.",
-                "Choose Manual under Rendering in Write & Render or app Settings to check the previews before tapping Render or Review & Render.",
-                "On a Simple Chord Sheet or Rhythm Section Sheet, you can write chords and barlines in the same pass. Draw each barline nearly vertical with a gap on both sides. It can be shorter than the lane and drawn upward or downward.",
-                "New charts start with empty writing rows. Draw a single or double barline to begin a measure and another to close it. Or write a chord first and draw its closing barline; iChart adds a missing single left edge. Two double barlines enclose one measure. Space enclosed between drawn boundaries is a measure you can select. On a Rhythm Section Sheet the staff stays visible.",
-                "Write anywhere in a row, including the right end. Tap Done to finish. Newly written measures begun near the left edge fit the available space. Measures drawn farther along, or already positioned in Select, keep their placement and can be moved or resized there.",
-                "When barlines form measures around rendered chords in either style, each resulting measure with just one chord moves that chord to beat 1. Measures with multiple chords keep their relative placement.",
-                "On a Rhythm Section Sheet, a handwritten barline can split a measure at a rhythmic boundary in Automatic or Manual. If a note crosses that boundary, the line stays as draft ink and the tool shows feedback above the controls. Use Measures for other form edits.",
-                "Draw the line near an existing note onset when splitting a measure that already has rhythms. Both new measures use the current meter. Written notes keep their lengths, and rests fill the unused beats.",
-                "Write chords and barlines in the same pass, including at the right end of a row. In Automatic, completed marks render while unfinished writing stays on the page. In Manual, check the previews before tapping Render or Review & Render.",
-                "Rendering clears only the strokes used by the rendered notation. Original chord strokes stay saved with their chords. Unfinished writing and Free Ink remain available.",
-                "If a barline cannot be placed, it stays on the page while chords that can be placed independently render. Keep writing, or use Erase to remove the line and redraw it.",
-                "Splits in Simple measures and supported splits in committed Rhythm measures keep converted marks and their original handwriting. An open Rhythm measure may require Restore Ink in Free Ink before splitting when it holds a converted mark or its original writing.",
-                "When Review Chords opens, check each Recognition guess. Type a correction or choose a suggestion to mark the row Your edit. You can also rewrite just that chord.",
-                "In Edit Chord, choose a saved alternative or use Change quality for a supported chord quality on the same root. Quality choices are editing options, not new recognition guesses. Save applies the chord shown in Change to.",
+                "Write % to repeat a chord. Leave space between symbols.",
+                "Use Repeats to repeat a whole measure or a group of measures.",
+                "On a Rhythm Section Sheet, the first chord in each measure starts on beat 1.",
+                "In Automatic, keep writing as chords and barlines appear. Pause to finish the last chord.",
+                "If a chord needs review, including a hard-to-read △, tap Review Chord in Automatic or Review & Render in Manual.",
+                "To preview your writing, choose Manual under Rendering in Write & Render or app Settings.",
+                "Check each preview, then tap Render or Review & Render.",
+                "Draw a barline up or down between chords. Keep it nearly vertical and leave space on both sides.",
+                "Start and end a measure with single or double barlines.",
+                "You can also write a chord first. Draw its closing barline and iChart adds the opening barline.",
+                "Tap between barlines in Select to move or resize a measure.",
+                "Tap Done to finish the row.",
+                "To fill a row, start near the left edge. To leave a gap, start farther to the right.",
+                "If you draw barlines around a single chord, it moves to beat 1.",
+                "On a Rhythm Section Sheet, draw a barline where a note begins to split the measure.",
+                "If a note crosses the line, use Erase and redraw the barline at the start of a note.",
+                "Use Measures for other changes to the row.",
+                "Each new measure uses the current time signature. Rests fill unused beats.",
+                "Once a chord appears, iChart saves your original handwriting with it.",
+                "If a barline stays handwritten, use Erase to remove it and try again.",
+                "If a converted mark blocks a split, use Restore Ink in Free Ink first.",
+                "When Review Chords opens, check each Recognition guess.",
+                "Type a correction, choose a suggestion or rewrite the chord.",
+                "In Edit Chord, choose an alternative or use Change quality to keep the same root.",
+                "Check the chord under Change to, then tap Save.",
                 "If you see Chart not saved, keep the chart open and tap Retry Save above the tools."
             ]
         ),
@@ -415,192 +422,286 @@ struct IChartHelpArticleSection: Identifiable {
             id: "editor-repeat-tools",
             title: "Chord and Measure Repeats",
             systemImageName: "repeat",
-            body: "Write chord-repeat symbols (%) in Write & Render. Use Repeats for measure repeats and repeat ranges.",
             bullets: [
-                "In Repeats, select the first measure and tap Start. Tap the last measure and check the highlight, then tap End Repeat while keeping that last measure selected. End Repeat completes the range. Cancel separately discards the pending range without changing the chart. Quick Actions uses Start Repeat and End Repeat for the same range actions; if it is hidden, finish with End Repeat in Repeats.",
-                "At accessibility text sizes, scroll the tools area to reach its controls and Quick Actions. The main tool buttons stay above it, and the chart stays below it.",
-                "In Repeats, select a measure and choose 1 bar to enclose it with repeat boundaries. This differs from a % chord-repeat symbol.",
-                "In Repeats, select the first or last measure of a repeat, then tap Delete. If repeats share the measure, choose the range to remove.",
-                "In Repeats, select a measure covered by an ending. Tap Edit Ending to change it, or tap Delete Ending and confirm. If endings overlap, choose the ending by label and range.",
-                "Write & Render does not convert drawn bar-and-dot repeat barlines. Use Free Ink to keep those signs as handwriting."
+                "Write chord-repeat symbols (%) in Write & Render. Use Repeats for measure repeats and repeat ranges.",
+                "For a measure range, open Repeats, select the first measure and tap Start.",
+                "Tap the last measure, check the highlighted range and tap End Repeat.",
+                "Tap Cancel to start over.",
+                "In Quick Actions, use Start Repeat on the first measure and End Repeat on the last.",
+                "To repeat one measure, select it in Repeats and tap 1 bar.",
+                "In Repeats, select the first or last measure of a repeat, then tap Delete.",
+                "If repeats share the measure, choose the range to remove.",
+                "To change an ending, select a measure under its bracket. If endings overlap, choose by label and range.",
+                "Tap Edit Ending to change it, or tap Delete Ending and confirm.",
+                "Use Free Ink to draw repeat signs by hand. Use Repeats for repeat signs you can edit."
             ]
         ),
         IChartHelpArticleSection(
             id: "editor-writing-ending-brackets",
             title: "Writing Ending Brackets",
             systemImageName: "rectangle.topthird.inset.filled",
-            body: "Draw the bracket in the blue lane, then review its label and measures.",
             bullets: [
-                "Draw a long roof near the top of the lane across the intended measures, with a short downward hook at the left. Add a right hook for a closed ending, or leave that edge open.",
-                "The roof and hooks can be one stroke or separate strokes. Put the label just below the roof, between the hooks, with chords lower in the lane.",
-                "Tap the ending preview to open Review Ending. In Automatic, use Review Ending when offered. In Manual, use Review & Render when the ending needs review.",
-                "The handwritten label is shown for reference. Enter the intended label in Review Ending, such as 1., 2., 1–3, Last time, or On cue.",
-                "Check Start measure and End measure, choose Open or Closed under Right edge, then tap Use Ending. You can correct the measure range without redrawing the bracket.",
-                "Use Ending confirms the draft. Rendering replaces the bracket and label ink with the reviewed notation. Back to Writing keeps the ink; changed writing may need another review.",
-                "If a mark blocks Review Ending, tap its name or Back to Writing to highlight it. Correct the highlighted mark, then review the same ending bracket again.",
-                "In Write & Render, Delete removes all unrendered writing after confirmation. Rendered notation and Free Ink stay unchanged. Use Erase to change only the mark you are fixing."
+                "Draw a line near the top of the blue lane across the measures in the ending. Add a short downward hook on the left.",
+                "Add a right hook for a closed ending or leave that edge open.",
+                "Write the label below the line. Leave room for the chords underneath.",
+                "Tap the ending preview to open Review Ending.",
+                "If prompted, tap Review Ending in Automatic or Review & Render in Manual.",
+                "Enter the ending label, such as 1., 2., 1–3, Last time or On cue.",
+                "Adjust Start measure and End measure to match the bracket.",
+                "Under Right edge, choose Open or Closed, then tap Use Ending.",
+                "Rendering replaces the handwritten bracket and label with notation.",
+                "To redraw the bracket, tap Back to Writing.",
+                "If another mark needs attention, tap its name or Back to Writing to find it.",
+                "Correct the highlighted mark and return to Review Ending.",
+                "Use Erase for a single mark.",
+                "Delete clears all unrendered writing after confirmation."
             ]
         ),
         IChartHelpArticleSection(
             id: "editor-render-chords",
             title: "Manual Rendering",
             systemImageName: "checkmark.circle",
-            body: "Choose Manual under Rendering in Write & Render or app Settings to review your writing before it becomes notation.",
             bullets: [
-                "Tap Render to render ready ink. Use Review & Render to check chord guesses or enter missing chords. You can keep writing while unplaced ink stays on the page.",
-                "Tap an ending preview to review its label and measures. When only an unreviewed ending remains, use Review & Render.",
-                "When adding △7 or −7 after a preview appears, write it close to its root and check the updated preview before rendering. Leave space between separate chords.",
+                "Choose Manual under Rendering in Write & Render or app Settings to review your writing before it becomes notation.",
+                "Tap Render to add the previewed notation to the chart.",
+                "Tap Review & Render to check suggested chords or enter missing ones.",
+                "Tap an ending preview to review its label and measures.",
+                "Write △7 or −7 close to the root. Check the preview before rendering.",
+                "Leave space between chords.",
                 "If a preview says Add chord, tap Review & Render. Tap the chord field and type with the keyboard.",
-                "After Back to Writing, your corrections stay with the same handwriting. Check the updated rows if you return to review.",
-                "If new strokes make a chord unreadable, Add chord marks the combined writing. If you see Separate chords, go back to writing and rewrite those chords with more space between them.",
-                "In Review Chords, Recognition guess marks a prefilled read and Your edit marks text you typed or chose. Fill in any missing chords and check the guesses. Render All uses the text shown in every row. Ink that cannot be placed stays on the page.",
+                "Tap Back to Writing to revise a chord by hand.",
+                "If you see Separate chords, go back to writing and rewrite those chords with more space between them.",
+                "In Review Chords, Recognition guess shows iChart’s suggestion. Your edit shows the chord you typed or chose.",
+                "Check each row and fill in missing chords before tapping Render All.",
                 "Choose Automatic to return to rendering complete chords as you move on.",
-                "In Write & Render, Delete removes all unrendered writing after confirmation. Rendered notation and Free Ink stay unchanged."
+                "In Write & Render, Delete clears all unrendered writing after confirmation."
             ]
         ),
         IChartHelpArticleSection(
             id: "editor-rendered-objects",
             title: "Changing Chords, Text, And Markers",
             systemImageName: "square.and.pencil",
-            body: "In Select, use Apple Pencil to edit items on the chart. Use a finger to scroll.",
             bullets: [
-                "Main tools and measure actions pair pictures with names. Add Text uses Aa. Measure pictures use vertical barlines. Chart Settings uses written setting names and explanations. The book opens the symbol legend. Header uses a shared Typed/Handwritten control and the standard pencil/eraser buttons. Text uses written controls; choose Keyboard or Scribble for input. Musical values, names and your text stay readable.",
-                "The repeat button in Quick Actions shows Start Repeat beside its picture, then changes to End Repeat while you choose the last measure.",
+                "In Select, edit items with Apple Pencil and scroll with a finger.",
+                "Tap Aa to add a text cue.",
                 "Double-tap a chord in Select to correct it. Tap once to show its controls.",
-                "Drag a chord body to move it, then lift to place it. Snap to beat 1 at the first guide, or keep dragging toward the left barline for tighter spacing. Cross the barline to move into the previous measure in the row.",
-                "Tap a chord to show handles on the sides of the chord box. Drag a handle left or right to change that chord's width. Tap the red X to delete it.",
-                "Reset Width restores automatic fitting for newly converted PDF chords. Other chords return to 100% width. The chord stays in its chosen position.",
-                "Tap a text cue in Select to edit its wording or formatting. Select a form marker to move, resize or delete it.",
-                "Tap a text cue with Apple Pencil, then use Aa (Edit) to change its wording, Bold, Italic, or Left, Center, or Right alignment. These controls format the whole cue. Apply saves the edit; Cancel keeps the cue unchanged. Use the size controls attached to the selected cue to resize it. Press and hold the cue, then drag it in any direction. The blue line stays at the center of its measure until you cross a barline and disappears in the row margin.",
-                "While typing a cue, press Return for a new line in the same cue.",
-                "For endings and form marks in Select, drag the opposing vertical-arrow pictograph to change the height. Reset Position restores automatic height.",
-                "Adding, moving, editing or resizing chart items, including text, form markers and endings, leaves staff systems and spacing fixed. Move an item if it clashes with other notation. Use System Spacing to change the spacing yourself.",
-                "An ending's controls stay close to its bracket. Drag the separate horizontal arrows (Move) to shift its measure range or the connected horizontal arrow (Lengthen) to change the last measure.",
-                "Tap a measure in Select to use its Layout actions.",
-                "To remove an eligible chord-only divider, choose Select, tap the divider, then its red X or Delete. Protected Rhythm boundaries keep their content and remain in place."
+                "Drag a chord to move it, then lift to place it.",
+                "Snap to beat 1 at the first guide or keep dragging toward the left barline for tighter spacing.",
+                "Cross the barline to move into the previous measure in the row.",
+                "Drag a side handle to change the chord’s width. Tap the red X to delete the chord.",
+                "Reset Width restores automatic fitting for chords converted from PDFs. Other chords return to 100% width.",
+                "Select a form marker to move, resize or delete it.",
+                "Tap a text cue with Apple Pencil, then use Aa (Edit) to change its wording.",
+                "Bold, Italic and Left, Center or Right alignment apply to the whole cue.",
+                "Press Return to start a new line in the same cue.",
+                "Tap Apply to save your changes or Cancel to discard them.",
+                "Use the size controls on the cue to make the text larger or smaller.",
+                "Press and hold the cue, then drag it in any direction.",
+                "The blue line points to the measure the cue belongs to. Drag across a barline to choose another measure.",
+                "For endings and form markers, drag the up and down arrows to change height. Reset Position restores automatic height.",
+                "To make room between rows, open Chart Settings → System Spacing.",
+                "Drag the separate horizontal arrows (Move) beside an ending to shift its measure range.",
+                "Drag the connected arrow (Lengthen) to change the ending’s last measure."
             ]
         ),
         IChartHelpArticleSection(
             id: "editor-structure-tools",
             title: "Measures, Repeats, And Quick Actions",
             systemImageName: "rectangle.split.3x1",
-            body: "A system is one row of measures. Use Measures and Repeats in the toolbar. Start Repeat, Add Text, Form Markers, and Time Signature are in Quick Actions.",
             bullets: [
-                "Tap Measures and select a measure. Use Add bar after to insert one measure or Add bar stack to choose how many. Use Add opening bar to insert before the first measure or Add double bar to insert a new measure with a double right edge.",
-                "Select the last measure of a repeat. Add Inside Repeat includes the new measure in the loop and moves the closing repeat sign. Add After Repeat puts the new measure after the closing sign. If several repeats end there, adding inside extends the outermost repeat.",
-                "To add several measures at the end of a repeat, tap Add bar stack, set the count, and choose Inside Repeat or After Repeat. The sheet opens with After Repeat selected.",
-                "Tap Delete Measure… and confirm the measure shown. In a chart with written barlines, the measure and its contents are removed and the remaining measures close its space. Deleting the last written measure leaves a blank writing row. Older layouts may show Reset Barline… on the first measure to restore its right boundary to a single line.",
-                "Touching measures share a resize edge. Dragging that edge adjusts the neighboring widths; it does not insert a measure. Resizing stops at the minimum width, the system edge or a neighboring measure.",
-                "In both Simple and Rhythm layouts, select a measure and drag either edge handle to resize. Use the grab handle to move the whole measure. Older charts use the same edge controls.",
-                "To delete a range, select the first measure and tap Delete Range… to start. Tap the last measure and check the highlighted range before choosing Delete To or Cancel.",
-                "On a Rhythm Section Sheet, adding one measure gives the row even widths, including when it’s already full.",
-                "On a Rhythm Section Sheet, select a measure to show its arrow handles. Use Apple Pencil to drag an inside handle to adjust the two neighboring widths, or drag the last measure’s right arrow left to shorten the row.",
-                "In older Rhythm charts with automatic rows, a lone measure on the next row moves up after resizing when its full width fits. In written-paper charts, use Join Row Above or Move to Row Below. Manual row or page breaks and key changes keep their boundaries.",
-                "Quick Actions holds the Layout controls to the left of the chart, or below the tool controls in narrow windows or at accessibility text sizes. Tap the left-pointing chevron beside Quick Actions to hide its controls, then the right-pointing chevron to show them again. Hiding the controls gives the chart more room, except at accessibility text sizes, where the tools scroll in their own area and the chart keeps its space. The five Layout actions stay visible; gray actions are unavailable. Select a measure in Select or Measures to enable its eligible actions. Selecting a chord or another object does not enable Layout. Other tools, pending ranges and protected row, page, key or content boundaries can keep an action gray. Add Text, Form Markers and Time Signature can open before a measure is selected; choose the placement in that tool before adding anything. Rhythm works the same way when available. Start Repeat needs a selected eligible measure.",
-                "Start New Row begins a row at the selection. Join Row Above moves from the start of the row through your selected measure. Move to Row Below moves from your selection through the end of the row. The rows adjust to fit.",
-                "Even System Measures gives the measures in the selected row matching widths. Fill Row expands a lone measure on a Simple Chord Sheet. Merge with Next Measure removes an eligible divider.",
-                "Repeats pairs its pictures with Start, End Repeat, 1 bar, Delete, Add Ending, Edit Ending, and Delete Ending. End Repeat completes the range at the selected last measure; Cancel discards a pending range. Add Ending offers 1st Ending…, 2nd Ending…, or Custom Ending… with a shared label and range editor.",
-                "Tap Add Text in Quick Actions, then tap where the cue should start. The blue marker shows the beat. Choose Above or Below and check the destination in the Text panel. Use Keyboard to type, or choose Scribble and tap the cue field with Apple Pencil before writing. Tap Add or Apply.",
+                "A system is one row of measures.",
+                "In Select, tap a double barline and choose Make Single or the red X to change it to a single barline.",
+                "To merge two measures, tap the single barline between them, then tap the red X or Delete.",
+                "Tap Measures and select a measure. Use Add bar after to insert one measure or Add bar stack to choose how many.",
+                "Use Add opening bar to insert before the first measure.",
+                "Use Add double bar to insert a measure that ends with a double barline.",
+                "At the end of a repeat, choose Add Inside Repeat to include the new measure in the repeat.",
+                "If two repeats end there, Add Inside Repeat extends the outer repeat.",
+                "Choose Add After Repeat to put the measure outside the repeat.",
+                "At the end of a repeat, tap Add bar stack and set the count.",
+                "Choose Inside Repeat or After Repeat.",
+                "To remove a measure and its contents, tap Delete Measure… and confirm.",
+                "If you see Reset Barline… on the first measure, tap it to change the closing barline to a single line.",
+                "Select a measure and drag either edge handle to resize it.",
+                "Drag a shared barline to adjust the width of both measures.",
+                "Drag the grab handle to move a measure.",
+                "To remove several measures, select the first one and tap Delete Range…",
+                "Tap the last measure and check the highlight before choosing Delete To or Cancel.",
+                "On a Rhythm Section Sheet, inserting a measure makes the measures in that row the same width.",
+                "To shorten a row on a Rhythm Section Sheet, drag the last measure’s right arrow to the left.",
+                "Look for Quick Actions to the left of the chart or below the tools in smaller windows.",
+                "Tap the arrow beside Quick Actions to hide or show the controls.",
+                "At larger text sizes, scroll the tools to reach Quick Actions.",
+                "In Select or Measures, tap a measure to see which Layout actions you can use.",
+                "If an action is gray, check your selection and finish any repeat or deletion in progress.",
+                "For Add Text, Form Markers or Time Signature, open the tool first and choose where the item goes.",
+                "To start a repeat in Quick Actions, select the first measure and tap Start Repeat.",
+                "Start New Row begins a row at the selected measure.",
+                "Join Row Above moves from the start of the row through your selected measure.",
+                "Move to Row Below moves the selected measure and the rest of its row to the next row.",
+                "Even System Measures gives the measures in the selected row matching widths.",
+                "Fill Row expands a lone measure on a Simple Chord Sheet.",
+                "Merge with Next Measure combines the selected measure with the one that follows.",
+                "In Repeats, tap Start on the first measure and End Repeat on the last.",
+                "Tap Add Ending for 1st Ending…, 2nd Ending… or Custom Ending… and set the label and range.",
+                "Tap Add Text in Quick Actions, then tap where the cue should start. The blue marker shows the beat.",
+                "Choose Above or Below and check the destination in the Text panel.",
+                "Use Keyboard to type, or choose Scribble and tap the cue field with Apple Pencil before writing.",
+                "Tap Add or Apply to save the cue.",
                 "Tap Form Markers in Quick Actions. Select a measure, then tap a marker above the chart to add it.",
-                "Tap Time Signature in Quick Actions and select the starting measure. Choose a preset above the chart or tap Custom to set the numerator and denominator. Choose how far the change applies."
+                "Tap Time Signature in Quick Actions and select the starting measure.",
+                "Choose a preset above the chart or tap Custom to set the numerator and denominator.",
+                "Choose how far the time signature change applies."
             ]
         ),
         IChartHelpArticleSection(
             id: "editor-sheet-types",
             title: "Simple And Rhythm Section Sheets",
             systemImageName: "music.note.list",
-            body: "Pick the sheet that matches the chart you want to write.",
             bullets: [
-                "Simple Chord Sheet is a compact chart of chords and song form.",
+                "In New Chart, choose Simple Chord Sheet for a compact chart of chords and song form.",
                 "Rhythm Section Sheet adds space for handwritten rhythms, hits, slashes, groove cues, and bass clef parts.",
-                "New Chart shows examples before setup. Use Back to change the layout, or Cancel before creating it. Quick Start uses Simple Chord Sheet only."
+                "Tap an example to begin setup. Tap Back to choose a different layout.",
+                "Quick Start uses Simple Chord Sheet."
             ]
         ),
         IChartHelpArticleSection(
             id: "editor-free-write",
             title: "Free Ink",
             systemImageName: "pencil.and.scribble",
-            body: "Use Free Ink to write or erase notes and marks, or draw a fermata (arch over a dot) or accent (>).",
-            bullets: [
-                "Use it for handwritten rhythm notes and reminders.",
-                "Ink in or just below a measure follows it when the layout changes. Ink directly beneath one chord can follow that chord when moved. Writing spanning several chords or a barline stays with its measure layout. Notes in open page space stay where you drew them.",
-                "On a Simple Chord Sheet or Rhythm Section Sheet, draw a fermata or accent anywhere on the page. An accent can be one or two strokes. Lift the Pencil and pause. iChart converts clear marks into notation and leaves unclear marks as handwriting.",
-                "Leave clear space around each symbol. Rendering replaces only that symbol’s strokes; iChart keeps those strokes with the converted mark and leaves other handwriting on the page.",
-                "On a Simple Chord Sheet, a converted mark attaches above a nearby rendered chord. Other marks float where you drew them. Drag near a chord to attach; drag away to float. Deleting a chord keeps its mark floating.",
-                "On a Rhythm Section Sheet, draw a marcato (^) near a chord, rhythm note, or staff ink, then lift the Pencil and pause. In open space, the caret stays handwritten.",
-                "On a Rhythm Section Sheet, a fermata or accent can attach near a chord, rhythm note, staff ink, or inside the staff. Fermatas and accents drawn in open page space stay where you drew them. Use Select to move or delete a converted mark.",
-                "Use Restore Ink to replace a converted mark with its original handwriting. In Simple, measure splits, merges and deletions keep converted marks and their original handwriting. In Rhythm, a converted mark can require restoration before merging or deleting measures; supported splits of committed measures keep the marks.",
-                "Switch directly to another tool, or tap Done to return to Select."
+            bullets: EditorCanvasMode.freeInkPenGuidance.flatMap(\.bullets) + [
+                "Use Free Ink for handwritten notes, rhythms and cues.",
+                "Write in or just below a measure to keep your ink with it.",
+                "Write directly below a single chord if you want your note to move with it.",
+                "Write in the page margin for notes that don’t move with the music.",
+                "Draw a fermata (an arch over a dot) or an accent (>) on the page.",
+                "Draw the accent in one or two strokes. Lift Apple Pencil and pause.",
+                "Leave space around each mark so iChart can turn it into notation.",
+                "On a Simple Chord Sheet, draw a mark near a chord to attach it above the chord.",
+                "In Select, drag a mark near a chord to attach it or away from the chord to leave it floating.",
+                "On a Rhythm Section Sheet, draw a marcato (^) near a chord, rhythm note, or staff ink, then lift the Pencil and pause.",
+                "On a Rhythm Section Sheet, place a fermata or accent near a chord, rhythm note or staff ink, or inside the staff.",
+                "Use Select to move or delete a converted mark.",
+                "Use Restore Ink to replace a converted mark with its original handwriting.",
+                "If a mark blocks a merge or deletion on a Rhythm Section Sheet, use Restore Ink first.",
+                "Tap Done to return to Select."
             ]
         ),
         IChartHelpArticleSection(
             id: "editor-page-export",
             title: "Chart Settings And Export",
             systemImageName: "square.and.arrow.up",
-            body: "Tap the chart title to open Chart Settings; Export PDF stays visible in the navigation bar.",
             bullets: [
-                "Chart Settings gives Header, Key & Transposition, Appearance, and Pages their own written sections. Choose Typed Header or Handwritten Header, or open a dedicated settings panel. Current values and explanations show what each choice changes. Close returns to your chart.",
-                "Open Chart Settings → Add Page for more writing space. Choose Delete Pages to see the pages, then tap each page you want to remove; tap it again to deselect it. Tap Delete, check the selected page numbers and confirm. Their music, text and handwriting are deleted with those pages. Keep at least one page. Undo Delete Pages restores the latest deletion while the chart is unchanged; Close keeps your current chart. If the canvas is finishing handwriting, wait and tap Check Again.",
-                "Chart Key changes the key and chord pitches. Transpose changes chord pitches immediately; repeated choices add further shifts. Instrument changes the display view. Reset Display Offset clears a display offset rather than undoing earlier pitch changes.",
-                "For a key change partway through a chart, select its first measure in Select, then open Chart Settings → Key & Transposition → Key Change at Selected Measure. It changes chords through the next key change or chart end and starts a row. On the first measure, this changes Chart Key. Select an existing change to remove it.",
-                "In Header, choose Typed or Handwritten in the shared control; the blue half shows the current mode. Typed edits the title, credit and style note. Choose Keyboard to type, or choose Scribble and tap the field before writing. Apply saves those fields; Cancel leaves them unchanged. Handwritten lets you write in the page header. Switching keeps both versions. Clear Handwritten Header removes the handwriting.",
-                "Chord roots and slash basses follow the active key and harmony. Double-tap a chord in Select to choose or type an alternate spelling. Your chosen spelling stays with that key; a key change recalculates it for the new key.",
-                "Chart Settings → Notation Size & Weight shows a fitted preview in your chart's sheet style. Compact, Balanced, Wide and Bold change notation size, horizontal spacing and/or stroke weight; the descriptions explain their differences. Notation Readability and Angled Repeat Wings control navigation marks. These choices apply to this chart and future PDF exports. System Spacing separately changes the distance between rows.",
-                "Chart Settings → Measure Numbers opens its own settings panel. Turn Show Measure Numbers on or off and enter a whole number from 1 to 1000 in Show every. Tap Apply to save for this chart; Cancel keeps its current settings. Turning numbers off remembers the interval. Numbers stay just above their own opening barline, including crowded measures; staffs, chords and ink stay in place.",
-                "Entering 4 shows 4, 8, 12… across rows and pages. Measure 1 is not labeled; entering 1 labels each measure after it. Numbers stop at 1000 without limiting the chart's size. If you have not chosen an interval, the initial choice is every 4 measures. Older charts with numbering already on keep every measure until you change it. Only actual bars count; empty writing lanes are not numbered. Editor and PDF use the same cadence.",
-                "Open Chart Settings → System Spacing to adjust the pages with a live slider. The most compact spacing is the default. Move toward Spacious for more room or Compact to fit more systems with shorter measures and smaller gaps. Text stays readable. Cancel keeps the current layout; Apply saves the spacing for this chart and future PDF exports. Your saved slider choices and manual page starts stay in place.",
-                "Export PDF saves a new reading copy in PDFs and opens its preview. Use Share or Add to Setlist there. Your editable chart stays in Charts; export again after editing because earlier PDFs keep their contents.",
-                "Personal PDF exports include rendered notation and saved Free Ink. Unresolved Write & Render ink stays in the editable chart.",
+                "Tap the chart title for Chart Settings.",
+                "Choose Add Page for more writing space.",
+                "Open Delete Pages and tap each page to select it. Tap again to deselect. Keep at least one page.",
+                "Tap Delete, check the page numbers and confirm. This removes the music, text and handwriting on those pages.",
+                "If iChart is saving handwriting, wait and tap Check Again.",
+                "To restore the pages, tap Undo Delete Pages before making another edit. Tap Close to finish.",
+                "Use Chart Key to change the key and transpose the chords.",
+                "Each time you use Transpose, the pitches shift again.",
+                "Use Instrument to change the written part for your instrument.",
+                "Reset Display Offset clears the instrument offset. It won’t undo a transposition.",
+                "For a key change mid-song, use Select to tap the measure where the new key begins.",
+                "Open Chart Settings → Key & Transposition → Key Change at Selected Measure.",
+                "The new key starts a row and applies until the next key change or the end of the chart.",
+                "On the first measure, this changes Chart Key. Select an existing change to remove it.",
+                "In Header, choose Typed or Handwritten.",
+                "In Typed, edit the title, credit and style note.",
+                "Choose Keyboard to type, or choose Scribble and tap the field before writing.",
+                "Tap Apply to save the header.",
+                "Choose Handwritten to write at the top of the page. Clear Handwritten Header erases that writing.",
+                "Double-tap a chord in Select to choose or type an alternate spelling.",
+                "If you change keys, iChart spells the chord for the new key.",
+                "In Chart Settings → Notation Size & Weight, preview Compact, Balanced, Wide and Bold in your sheet style.",
+                "Compare the size, spacing and weight of the notation.",
+                "Use Notation Readability and Angled Repeat Wings to adjust navigation marks.",
+                "Open Chart Settings → Measure Numbers and turn on Show Measure Numbers.",
+                "Enter a whole number from 1 to 1000 in Show every.",
+                "Look above the opening barline for each measure number.",
+                "The default is 4. You’ll see numbers above measures 4, 8, 12 and so on, across rows and pages.",
+                "Enter 1 to label every measure after the first.",
+                "Numbering ends at measure 1000.",
+                "Tap Apply to save the interval for this chart.",
+                "Open Chart Settings → System Spacing to preview the pages as you move the slider.",
+                "Move toward Spacious for more room between systems.",
+                "Move toward Compact to fit more systems on a page.",
+                "Tap Apply to use this spacing in the chart and its PDF.",
+                "Export PDF saves a reading copy in PDFs. Choose Share or Add to Setlist in the preview.",
+                "Edit the original in Charts and export again to include later changes.",
+                "Your PDF includes rendered notation and saved Free Ink. Finish any chords in Write & Render before exporting.",
                 "If Export PDF is unavailable, tap Done and finish setup first."
             ] + ((!presentation.isFreeBeta && !presentation.isAccessChecking) ? [
-                "Basic adds a small Made with iChart credit to the first page of each new chart PDF. Share and Print use that same PDF."
+                "PDFs created on Basic include a small Made with iChart credit on the first page."
             ] : [])
         ),
         IChartHelpArticleSection(
             id: "pdf-import", title: "Import a PDF", systemImageName: "square.and.arrow.down",
-            body: "Keep your own PDFs in the library for offline reading.",
             bullets: [
-                "Open PDFs → Import PDF, choose a file in Files, check its title, then tap Import. iChart saves a local copy and opens its preview; the original file stays where it is.",
-                "Check the preview after import. Choose Share to send a copy, or Add to Setlist to arrange it with other songs.",
-                "PDF reading and sharing stay available on Basic. Pro includes Create Editable Chart for personal imports with selectable chords and clear barlines; it is also included in free Pro during Beta.",
-                "Use a personal text PDF with selectable chords on every page and clear barlines: closed chord-grid rows with drawn outside edges, text grids, or full-width staff rows in one column. Conversion uses 4/4 with chord changes evenly spaced in time. A question mark flags visible notation missing from the text layer; compare that measure with Original PDF before correcting it.",
-                "Choose Simple Chord Sheet or Rhythm Section Sheet in review. Switching styles keeps the title, chord corrections, measure order, imported repeats, and retained text. Spacing and row wrapping follow the chosen style. Rhythm Section Sheet adds a staff for your own notes and rhythms; it does not transcribe printed PDF notes or rhythms.",
-                "New PDF conversion rows use the available width before chords are narrowed. Chords use the available measure space, then narrow only if needed; their height stays unchanged. Manual chord width choices take priority. A spacing warning does not block Save as New Chart; after saving, widen that measure or move it to a new row.",
-                "When the PDF supplies an unambiguous opening and closing repeat pair, the new chart retains an editable repeat range. Repeat counts and form captions shown on the chart stay attached to their measures as text, separate from the chord field. Other retained instructions remain text; check navigation, chord timing, and any unread notation against Original PDF. Add missing notes, repeats, or endings in the new chart.",
-                "Choose Create Editable Chart, then check the chart style. Review shows a populated chart in the selected style. Orange marks identify measures that need checking; tap any measure, including an unmarked one, to fix its chords. Original PDF follows the selected source page; narrow windows keep a Chart / Original PDF switch. Compare the chord changes with the source even when no orange mark appears. Enter up to four chords separated by spaces, without barlines. Where drawn measures are preserved, leave a measure blank only if the PDF shows no chord change. Choose Save as New Chart when ready. Return to Charts, open the converted chart's three-dot menu, then choose View Original PDF to open the saved source. Review edits remain available while the review screen stays open. Cancel discards those edits and keeps the saved PDF. If Pro access changes, keep the review open and save when access returns.",
-                "Check measure boundaries, single and double barlines, and slash chords against Original PDF. A change within a printed measure belongs in the same measure; spaces between chords are not measure dividers.",
-                "For a minor-major seventh, enter Bm(maj7), BmMaj7, or BmM7. Keep a space between chord changes, for example Bbmaj7 Bm(maj7). If a spelling is not recognized, the message identifies which chord to edit; the rest of the measure stays intact.",
-                "Use Search PDFs to find a title or file name. Choose Sort: Recent or Name to change the displayed order.",
-                "Cancel an import while it is preparing if you chose the wrong file. If a PDF cannot be opened, check that the original is a readable PDF and import it again."
+                "Open PDFs → Import PDF and choose a file in Files.",
+                "Check the title and tap Import to save a copy for offline reading.",
+                "In the preview, choose Share to send a copy or Add to Setlist to place it with other songs.",
+                "On Basic, read and share PDFs. With Pro, convert imported PDFs into editable charts.",
+                "Use a PDF with selectable chords on every page and clear barlines.",
+                "Try a text grid, a chord grid with outside barlines, or full-width staff rows in one column.",
+                "Tap Create Editable Chart and choose Simple Chord Sheet or Rhythm Section Sheet.",
+                "Rhythm Section Sheet adds a staff for your own notes. Printed notes and rhythms aren’t copied.",
+                "Imported charts use 4/4 with evenly spaced chord changes.",
+                "Compare every measure with Original PDF.",
+                "Check single and double barlines, slash chords, timing and repeats.",
+                "In a narrow window, switch between Chart and Original PDF.",
+                "Tap any measure to correct its chords.",
+                "A question mark means iChart couldn’t read part of the PDF. Next Check takes you to another flagged measure.",
+                "Enter up to four chords separated by spaces. Omit barlines.",
+                "Leave a measure blank only if the chord stays the same.",
+                "For two changes in one bar, try Bbmaj7 Bm(maj7). You can also enter the minor-major seventh as BmMaj7 or BmM7.",
+                "You can edit repeats with matching start and end signs.",
+                "Section names, repeat counts and instructions appear as text.",
+                "Add any missing notes, repeats or endings after saving.",
+                "If you see a spacing warning, save the chart and widen the measure or move it to a new row.",
+                "Tap Save as New Chart to open the editable copy. Cancel discards your review edits and keeps the saved PDF.",
+                "If Pro access changes, keep the review open and save when access returns.",
+                "To see the PDF again, open the chart’s three-dot menu in Charts and choose View Original PDF.",
+                "Use Search PDFs to find a title or filename. Sort by Recent or Name.",
+                "If a PDF won’t open, check the file in Files and try importing it again."
             ]
         ),
         IChartHelpArticleSection(
             id: "pdf-setlist", title: "Build a Setlist", systemImageName: "list.number",
-            body: "Put saved PDFs in performance order.",
             bullets: [
-                "In PDFs, open a file's Actions menu and choose Add to Setlist. Tap an existing setlist, or open New Setlist and choose Create & Add PDFs.",
+                "In PDFs, open a file’s Actions menu and choose Add to Setlist.",
+                "Tap an existing setlist or open New Setlist and choose Create & Add PDFs.",
                 "You can also open Setlists, choose a setlist, then Add PDFs. Search for titles and select the songs to add.",
-                "Open a setlist and choose Edit. Drag the handles to reorder songs or remove an entry; the PDF stays in your library. Touch and hold a song for Replace PDF, Move Up, Move Down, or Remove from Setlist."
-            ] + [presentation.isAccessChecking
-                ? "If setlist backup is waiting for access, open Settings → Plan and use Retry Access Check after reconnecting. Saved local setlists stay available."
-                : "Local setlists are unlimited on Basic. With Pro and an online signed-in account, Back Up Setlists includes linked PDFs; Restore Setlists merges cloud and local setlists. After a successful backup or restore, changes sync while connected. Local setlists stay available if Pro ends."]
+                "Tap Edit and drag the handles to reorder songs. Tap Done to finish.",
+                "Touch and hold a song for Replace PDF, Move Up, Move Down or Remove from Setlist.",
+                "Remove from Setlist leaves the file in PDFs."
+            ] + (presentation.isAccessChecking ? [
+                "If backup is waiting for access, reconnect and open Settings → Plan → Retry Access Check.",
+                "Saved local setlists stay available."
+            ] : [
+                "Local setlists are unlimited on Basic.",
+                "With Pro, sign in while online. Back Up Setlists includes linked PDFs.",
+                "Restore Setlists merges cloud and local setlists.",
+                "After a successful backup or restore, changes sync while connected. Local setlists stay available if Pro ends."
+            ])
         ),
         IChartHelpArticleSection(
             id: "pdf-offline", title: "Read Offline", systemImageName: "wifi.slash",
-            body: "Saved PDFs and setlists stay on this device for reading without a connection.",
             bullets: [
                 "Save or import each PDF before going offline. In Forums, Save PDF & Open saves the download into PDFs.",
-                "Open Setlists and tap a song to read it. Scroll through its PDF pages. Previous Song and Next Song change songs; Done returns to the setlist.",
-                "Open the setlist before a performance and check any unavailable songs. Online account actions and new forum downloads still need a connection."
+                "Tap a song in Setlists and scroll to read it.",
+                "Use Previous Song and Next Song to switch. Tap Done to return.",
+                "Open the setlist before a performance and check any unavailable songs.",
+                "Online account actions and new forum downloads need a connection."
             ]
         ),
         IChartHelpArticleSection(
             id: "pdf-recovery", title: "Replace an Unavailable Song", systemImageName: "doc.badge.exclamationmark",
-            body: "A setlist keeps an unavailable song in its place so you can repair it.",
             bullets: [
-                "Read the reason shown for the PDF. A missing or unreadable file is different from a library-access restriction.",
-                "Touch and hold the song and choose Replace PDF. Select a saved PDF or use Import PDF inside the picker, then tap Replace. Its position in the setlist stays the same.",
-                "Use Next Song in the reader to continue when another song is available. Done returns to the setlist."
+                "Tap the song to see whether the file is missing, unreadable or restricted.",
+                "Touch and hold the song and choose Replace PDF.",
+                "Pick a saved file or tap Import PDF, then tap Replace.",
+                "Tap Next Song to skip an unavailable song or Done to return to the setlist."
             ]
         )
         ] + operationalSections(presentation: presentation) + settingsAndRecoverySections
@@ -609,14 +710,15 @@ struct IChartHelpArticleSection: Identifiable {
     private static func faq(presentation: IChartPlanAccessPresentation) -> [IChartHelpArticleSection] {
         [
         IChartHelpArticleSection(id: "faq-saved-work", title: "Where are my charts and PDFs?",
-            systemImageName: "doc.on.doc", body: "Charts holds editable charts. PDFs holds fixed reading copies.", bullets: [
+            systemImageName: "doc.on.doc", body: "Edit your music in Charts. Find reading copies in PDFs.", bullets: [
                 "Your chart edits save on this device. If Chart not saved appears, keep the chart open and tap Retry Save.",
-                "Export PDF saves a separate reading copy. Editing the chart later does not update that earlier PDF; export again when ready.",
-                "Cloud backup is separate from saving locally. In Settings → Cloud Backup, Back Up Now includes this iPad's local charts and Restore Charts from Cloud brings cloud charts here."
+                "Export again to make a PDF with your latest edits.",
+                "For a cloud copy, open Settings → Cloud Backup and tap Back Up Now.",
+                "Use Restore Charts from Cloud to bring your charts to this iPad."
             ]),
         IChartHelpArticleSection(id: "faq-offline", title: "Can I write and read offline?",
             systemImageName: "wifi.slash", body: "Saved local charts, handwriting recognition, PDFs and setlists work without a connection.", bullets: [
-                "Write & Render reads your writing on this device in Automatic and Manual. An account connection is not needed for local recognition.",
+                "Write & Render works offline in both Automatic and Manual.",
                 "Import or download PDFs and check your setlist before going offline.",
                 "Sign-in, password recovery, new Forum downloads, cloud backup and restore, and Apple purchase checks need a connection."
             ]),
@@ -625,30 +727,35 @@ struct IChartHelpArticleSection: Identifiable {
             title: "What are Forums?",
             systemImageName: "bubble.left.and.bubble.right",
             body: presentation.isFreeBeta
-                ? "Forums use a verified account with free Pro. If you choose Basic, open Plan Settings and choose Rejoin Pro — Free to browse, read, and participate. Your saved PDFs stay available."
-                : "Forums are an account-based space for sharing useful chart PDFs with other musicians. A verified account can browse songs and discussions; Pro adds publishing, new downloads, votes, and comments.",
+                ? "Forums require a verified account with free Pro."
+                : "Use Forums to share chart PDFs and discuss songs with other musicians.",
             bullets: [
                 "A forum upload starts from a chart you made in iChart.",
-                "Use the search field at the top of Forums, then tap Search to find songs, artists, arrangers, or tags. Use Load More for additional matches. Your search text stays available while results load or if you need to retry.",
-                "Forum PDFs keep the publisher's instrument view and transposition at submission. Change the view in the chart before Submit To Forum if needed.",
-                "Older downloads without reliable view metadata show Instrument view unknown. Downloading never changes the notes printed in the PDF.",
-                "iChart checks that the PDF and chart details belong to that upload before it appears publicly.",
+                "Enter a song, artist, arranger or tag at the top of Forums and tap Search.",
+                "Tap Load More for more results.",
+                "Forum PDFs use the instrument view and transposition you choose before sharing.",
+                "To change the view, edit your chart before choosing Submit To Forum.",
+                "If a PDF says Instrument view unknown, check the key before playing.",
                 presentation.isFreeBeta
-                    ? "Free Pro members can search songs, open chart details, read comments, see badges, report concerns, block contributors, and participate. If you choose Basic, use Rejoin Pro — Free in Plan Settings to return to Forums."
-                    : "Basic members can search songs, open chart details, read comments, see badges, report concerns, and block contributors. Pro adds Submit To Forum, Save PDF & Open, voting, and posting comments.",
-                "PDFs already saved to this device remain available in PDFs and setlists if Pro ends. Open Saved PDF opens a saved copy without downloading it again.",
-                "Author badges appear beside chart contributors. Open a chart to read what its author’s badges mean."
+                    ? "Free Pro members can search songs, open chart details, read comments, see badges, report concerns and block contributors."
+                    : "Basic members can search songs, open chart details, read comments, see badges, report concerns, and block contributors.",
+                presentation.isFreeBeta
+                    ? "To participate again after choosing Basic, use Rejoin Pro — Free in Plan Settings."
+                    : "A verified account can browse songs and discussions. Pro adds Submit To Forum, Save PDF & Open, voting and posting comments.",
+                "Tap Open Saved PDF to read a chart you’ve already downloaded.",
+                "PDFs already saved to this device remain available in PDFs and setlists if Pro ends.",
+                "Tap a chart to see what the author’s badges mean."
             ]
         ),
         IChartHelpArticleSection(
             id: "faq-account",
             title: "Why does iChart need an account?",
             systemImageName: "person.crop.circle.badge.checkmark",
-            body: "Your account keeps Pro, cloud backup, Forums, recovery, and support tied to the right person.",
+            body: "Sign in to use Pro, back up your charts and join Forums.",
             bullets: [
-                "First name, last name, and email are set during signup so support and public forum credit stay consistent.",
+                "Use your name and email when signing up so support can find your account.",
                 "Email verification protects password recovery and Pro access.",
-                "If your name or email needs to change later, contact support so the account stays clean."
+                "Contact support to change your name or email."
             ]
         ),
         IChartHelpArticleSection(
@@ -660,12 +767,16 @@ struct IChartHelpArticleSection: Identifiable {
                 : "Both chart styles, local setlists, and editing and exporting saved charts are included in Basic.",
             bullets: presentation.isFreeBeta ? [
                 "Your account includes unlimited local charts, Projects, cloud backup and restore, Forums, and PDF export without a purchase.",
-                "Online features still require a verified account and a connection; your local charts remain available offline.",
+                "A verified account and an internet connection are required for online features.",
                 IChartLegalLinks.futurePricingNotice
             ] : [
-                "Basic includes up to \(AppEntitlements.recommendedBasicChartLimit) local charts for creation and duplication. You can open, edit, and export every chart already saved.",
-                "Pro adds unlimited local charts, editable chart creation from PDFs, Project organization, premium fonts, cloud backup and setlist sync, and Forum downloads and participation.",
-                "When Pro ends, your saved charts keep their fonts, your Projects remain visible, and local PDFs and setlists remain available."
+                "Basic includes up to \(AppEntitlements.recommendedBasicChartLimit) local charts for creation and duplication.",
+                "You can open, edit, and export every chart already saved.",
+                "Pro includes unlimited local charts, Projects and PDF conversion to editable charts.",
+                "Pro includes premium fonts and sheet styles, plus Pen Settings for Free Ink.",
+                "Pro also includes cloud backup, setlist sync, Forum downloads, publishing, comments and voting.",
+                "When Pro ends, saved charts keep their fonts, sheet styles and ink.",
+                "Your Projects stay visible. Local PDFs and setlists remain available."
             ]
         ),
         IChartHelpArticleSection(
@@ -681,16 +792,16 @@ struct IChartHelpArticleSection: Identifiable {
                 "Cancelling an old subscription does not remove free Pro access. You can separately choose Basic or rejoin Pro in Settings."
             ] : [
                 "If you cancel, Pro stays active until the end of the paid period.",
-                "Use Restore Purchases in Settings to reconnect an existing subscription. Your saved local content remains available throughout."
+                "Use Restore Purchases in Settings to reconnect an existing subscription."
             ]
         ),
         IChartHelpArticleSection(
             id: "faq-support",
             title: "What should I send support?",
             systemImageName: "envelope",
-            body: "Send enough detail for the issue to be reproduced without sharing private credentials.",
+            body: "Tell support which steps led to the problem.",
             bullets: [
-                "For chart-writing bugs, include the chart type, what you were doing, and what you expected to happen.",
+                "For help with a chart, include the chart type, what you tried and what you expected.",
                 "For account or Pro questions, include the email tied to your iChart account.",
                 "Do not send passwords, recovery links, verification links, or payment details."
             ]
@@ -718,7 +829,7 @@ struct IChartHelpArticleSection: Identifiable {
             body: "Use iChart to create, edit, save, and export charts you are allowed to use and share.",
             bullets: [
                 presentation.isFreeBeta
-                    ? "Free Pro access includes unlimited local charts, all shipped local authoring tools, and PDF export."
+                    ? "Free Pro access includes unlimited local charts, all writing tools, and PDF export."
                     : "Both chart styles, editing saved charts, and PDF export are included in Basic.",
                 "Keep titles, notes, credits, and chart details clear for the musicians reading the chart.",
                 "Deleting a chart removes its library copy and, when sync is available, its cloud backup. Exported PDFs stay in PDFs."
@@ -801,7 +912,7 @@ struct IChartHelpArticleSection: Identifiable {
                 ? IChartLegalLinks.existingBillingNotice
                 : IChartLegalLinks.subscriptionNotice,
             bullets: presentation.isFreeBeta ? [
-                "No new subscription purchase is required or offered for free Pro access in this version.",
+                "You can use free Pro without starting a subscription.",
                 "Manage My Subscription in Settings opens Apple's controls for an existing subscription. Changing app access does not cancel Apple billing.",
                 IChartLegalLinks.futurePricingNotice
             ] : [
@@ -822,13 +933,12 @@ struct IChartHelpArticleSection: Identifiable {
         ),
         IChartHelpArticleSection(
             id: "legal-support",
-            title: "Support And Changes",
+            title: "Contact Support",
             systemImageName: "envelope",
             body: "Support requests should include enough account and chart context to reproduce the issue.",
             bullets: [
                 "Include the email tied to your iChart account when asking for account or Pro support.",
-                "Do not send passwords, recovery links, private credentials, or payment details.",
-                "Legal, privacy, and subscription wording may be updated as the production release is finalized."
+                "Keep passwords, recovery links and payment details private."
             ]
         )
         ]
@@ -839,7 +949,7 @@ struct IChartHelpArticleSection: Identifiable {
             id: "contact-feedback",
             title: "Feedback And Bugs",
             systemImageName: "exclamationmark.triangle",
-            body: "For feedback, bug reports, account questions, or Pro support, contact iChart through the hosted support page.",
+            body: "Tell support what happened so they can help.",
             bullets: [
                 "For chart-writing bugs, mention the chart type, what you were doing, and what you expected to happen.",
                 "For account or Pro questions, include your account email and whether you are on Basic or Pro.",
@@ -870,7 +980,7 @@ private enum IChartGuidedTourStep: String, Identifiable {
     var message: String {
         switch self {
         case .welcome:
-            "Make your first usable chart with one short, optional guide."
+            "Write four measures and export your first chart."
         case .newChart:
             "Tap New Chart."
         case .simpleChart:
@@ -940,7 +1050,13 @@ struct LibraryView: View {
 
     var body: some View {
         IChartPlanAccessReader(fallbackPolicy: store.entitlements.accessPolicy) { presentation in
+            #if DEBUG
+            let displayed = presentation.previewingBasic(store.previewAsBasic)
+            IChartLibraryContent(onOpenChart: onOpenChart, planAccess: displayed)
+                .environment(\.planAccessPresentation, displayed)
+            #else
             IChartLibraryContent(onOpenChart: onOpenChart, planAccess: presentation)
+            #endif
         }
     }
 }
@@ -967,6 +1083,9 @@ private struct IChartLibraryContent: View {
     @AppStorage("iChartPendingSimpleChartTour", store: IChartStorageNamespace.defaults) private var pendingSimpleChartTour = false
     @AppStorage(ChordInkWorkflowSettings.manualRenderWithPreviewKey, store: IChartStorageNamespace.defaults)
     private var manualRenderWithPreview = ChordInkWorkflowSettings.defaultManualRenderWithPreview
+    private var penPreferences = PenSettingsPreferences()
+    @State private var showingPenSettings = false
+    @State private var upgradeFeature: EntitledFeature?
     #if DEBUG && targetEnvironment(simulator)
     @AppStorage(IChartRuntimeDiagnostics.rhythmRecognitionDiagnosticsKey, store: IChartStorageNamespace.defaults)
     private var rhythmDiagnosticsEnabled = false
@@ -1076,7 +1195,7 @@ private struct IChartLibraryContent: View {
 
     private var chartUsageText: String? {
         if planAccess.isAccessChecking { return "Checking plan access. Your saved charts stay editable." }
-        guard let limit = store.entitlements.localChartLimit else {
+        guard let limit = store.localChartLimit else {
             return nil
         }
 
@@ -1210,6 +1329,9 @@ private struct IChartLibraryContent: View {
             )
             .interactiveDismissDisabled(true)
         }
+        .sheet(item: $upgradeFeature) { feature in
+            UpgradeSheetView(feature: feature)
+        }
         .sheet(isPresented: $showingCreateProject) {
             IChartProjectFormSheet(
                 title: "New Project",
@@ -1316,7 +1438,7 @@ private struct IChartLibraryContent: View {
                     },
                     isWorking: forumStore.isWorking || forumStore.isLoadingEarlierComments,
                     isLoadingEarlierComments: forumStore.isLoadingEarlierComments,
-                    canParticipate: forumStore.canParticipateInForums,
+                    canParticipate: canParticipateInForums,
                     errorMessage: forumStore.errorMessage,
                     theme: homeTheme,
                     onVote: { vote in
@@ -1397,6 +1519,7 @@ private struct IChartLibraryContent: View {
                     editableChartConversionUnavailableMessage: planAccess.isAccessChecking
                         ? "Plan access is being checked. Reading and sharing this PDF stay available. Use Retry Access Check in Settings before creating an editable chart."
                         : store.editablePDFConversionUnavailableMessage,
+                    conversionRequiresPro: !planAccess.isAccessChecking && !store.featureEntitlements.canConvertPDFToEditableChart,
                     onSaveEditableChart: saveConvertedPDFChart,
                     onEditableChartReviewDismissed: dismissConvertedPDFPreview
                 )
@@ -1478,7 +1601,8 @@ private struct IChartLibraryContent: View {
         case .pdfs:
             pdfLibraryHomeContent
         case .setlists:
-            SetlistsView()
+            SetlistsView(onOpenProOptions: !planAccess.isAccessChecking && !store.canUse(.cloudBackup)
+                ? { upgradeFeature = .cloudBackup } : nil)
         case .forums:
             forumsHomeContent
         case .help:
@@ -1507,6 +1631,8 @@ private struct IChartLibraryContent: View {
         VStack(alignment: .leading, spacing: 20) {
             IChartNewChartControl(
                 chartUsageText: chartUsageText,
+                onOpenProOptions: !planAccess.isAccessChecking && !store.canCreateChart
+                    ? { upgradeFeature = .unlimitedLocalCharts } : nil,
                 canCreateChart: store.canCreateChart,
                 theme: homeTheme,
                 isTourHighlighted: guidedTourStep == .newChart,
@@ -1521,23 +1647,30 @@ private struct IChartLibraryContent: View {
 
     private var chartProjectsHomeContent: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if store.canUse(.projects) || !store.projects.isEmpty {
-                if store.canUse(.projects) {
-                    IChartProjectCreateControl(
-                        projectCount: store.projects.count,
-                        theme: homeTheme,
-                        onCreateProject: {
-                            showingCreateProject = true
-                        }
-                    )
-                } else {
-                    Text(planAccess.projectReadOnlyMessage)
+            if store.canUse(.projects) {
+                IChartProjectCreateControl(
+                    projectCount: store.projects.count,
+                    theme: homeTheme,
+                    onCreateProject: { showingCreateProject = true }
+                )
+            } else {
+                VStack(spacing: 12) {
+                    Text(store.projects.isEmpty ? planAccess.projectCreationMessage : planAccess.projectReadOnlyMessage)
                         .font(.subheadline)
                         .foregroundStyle(homeTheme.workspaceTitle)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("library.projects.read-only-guidance")
+                    IChartLibraryProAction(title: "New Project", systemImage: "folder.badge.plus") {
+                        if planAccess.isAccessChecking { selectedHomeTab = .settings }
+                        else { upgradeFeature = .projects }
+                    }
                 }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+            }
 
+            if store.canUse(.projects) || !store.projects.isEmpty {
                 libraryRetrievalControls(query: $projectSearchText, order: $projectSortOrder, noun: "Projects")
 
                 if !store.projects.isEmpty && filteredProjects.isEmpty {
@@ -1546,8 +1679,7 @@ private struct IChartLibraryContent: View {
                 if store.projects.isEmpty {
                     ContentUnavailableView(
                         "No Projects Yet",
-                        systemImage: "folder.badge.plus",
-                        description: Text("Create a project to keep every chart for the same song together.")
+                        systemImage: "folder.badge.plus"
                     )
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 32)
@@ -1564,6 +1696,7 @@ private struct IChartLibraryContent: View {
                                 canManageProject: store.canUse(.projects),
                                 availableCharts: store.charts,
                                 theme: homeTheme,
+                                onOpenProOptions: { upgradeFeature = .projects },
                                 onOpenChart: { chartID in
                                     onOpenChart(chartID, .browse)
                                 },
@@ -1601,20 +1734,6 @@ private struct IChartLibraryContent: View {
                             )
                         }
                     }
-                }
-            } else {
-                IChartHomePanel(
-                    title: "Projects",
-                    systemImageName: "folder.badge.plus",
-                    theme: homeTheme
-                ) {
-                    IChartLockedFeatureView(
-                        title: planAccess.isAccessChecking ? "Checking Project Access" : "Projects require Pro",
-                        message: planAccess.projectCreationMessage,
-                        systemImageName: "lock.folder",
-                        theme: homeTheme,
-                        onOpenSettings: { selectedHomeTab = .settings }
-                    )
                 }
             }
         }
@@ -1749,7 +1868,7 @@ private struct IChartLibraryContent: View {
                     hasMoreSearchResults: forumStore.homeNextCursor != nil,
                     isLoadingMoreSearchResults: forumStore.isLoadingMoreHome,
                     onLoadMoreSearchResults: { Task { await forumStore.loadMoreHome() } },
-                    canParticipate: forumStore.canParticipateInForums
+                    canParticipate: canParticipateInForums
                 )
             }
         }
@@ -1768,7 +1887,9 @@ private struct IChartLibraryContent: View {
     }
 
     private var settingsHomeContent: some View {
-        homeScroll {
+        let pen = penPreferences.value.forNewStrokes(using: store.featureEntitlements)
+        let canCustomizePen = store.canUse(.penSettings)
+        return homeScroll {
             VStack(spacing: 18) {
                 IChartHomePanel(
                     title: "Settings",
@@ -1782,6 +1903,39 @@ private struct IChartLibraryContent: View {
                             systemImageName: "doc.text",
                             theme: homeTheme
                         )
+                        Divider()
+                        Button {
+                            showingPenSettings = true
+                        } label: {
+                            HStack(spacing: 14) {
+                                Image(systemName: "pencil.tip")
+                                    .frame(width: 30, height: 30)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Pen Settings")
+                                        .font(.subheadline.weight(.semibold))
+                                    Text("\(pen.style.displayName) · \(pen.width, format: .number.precision(.fractionLength(1))) pt")
+                                        .font(.subheadline)
+                                        .foregroundStyle(homeTheme.panelSecondary)
+                                }
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                Spacer()
+                                if !canCustomizePen { ProFeatureBadge() }
+                                Image(systemName: "chevron.right")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            .foregroundStyle(canCustomizePen ? homeTheme.actionText : homeTheme.panelSecondary)
+                            .padding(.vertical, 12)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings-pen-settings")
+                        .accessibilityLabel("Pen Settings")
+                        .accessibilityValue(canCustomizePen ? "\(pen.style.displayName), \(pen.width, format: .number.precision(.fractionLength(1))) points" : "Pro feature")
+                        .accessibilityHint(canCustomizePen ? "Try the pen on a practice staff. Tap Done to use it in Free Ink." : "View Pro options.")
+                        .sheet(isPresented: $showingPenSettings) {
+                            FreeInkPenSettingsSheet()
+                        }
                     }
                 }
 
@@ -1798,19 +1952,7 @@ private struct IChartLibraryContent: View {
                         .pickerStyle(.segmented)
                         .foregroundStyle(homeTheme.panelTitle)
                         .accessibilityIdentifier("rendering-mode-picker")
-                        .accessibilityHint("Automatic renders complete chords between strokes as you move on; pause to finish the last chord. Manual shows previews before you choose Render or Review & Render.")
-
-                        Text(manualRenderWithPreview
-                            ? ChordInkWorkflowSettings.manualRenderingDescription
-                            : ChordInkWorkflowSettings.automaticRenderingDescription)
-                            .font(.caption)
-                            .foregroundStyle(homeTheme.panelSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        Text(ChordInkWorkflowSettings.onDeviceRecognitionDescription)
-                            .font(.caption)
-                            .foregroundStyle(homeTheme.panelSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHint("Automatic renders as you write. Manual lets you check previews first.")
                     }
                 }
 
@@ -1829,7 +1971,7 @@ private struct IChartLibraryContent: View {
 
                 IChartHomePanel(
                     title: "Plan",
-                    systemImageName: store.entitlements.accessPolicy.includesAllFeatures ? "star.fill" : store.subscriptionState.systemImageName,
+                    systemImageName: store.featureEntitlements.accessPolicy.includesAllFeatures ? "star.fill" : store.featureEntitlements.subscription.systemImageName,
                     theme: homeTheme
                 ) {
                     IChartPlanSettings(
@@ -1852,7 +1994,17 @@ private struct IChartLibraryContent: View {
                     systemImageName: "icloud.and.arrow.up",
                     theme: homeTheme
                 ) {
-                    IChartCloudSyncSettings(syncStore: cloudSyncStore, theme: homeTheme)
+                    #if DEBUG
+                    if store.previewAsBasic {
+                        IChartLibraryProAction(title: "Cloud Backup & Restore", systemImage: "icloud") {
+                            upgradeFeature = .cloudBackup
+                        }
+                    } else {
+                        cloudBackupSettings
+                    }
+                    #else
+                    cloudBackupSettings
+                    #endif
                 }
 
                 IChartHomePanel(
@@ -2011,7 +2163,7 @@ private struct IChartLibraryContent: View {
 
     private func libraryNoMatches(noun: String, query: String) -> some View {
         ContentUnavailableView("No Matching \(noun.capitalized)", systemImage: "magnifyingglass",
-            description: Text("No \(noun) match “\(query)”. Clear the search to see the full library."))
+            description: Text("No \(noun) match “\(query)”."))
             .frame(maxWidth: .infinity)
             .foregroundStyle(homeTheme.panelSecondary)
     }
@@ -2067,6 +2219,7 @@ private struct IChartLibraryContent: View {
                             isSelected: store.selectedChartID == chart.id,
                             canDuplicate: store.canCreateChart,
                             canShareToForum: store.canUse(.forums),
+                            onOpenProOptions: planAccess.isAccessChecking ? nil : { upgradeFeature = $0 },
                             onOpen: {
                                 onOpenChart(chart.id, .browse)
                             },
@@ -2251,7 +2404,7 @@ private struct IChartLibraryContent: View {
     }
 
     private func saveConvertedPDFChart(_ chart: Chart) async -> Bool {
-        guard store.entitlements.canConvertPDFToEditableChart,
+        guard store.featureEntitlements.canConvertPDFToEditableChart,
               convertedChartToOpen == nil,
               let source = selectedPDFLibraryItem,
               source.source == .personalImport,
@@ -2294,6 +2447,15 @@ private struct IChartLibraryContent: View {
             chart.sourcePDFLibraryItemID.map { ids.contains($0) } ?? false
         }
         libraryAlert.requestDeletion(IChartLibraryDeleteRequest(pdfs: items, linkedChartCount: linkedChartCount))
+    }
+
+    // An actual downgrade can cancel pending Forum work. A preview only
+    // disables the controls for starting new actions.
+    private var canParticipateInForums: Bool {
+        #if DEBUG
+        if store.previewAsBasic { return false }
+        #endif
+        return forumStore.canParticipateInForums
     }
 
     private func guardedForumEntitlements(_ local: AppEntitlements) -> AppEntitlements {
@@ -2440,7 +2602,17 @@ private struct IChartLibraryContent: View {
         guard let betaProStore, !betaProStore.isCoordinatedActivation,
               IChartProductAccessPolicy.current.isFreeBeta else { return }
         betaProStore.authStateChanged(state)
+        #if DEBUG && targetEnvironment(simulator)
+        // Returning to the library must keep the same fixture as the editor.
+        if IChartSimulatorPreviewLaunch.showsProEditorUIFixture, betaProStore.ownerID == nil { return }
+        #endif
         store.applyAccessPolicy(betaProStore.freeProAccess ? .freeAllFeatures : .betaBasic)
+    }
+
+    private var cloudBackupSettings: some View {
+        IChartCloudSyncSettings(syncStore: cloudSyncStore, theme: homeTheme) {
+            upgradeFeature = .cloudBackup
+        }
     }
 
     private func apply(subscriptionPreview: IChartSubscriptionEntitlement) {
@@ -2838,12 +3010,12 @@ private struct IChartProjectFormSheet: View {
                 Section {
                     Text(canOrganizeProjects
                         ? "Enter the project title, then choose \(saveTitle)."
-                        : "Project organization requires Pro. Your title stays here. Saved Project charts remain editable in Projects and Charts.")
+                        : "You need Pro to organize charts into Projects. You can edit your saved charts in Projects or Charts.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if saveFailed && canOrganizeProjects {
-                        Text("The project could not be saved. Your title stays here. Check that the project is available, then try again.")
+                        Text("Couldn’t save the project. Check that it’s available and try again.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -2912,12 +3084,12 @@ private struct IChartProjectAddChartsSheet: View {
                 Section {
                     Text(canOrganizeProjects
                         ? "Choose a chart to add to this Project."
-                        : "Project organization requires Pro. Your selection stays here. Saved Project charts remain editable in Projects and Charts.")
+                        : "You need Pro to organize charts into Projects. You can edit your saved charts in Projects or Charts.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if addFailed && canOrganizeProjects {
-                        Text("The chart could not be added. Your selection stays here. Check that the chart and project are available, then try again.")
+                        Text("Couldn’t add the chart. Check that the chart and project are still available, then try again.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -3078,25 +3250,33 @@ private struct IChartProjectDuplicateVariantSheet: View {
     }
 }
 
-private struct IChartLockedFeatureView: View {
+/// These buttons open plan options only. A locked tap never starts the
+/// underlying action or navigates to a form that the writer cannot submit.
+private struct IChartLibraryProAction: View {
+    @Environment(\.planAccessPresentation) private var planAccess
     let title: String
-    let message: String
-    let systemImageName: String
-    let theme: IChartHomeTheme
-    var onOpenSettings: (() -> Void)? = nil
+    let systemImage: String
+    let onOpenOptions: () -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
-            ContentUnavailableView(title, systemImage: systemImageName, description: Text(message))
-            if let onOpenSettings {
-                Button("Open Plan Settings", action: onOpenSettings)
-                    .buttonStyle(.borderedProminent)
-                    .tint(IChartHomeBrand.blue)
+        if planAccess?.isAccessChecking == true {
+            Button("Open Plan Settings", action: onOpenOptions)
+                .buttonStyle(.bordered)
+        } else {
+            Button(action: onOpenOptions) {
+                HStack(spacing: 8) {
+                    Label(title, systemImage: systemImage)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ProFeatureBadge()
+                }
+                .frame(minHeight: 32)
             }
+            .buttonStyle(.bordered)
+            .tint(.secondary)
+            .accessibilityLabel("\(title), Pro feature")
+            .accessibilityHint("Opens Pro options.")
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 48)
-        .foregroundStyle(theme.panelSecondary)
     }
 }
 
@@ -3153,13 +3333,6 @@ private struct IChartPDFLibraryHomeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Import a PDF from Files, or find your exports and forum downloads here. Add saved PDFs to a setlist for offline reading.")
-                .font(.subheadline)
-                .foregroundStyle(theme.panelSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, alignment: .center)
-
             ForEach(IChartPDFLibrarySource.allCases.filter { source in
                 !isFiltering || items.contains { $0.source == source }
             }) { source in
@@ -3210,8 +3383,7 @@ private struct IChartPDFLibrarySection: View {
             if items.isEmpty {
                 ContentUnavailableView(
                     source.emptyTitle,
-                    systemImage: source.systemImageName,
-                    description: Text(source.emptyMessage)
+                    systemImage: source.systemImageName
                 )
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)
@@ -3345,18 +3517,7 @@ struct IChartForumHomeView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             if showsSearchControls {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(canParticipate
-                        ? "Search songs, artists, arrangers, or tags, then tap Search. Use Load More for more matches. Open a chart to save its PDF or discuss it."
-                        : "Search songs, artists, arrangers, or tags, then tap Search. Open a chart to read its discussion and author badges. Pro adds new PDF downloads, publishing, votes, and comments.")
-                        .font(.subheadline)
-                        .foregroundStyle(theme.panelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .accessibilityIdentifier("forum.search.instructions")
-                    searchAndPublishRow
-                }
+                searchAndPublishRow
             }
 
             if let summaries = loadedSummaries {
@@ -3476,14 +3637,14 @@ struct IChartForumHomeView: View {
             ContentUnavailableView(
                 "Community Library Unavailable",
                 systemImage: "wifi.slash",
-                description: Text("We can’t reach community charts right now. Your local charts are safe, and this page will work again when service returns.")
+                description: Text("We can’t load community charts right now. Try again later.")
             )
             .frame(maxWidth: .infinity)
             .padding(.vertical, 36)
         case .signedOut:
             VStack(spacing: 12) {
                 ContentUnavailableView("Sign In Required", systemImage: "person.crop.circle.badge.exclamationmark",
-                    description: Text("Forums use verified account identity so charts and comments are never anonymous."))
+                    description: Text("Your name appears on charts and comments you post."))
                 if let onOpenAccount {
                     Button("Sign In", action: onOpenAccount)
                         .buttonStyle(.borderedProminent)
@@ -3514,7 +3675,7 @@ struct IChartForumHomeView: View {
                 ContentUnavailableView(
                     "Community Library Unavailable",
                     systemImage: "exclamationmark.triangle",
-                    description: Text(message.isEmpty ? "We can’t reach community charts right now. Your local charts are safe, and this page will work again when service returns." : message)
+                    description: Text(message.isEmpty ? "We can’t load community charts right now. Try again later." : message)
                 )
                 Button(action: onRefresh) {
                     Label("Retry", systemImage: "arrow.clockwise")
@@ -3542,16 +3703,15 @@ struct IChartForumHomeView: View {
                         onPublishChart: onPublishChart
                     )
                 } else if let onOpenAccount {
-                    Button("View Pro Options", action: onOpenAccount)
-                        .buttonStyle(.bordered)
-                        .accessibilityHint("Open Plan Settings for forum downloads, publishing, voting, and commenting. Browsing remains available in Basic.")
+                    IChartLibraryProAction(title: "Submit To Forum", systemImage: "paperplane.fill",
+                                           onOpenOptions: onOpenAccount)
                 }
 
                 if isShowingSearchResults {
                     if summaries.isEmpty {
                         IChartForumInlineEmptyRow(
                             title: "No Chart On This Tune Yet",
-                            message: canParticipate ? "A matching local chart can become the first reviewed PDF for this search." : "Try another song, artist, arranger, or tag.",
+                            message: canParticipate ? "Choose a matching chart from your library to submit for review." : "Try another song, artist, arranger, or tag.",
                             systemImageName: "magnifyingglass",
                             theme: theme
                         )
@@ -3582,7 +3742,7 @@ struct IChartForumHomeView: View {
                                 .buttonStyle(.bordered)
                                 .disabled(isLoadingMoreSearchResults)
                                 .accessibilityIdentifier("forum.search.load-more")
-                                .accessibilityHint("Load the next page of charts matching this submitted search.")
+                                .accessibilityHint("Load more results.")
                             }
                         }
                     }
@@ -3683,10 +3843,6 @@ private struct IChartForumCommunityHero: View {
                         .font(.title2.weight(.bold))
                         .foregroundStyle(theme.panelTitle)
 
-                    Text("Find working chord and rhythm PDFs, shout out clean charts, and help other musicians get through rehearsal faster.")
-                        .font(.subheadline)
-                        .foregroundStyle(theme.panelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if !dynamicTypeSize.isAccessibilitySize {
@@ -3722,10 +3878,6 @@ private struct IChartForumCommunityHero: View {
                 }
                 statPill(value: "\(userTopRatedCount)", label: "Top Rated in View", systemImageName: "star.fill")
             }
-            Text("Chart counts reflect your charts shown below. Badges reflect your account.")
-                .font(.caption)
-                .foregroundStyle(theme.panelSecondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
         .overlay(alignment: .bottom) {
@@ -4189,7 +4341,7 @@ private struct IChartForumEmptyCommunityHub: View {
             if isSearching {
                 IChartForumInlineEmptyRow(
                     title: "No Chart On This Tune Yet",
-                    message: "A matching local chart can become the first reviewed PDF for this search.",
+                    message: "Choose a matching chart from your library to submit for review.",
                     systemImageName: "magnifyingglass",
                     theme: theme
                 )
@@ -4219,7 +4371,7 @@ private struct IChartForumEmptyPublishBar: View {
                     Text(localCharts.isEmpty ? "Local Chart Needed" : "Submit From Your Library")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(theme.panelTitle)
-                    Text(localCharts.isEmpty ? "Forum posts start from charts created inside iChart." : isSearching ? "A matching local chart can become the first reviewed PDF for this search." : "Pick a local chart and send a reviewed PDF snapshot to the community library.")
+                    Text(localCharts.isEmpty ? "Create a chart in iChart before posting to Forums." : isSearching ? "Choose a matching chart to submit for review." : "Choose a chart from your library to submit for review.")
                         .font(.caption)
                         .foregroundStyle(theme.panelSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -4652,8 +4804,6 @@ struct IChartForumPublishSheet: View {
                     .frame(height: notesHeight)
                 } header: {
                     Text("Metadata")
-                } footer: {
-                    Text("Choose Keyboard to type. Choose Scribble, then tap the field with Apple Pencil before writing.")
                 }
 
                 if !validationErrors.isEmpty {
@@ -4729,6 +4879,7 @@ struct IChartForumPublishSheet: View {
 
 private struct IChartForumPostDetailView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.planAccessPresentation) private var planAccess
     @ScaledMetric(relativeTo: .body) private var commentHeight: CGFloat = 72
     let detail: IChartForumPostDetail
     let currentUserID: UUID?
@@ -4898,13 +5049,13 @@ private struct IChartForumPostDetailView: View {
                     .font(.caption)
                     .foregroundStyle(theme.panelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+            } else if detail.post.acceptsCommunityActions && planAccess?.isAccessChecking != true {
+                IChartLibraryProAction(title: "Save PDF & Open", systemImage: "arrow.down.doc",
+                                       onOpenOptions: onOpenProOptions)
+                    .disabled(isWorking)
             }
-            if !canParticipate {
-                Text("You can read discussions, view badges, report concerns, and block contributors in Basic. Pro adds new PDF downloads, publishing, votes, and comments.")
-                    .font(.subheadline)
-                    .foregroundStyle(theme.panelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("View Pro Options", action: onOpenProOptions)
+            if !canParticipate && planAccess?.isAccessChecking == true {
+                Button("Open Plan Settings", action: onOpenProOptions)
                     .buttonStyle(.bordered)
                     .disabled(isWorking)
             }
@@ -4926,6 +5077,10 @@ private struct IChartForumPostDetailView: View {
                     }
                     .buttonStyle(.bordered)
                     .disabled(isWorking || !detail.post.acceptsCommunityActions)
+                } else if detail.post.acceptsCommunityActions && planAccess?.isAccessChecking != true {
+                    IChartLibraryProAction(title: "Vote", systemImage: "hand.thumbsup",
+                                           onOpenOptions: onOpenProOptions)
+                        .disabled(isWorking)
                 }
 
                 Menu {
@@ -4990,7 +5145,7 @@ private struct IChartForumPostDetailView: View {
                 .foregroundStyle(theme.panelTitle)
 
             if detail.earlierCommentCursor != nil {
-                Text("Showing \(detail.comments.count) recent comments. Load earlier comments to read more.")
+                Text("Showing \(detail.comments.count) recent comments.")
                     .font(.subheadline)
                     .foregroundStyle(theme.panelSecondary)
             }
@@ -5038,11 +5193,10 @@ private struct IChartForumPostDetailView: View {
                     .font(.subheadline)
                     .foregroundStyle(theme.panelSecondary)
                     .padding(.vertical, 8)
-            } else {
-                Text("Comments are available to read. Pro adds posting to the discussion.")
-                    .font(.subheadline)
-                    .foregroundStyle(theme.panelSecondary)
-                    .padding(.vertical, 8)
+            } else if planAccess?.isAccessChecking != true {
+                IChartLibraryProAction(title: "Add a comment", systemImage: "bubble.left",
+                                       onOpenOptions: onOpenProOptions)
+                    .disabled(isWorking || isSubmittingComment)
             }
 
             if detail.earlierCommentCursor != nil {
@@ -5427,18 +5581,14 @@ private struct IChartHelpTopicRow: View {
             HStack(spacing: 14) {
                 Image(systemName: topic.systemImageName)
                     .font(.body.weight(.semibold))
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .accessibilityHidden(true)
                     .foregroundStyle(theme.actionText)
                     .frame(width: 30, height: 30)
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(topic.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(theme.panelTitle)
-
-                    Text(topic.summary)
-                        .font(.caption)
-                        .foregroundStyle(theme.panelSecondary)
-                }
+                Text(topic.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(theme.panelTitle)
 
                 Spacer(minLength: 16)
 
@@ -5513,12 +5663,6 @@ struct IChartHelpArticlePage: View {
                     .font(.headline.weight(.semibold))
                     .foregroundStyle(theme.panelTitle)
 
-                Text(topic.detailText)
-                    .font(.subheadline)
-                    .foregroundStyle(theme.panelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.center)
-
                 if topic == .contactUs {
                     Link(destination: IChartSupportLinks.supportURL) {
                         Label("Open Support Site", systemImage: "safari")
@@ -5563,14 +5707,10 @@ struct IChartHelpArticlePage: View {
                     .accessibilityHidden(searchText.isEmpty)
                     .accessibilityIdentifier("help-clear-search")
                 }
-                Text("Try barline, repeat, PDF, or backup. Open a topic to see its steps.")
-                    .font(.caption)
-                    .foregroundStyle(theme.panelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if visibleSections.isEmpty {
-                Text("No matching help. Try a tool name or clear the search to browse all topics.")
+                Text("No matching topics.")
                     .font(.subheadline)
                     .foregroundStyle(theme.panelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -5590,7 +5730,7 @@ struct IChartHelpArticlePage: View {
                     if section.id != visibleSections.last?.id {
                         Divider()
                             .overlay(theme.panelBorder)
-                            .padding(.vertical, 14)
+                            .padding(.vertical, 6)
                     }
                 }
             }
@@ -5686,6 +5826,21 @@ private struct IChartPerformanceReportShareRow: View {
     }
 }
 
+private struct IChartHelpBullets: View {
+    let items: [String]
+
+    var body: some View {
+        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("•")
+                    .accessibilityHidden(true)
+                Text(item)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
 private struct IChartHelpArticleSectionView: View {
     let section: IChartHelpArticleSection
     let theme: IChartHomeTheme
@@ -5698,48 +5853,45 @@ private struct IChartHelpArticleSectionView: View {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: section.systemImageName)
                         .font(.body.weight(.semibold))
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .accessibilityHidden(true)
                         .foregroundStyle(IChartTourStyle.orange)
                         .frame(width: 28, height: 28)
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(section.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(theme.panelTitle)
-
-                        Text(section.body)
-                            .font(.caption)
-                            .foregroundStyle(theme.panelSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    Text(section.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(theme.panelTitle)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Spacer(minLength: 12)
 
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(theme.panelSecondary.opacity(0.75))
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .accessibilityHidden(true)
                         .frame(width: 20, height: 20)
                         .padding(.top, 4)
                 }
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.iChartTapFeedback)
+            .accessibilityLabel(section.title)
             .accessibilityHint(isExpanded ? "Collapse section" : "Expand section")
             .accessibilityIdentifier("help-section-\(section.id)")
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: 7) {
-                    ForEach(section.bullets, id: \.self) { bullet in
-                        HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: "circle.fill")
-                                .font(.system(size: 5))
-                                .padding(.top, 7)
-                                .accessibilityHidden(true)
-                            Text(bullet)
-                                .font(.subheadline)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .foregroundStyle(theme.panelTitle)
+                    if !section.body.isEmpty {
+                        Text(section.body)
+                            .font(.caption)
+                            .foregroundStyle(theme.panelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    IChartHelpBullets(items: section.bullets)
+                        .font(.subheadline)
+                        .foregroundStyle(theme.panelTitle)
                 }
                 .padding(12)
                 .accessibilityIdentifier("help-section-content-\(section.id)")
@@ -5776,13 +5928,6 @@ private struct IChartTutorialGuide: View {
                 .foregroundStyle(theme.panelTitle)
                 .frame(maxWidth: .infinity, alignment: .center)
 
-            Text("Make a first Simple Chord Sheet with one short guide that stays on the chart while you try it.")
-                .font(.subheadline)
-                .foregroundStyle(theme.panelSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, alignment: .center)
-
             Button(action: onStartGuidedTour) {
                 Label("Start Quick Start", systemImage: "play.fill")
                     .font(.subheadline.weight(.semibold))
@@ -5816,13 +5961,6 @@ private struct IChartTutorialGuide: View {
                     )
                 }
             }
-
-            Label(
-                "Need a specific command? How To keeps the complete tool reference.",
-                systemImage: "book.closed"
-            )
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(theme.panelSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -5830,6 +5968,7 @@ private struct IChartTutorialGuide: View {
 }
 
 private struct IChartQuickStartStepRow: View {
+    @ScaledMetric(relativeTo: .caption) private var numberSize: CGFloat = 22
     let number: Int
     let step: IChartQuickStartStep
     let theme: IChartHomeTheme
@@ -5839,7 +5978,7 @@ private struct IChartQuickStartStepRow: View {
             Text("\(number)")
                 .font(.caption.weight(.bold))
                 .foregroundStyle(IChartTourStyle.navy)
-                .frame(width: 22, height: 22)
+                .frame(width: numberSize, height: numberSize)
                 .background(IChartTourStyle.orangeSoft)
                 .clipShape(Circle())
 
@@ -5847,11 +5986,13 @@ private struct IChartQuickStartStepRow: View {
                 Text(step.title)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(theme.panelTitle)
-
-                Text(step.detail)
-                    .font(.caption)
-                    .foregroundStyle(theme.panelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    IChartHelpBullets(items: step.bullets)
+                }
+                .font(.caption)
+                .foregroundStyle(theme.panelSecondary)
             }
         }
         .padding(.vertical, 10)
@@ -5953,12 +6094,6 @@ private struct IChartFirstRunAccountLandingView: View {
                                     .foregroundStyle(theme.panelTitle)
                                     .frame(maxWidth: .infinity, alignment: .center)
 
-                                Text("Create your account to keep identity, recovery, and subscription access tied to you from the start.")
-                                    .font(.body)
-                                    .foregroundStyle(theme.panelSecondary)
-                                    .multilineTextAlignment(.center)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: 520)
                             }
 
                             IChartHomePanel(
@@ -6131,10 +6266,12 @@ struct IChartAccountSettings: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(theme.panelTitle)
 
-                    Text(detailText)
-                        .font(.caption)
-                        .foregroundStyle(theme.panelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if let accountEmail {
+                        Text(accountEmail)
+                            .font(.caption)
+                            .foregroundStyle(theme.panelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
 
                 Spacer(minLength: 12)
@@ -6330,22 +6467,7 @@ struct IChartAccountSettings: View {
 
     private var verificationRow: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("This page will stay here until iChart confirms your email link.")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(theme.panelTitle)
-                .fixedSize(horizontal: false, vertical: true)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Label("1. Open Mail on this iPad.", systemImage: "1.circle")
-                Label("2. Find the iChart verification email.", systemImage: "2.circle")
-                Label("3. Tap Verify iChart Account.", systemImage: "3.circle")
-                Label("4. Tap Return to iChart on the browser page.", systemImage: "4.circle")
-            }
-            .font(.caption)
-            .foregroundStyle(theme.panelSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-
-            Text("Do not tap anything else here after opening the email. iChart will move forward when the link is confirmed.")
+            Text("Tap Verify iChart Account in the email, then Return to iChart.")
                 .font(.caption)
                 .foregroundStyle(theme.panelSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -6424,11 +6546,6 @@ struct IChartAccountSettings: View {
 
             if isShowingVerificationRecovery {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Use this only if no iChart email arrived after a few minutes. It sends one replacement email to the same address.")
-                        .font(.caption)
-                        .foregroundStyle(theme.panelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
                     Button {
                         guard !isSendingVerificationRecoveryEmail else {
                             return
@@ -6460,7 +6577,7 @@ struct IChartAccountSettings: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    .accessibilityHint("Get help with verification without leaving this account flow.")
+                    .accessibilityHint("Get help verifying your email.")
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
@@ -6581,11 +6698,6 @@ struct IChartAccountSettings: View {
 
             if authStore.needsAccountIdentityCompletion {
                 accountIdentityCompletionForm
-            } else {
-                Text("Name and email are tied to account recovery, support, subscriptions, and forum credit. Contact support if they need to change.")
-                    .font(.caption)
-                    .foregroundStyle(theme.panelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if showsSignedInActions {
@@ -6623,14 +6735,9 @@ struct IChartAccountSettings: View {
 
     private var accountIdentityCompletionForm: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Complete Account Identity")
+            Text("Enter Your Name")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(theme.panelTitle)
-
-            Text("This legacy account needs first and last name once so support and forum posts can use stable account credit.")
-                .font(.caption)
-                .foregroundStyle(theme.panelSecondary)
-                .fixedSize(horizontal: false, vertical: true)
 
             IChartAccountTextField(
                 title: "First Name",
@@ -6756,30 +6863,17 @@ struct IChartAccountSettings: View {
         }
     }
 
-    private var detailText: String {
+    private var accountEmail: String? {
         switch authStore.state {
-        case .unconfigured:
-            return "Account sign-in and cloud backup are unavailable right now."
-        case .signedOut:
-            return entryMode == .createAccount
-                ? "Enter your name, email and a password with at least 8 characters, then tap Create Account."
-                : "Enter your email and password, then tap Sign In. To reset a password, enter your email and tap Reset Password."
-        case .temporarilyOffline(let session):
-            if let email = session.email {
-                return "Using local charts for \(email). Reconnect to back up."
-            }
-
-            return "Using local charts. Reconnect to back up."
+        case .unconfigured, .signedOut:
+            return nil
         case .pendingEmailVerification(let email):
-            return "Waiting for \(email). Open the iChart verification email and tap Verify iChart Account."
-        case .passwordRecovery(let session):
-            if let email = session.email {
-                return "Enter a new password with at least 8 characters for \(email), then tap Save Password."
-            }
-
-            return "Enter a new password with at least 8 characters, then tap Save Password."
-        case .signedIn(let session):
-            return session.email ?? "Signed in to iChart."
+            return email
+        case .temporarilyOffline(let session), .passwordRecovery(let session):
+            return session.email
+        case .signedIn:
+            // The signed-in panel already has an Email row.
+            return nil
         }
     }
 
@@ -6956,16 +7050,16 @@ struct IChartPlanSettings: View {
         case .freeAllFeatures: return "Included"
         case .betaBasic: return "Rejoin free Pro"
         case .paidSubscription:
-            return store.entitlements.includes(.forums) ? "Read, download, and participate" : "Browse and read"
+            return store.canUse(.forums) ? "Read, download, and participate" : "Browse and read"
         }
     }
     private var planTitle: String {
         if planAccess.isAccessChecking { return "Checking Plan Access" }
-        return isFreeBeta ? (isFreeAccess ? IChartLegalLinks.freeProTitle : IChartLegalLinks.betaBasicTitle) : store.subscriptionState.displayTitle
+        return isFreeBeta ? (isFreeAccess ? IChartLegalLinks.freeProTitle : IChartLegalLinks.betaBasicTitle) : store.featureEntitlements.subscription.displayTitle
     }
     private var planDetail: String {
         if planAccess.isAccessChecking { return planAccess.checkingMessage }
-        return isFreeBeta ? (isFreeAccess ? IChartLegalLinks.freeProNotice : IChartLegalLinks.betaBasicNotice) : store.subscriptionState.detailText
+        return isFreeBeta ? (isFreeAccess ? IChartLegalLinks.freeProNotice : IChartLegalLinks.betaBasicNotice) : store.featureEntitlements.subscription.detailText
     }
 
     #if DEBUG
@@ -6974,6 +7068,20 @@ struct IChartPlanSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            #if DEBUG
+            Toggle("Preview as Basic", isOn: $store.previewAsBasic)
+                .toggleStyle(.switch)
+                .foregroundStyle(theme.panelTitle)
+                .accessibilityIdentifier("settings-preview-as-basic")
+                .accessibilityHint("Shows Basic tools until you switch it off or quit iChart.")
+            Text(store.previewAsBasic
+                ? "You’re previewing Basic. Turn this off to return to your plan. Chart edits still save."
+                : "Try Basic tools without changing your account or subscription. Quitting iChart resets the preview.")
+                .font(.caption)
+                .foregroundStyle(theme.panelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            planDivider
+            #endif
             planHeader
 
             VStack(spacing: 0) {
@@ -6989,7 +7097,7 @@ struct IChartPlanSettings: View {
                 IChartSettingsRow(
                     title: "Cloud Backup",
                     value: planAccess.isAccessChecking ? "Checking access"
-                        : (isFreeBeta ? (isFreeAccess ? "Included" : "Not included in Basic") : store.subscriptionState.cloudAccessText),
+                        : (isFreeBeta ? (isFreeAccess ? "Included" : "Not included in Basic") : store.featureEntitlements.subscription.cloudAccessText),
                     systemImageName: "icloud.and.arrow.up",
                     theme: theme
                 )
@@ -7003,7 +7111,7 @@ struct IChartPlanSettings: View {
                     theme: theme
                 )
 
-                if !planAccess.isAccessChecking, !isFreeBeta, let graceEndsAt = store.subscriptionState.graceEndsAt {
+                if !planAccess.isAccessChecking, !isFreeBeta, let graceEndsAt = store.featureEntitlements.subscription.graceEndsAt {
                     planDivider
 
                     IChartSettingsRow(
@@ -7022,21 +7130,12 @@ struct IChartPlanSettings: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if let betaProStore {
-                IChartCoordinatedAccessNoticeView(store: betaProStore)
-            }
-
-            if planAccess.isAccessChecking {
-                IChartPlanAccessCheckView(presentation: planAccess)
-                checkingBillingControls
-            } else if isFreeBeta {
-                freeAccessControls
-            } else {
-                storeKitControls
-            }
-
             #if DEBUG
-            debugControls
+            if !store.previewAsBasic {
+                planActions
+            }
+            #else
+            planActions
             #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -7056,9 +7155,30 @@ struct IChartPlanSettings: View {
         #endif
     }
 
+    private var planActions: some View {
+        Group {
+            if let betaProStore {
+                IChartCoordinatedAccessNoticeView(store: betaProStore)
+            }
+
+            if planAccess.isAccessChecking {
+                IChartPlanAccessCheckView(presentation: planAccess)
+                checkingBillingControls
+            } else if isFreeBeta {
+                freeAccessControls
+            } else {
+                storeKitControls
+            }
+
+            #if DEBUG
+            debugControls
+            #endif
+        }
+    }
+
     private var planHeader: some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: planAccess.isAccessChecking ? "arrow.clockwise" : (isFreeBeta ? (isFreeAccess ? "star.fill" : "person.crop.circle") : store.subscriptionState.systemImageName))
+            Image(systemName: planAccess.isAccessChecking ? "arrow.clockwise" : (isFreeBeta ? (isFreeAccess ? "star.fill" : "person.crop.circle") : store.featureEntitlements.subscription.systemImageName))
                 .font(.body.weight(.semibold))
                 .foregroundStyle(statusTint)
                 .frame(width: 30, height: 30)
@@ -7076,7 +7196,7 @@ struct IChartPlanSettings: View {
 
             Spacer(minLength: 12)
 
-            Text(planAccess.isAccessChecking ? "Checking" : (isFreeBeta ? (isFreeAccess ? "Free" : "Basic") : store.subscriptionState.badgeText))
+            Text(planAccess.isAccessChecking ? "Checking" : (isFreeBeta ? (isFreeAccess ? "Free" : "Basic") : store.featureEntitlements.subscription.badgeText))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(statusTint)
                 .padding(.horizontal, 10)
@@ -7105,7 +7225,7 @@ struct IChartPlanSettings: View {
         if planAccess.isAccessChecking { return theme.panelSecondary }
         if isFreeAccess { return Color(red: 0.16, green: 0.48, blue: 0.24) }
         if isFreeBeta { return theme.actionText }
-        switch store.subscriptionState.status {
+        switch store.featureEntitlements.subscription.status {
         case .proActive:
             return Color(red: 0.16, green: 0.48, blue: 0.24)
         case .proGrace:
@@ -7433,13 +7553,10 @@ struct IChartPlanSettings: View {
 private struct IChartCloudSyncSettings: View {
     @ObservedObject var syncStore: ChartCloudSyncStore
     let theme: IChartHomeTheme
+    let onOpenProOptions: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Back Up Now includes this iPad's local charts. Restore Charts from Cloud brings this account's cloud charts here.")
-                .font(.caption)
-                .foregroundStyle(theme.panelSecondary)
-                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 14) {
                 Group {
                     if syncStore.progress != nil {
@@ -7465,6 +7582,11 @@ private struct IChartCloudSyncSettings: View {
                 }
 
                 Spacer(minLength: 12)
+            }
+
+            if case .requiresPro = syncStore.state {
+                IChartLibraryProAction(title: "Cloud Backup & Restore", systemImage: "icloud",
+                    onOpenOptions: onOpenProOptions)
             }
 
             Button {
@@ -7828,6 +7950,7 @@ private struct IChartAccountFieldRow<Input: View>: View {
 
 private struct IChartNewChartControl: View {
     let chartUsageText: String?
+    let onOpenProOptions: (() -> Void)?
     let canCreateChart: Bool
     let theme: IChartHomeTheme
     var isTourHighlighted = false
@@ -7852,6 +7975,10 @@ private struct IChartNewChartControl: View {
                 tint: IChartHomeBrand.blue
             )
 
+            if let onOpenProOptions {
+                IChartLibraryProAction(title: "Unlimited Charts", systemImage: "plus.square.on.square",
+                    onOpenOptions: onOpenProOptions)
+            }
             if let chartUsageText {
                 Text(chartUsageText)
                     .font(.caption.weight(.medium))
@@ -7931,9 +8058,6 @@ private struct IChartProjectCreateControl: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(theme.workspaceTitle)
 
-                Text("Group every chart for the same song.")
-                    .font(.caption)
-                    .foregroundStyle(theme.workspaceSecondary)
             }
             .multilineTextAlignment(.center)
 
@@ -7949,12 +8073,14 @@ private struct IChartProjectCreateControl: View {
 }
 
 private struct IChartProjectCard: View {
+    @Environment(\.planAccessPresentation) private var planAccess
     let project: ChartProject
     let charts: [Chart]
     let canCreateChart: Bool
     let canManageProject: Bool
     let availableCharts: [Chart]
     let theme: IChartHomeTheme
+    let onOpenProOptions: () -> Void
     let onOpenChart: (Chart.ID) -> Void
     let onNewChart: (ChartProject.ID) -> Void
     let onAddExisting: (ChartProject) -> Void
@@ -7977,7 +8103,7 @@ private struct IChartProjectCard: View {
 
                     Spacer(minLength: 12)
 
-                    if canManageProject { projectMenu }
+                    if canManageProject || planAccess?.isAccessChecking != true { projectMenu }
                 }
 
                 if charts.isEmpty {
@@ -7995,6 +8121,7 @@ private struct IChartProjectCard: View {
                                 theme: theme,
                                 canDuplicate: canCreateChart && canManageProject,
                                 canManageProject: canManageProject,
+                                onOpenProOptions: onOpenProOptions,
                                 onOpen: {
                                     onOpenChart(chart.id)
                                 },
@@ -8035,34 +8162,55 @@ private struct IChartProjectCard: View {
 
     private var projectMenu: some View {
         Menu {
+            // Keep the two add actions discoverable on read-only cards without
+            // repeating a locked toolbar underneath every saved project.
+            if !canManageProject {
+                Button("Add Existing", systemImage: "plus", action: onOpenProOptions)
+                    .disabled(true)
+                Button("New Chart", systemImage: "square.and.pencil", action: onOpenProOptions)
+                    .disabled(true)
+            }
             Button {
                 onRenameProject(project)
             } label: {
                 Label("Rename Project", systemImage: "pencil")
             }
+            .disabled(!canManageProject)
 
             Button(role: .destructive) {
                 onDeleteProject(project.id)
             } label: {
                 Label("Delete Project", systemImage: "trash")
             }
+            .disabled(!canManageProject)
+
+            if !canManageProject {
+                Divider()
+                Button("View Pro Options", systemImage: "lock", action: onOpenProOptions)
+            }
         } label: {
-            Image(systemName: "ellipsis.circle")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(theme.panelSecondary)
-                .frame(width: 36, height: 36)
-                .contentShape(Rectangle())
+            HStack(spacing: 6) {
+                if !canManageProject { ProFeatureBadge() }
+                Image(systemName: "ellipsis.circle")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(theme.panelSecondary)
+                    .frame(width: 36, height: 36)
+            }
+            .contentShape(Rectangle())
         }
         .iChartMenuTapFeedback()
-        .accessibilityLabel("Project actions")
+        .accessibilityLabel(canManageProject ? "Project actions" : "Project actions, Pro feature")
     }
 }
 
 private struct IChartProjectChartRow: View {
+    @Environment(\.planAccessPresentation) private var planAccess
     let chart: Chart
     let theme: IChartHomeTheme
     let canDuplicate: Bool
     let canManageProject: Bool
+    let onOpenProOptions: () -> Void
+    private var showsMenu: Bool { canManageProject || planAccess?.isAccessChecking != true }
     let onOpen: () -> Void
     let onDuplicateVariant: () -> Void
     let onRemove: () -> Void
@@ -8082,15 +8230,15 @@ private struct IChartProjectChartRow: View {
 
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(minHeight: canManageProject ? 34 : 0, alignment: .leading)
-                .padding(.trailing, canManageProject ? 46 : 0)
+                .frame(minHeight: showsMenu ? 34 : 0, alignment: .leading)
+                .padding(.trailing, showsMenu ? 46 : 0)
                 .padding(12)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.iChartTapFeedback)
             .accessibilityHint("Open this saved chart to edit or export it.")
 
-            if canManageProject {
+            if showsMenu {
                 Menu {
                     Button(action: onDuplicateVariant) {
                         Label("Duplicate Variant", systemImage: "plus.square.on.square")
@@ -8099,6 +8247,11 @@ private struct IChartProjectChartRow: View {
 
                     Button(role: .destructive, action: onRemove) {
                         Label("Remove From Project", systemImage: "minus.circle")
+                    }
+                    .disabled(!canManageProject)
+                    if !canManageProject {
+                        Divider()
+                        Button("View Pro Options", systemImage: "lock", action: onOpenProOptions)
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -8109,7 +8262,7 @@ private struct IChartProjectChartRow: View {
                 }
                 .iChartMenuTapFeedback()
                 .padding(12)
-                .accessibilityLabel("Project chart actions")
+                .accessibilityLabel(canManageProject ? "Project chart actions" : "Project chart actions, Pro feature")
             }
         }
         .overlay(alignment: .bottom) {
@@ -8270,6 +8423,7 @@ private struct ProjectRowView: View {
     let isSelected: Bool
     let canDuplicate: Bool
     let canShareToForum: Bool
+    let onOpenProOptions: ((EntitledFeature) -> Void)?
     let onOpen: () -> Void
     let onRename: () -> Void
     let onDuplicate: () -> Void
@@ -8318,19 +8472,28 @@ private struct ProjectRowView: View {
                     Label("Rename", systemImage: "pencil")
                 }
 
-                Button(action: onDuplicate) {
-                    Label("Duplicate", systemImage: "plus.square.on.square")
-                }
-                .disabled(!canDuplicate)
-
-                Button(action: onShareToForum) {
-                    Label("Share To Forum", systemImage: "bubble.left.and.bubble.right")
-                }
-                .disabled(!canShareToForum)
+                duplicationAndSharing
 
                 Button(role: .destructive, action: onDelete) {
                     Label("Delete", systemImage: "trash")
                 }
+        }
+    }
+
+    @ViewBuilder private var duplicationAndSharing: some View {
+        Button(action: onDuplicate) {
+            Label(canDuplicate || onOpenProOptions == nil ? "Duplicate" : "Duplicate · Pro", systemImage: "plus.square.on.square")
+        }
+        .disabled(!canDuplicate)
+        Button(action: onShareToForum) {
+            Label(canShareToForum || onOpenProOptions == nil ? "Share To Forum" : "Share To Forum · Pro",
+                  systemImage: "bubble.left.and.bubble.right")
+        }
+        .disabled(!canShareToForum)
+        if let onOpenProOptions, !canDuplicate || !canShareToForum {
+            Button("View Pro Options", systemImage: "lock.fill") {
+                onOpenProOptions(canDuplicate ? .forums : .unlimitedLocalCharts)
+            }
         }
     }
 
@@ -8341,15 +8504,7 @@ private struct ProjectRowView: View {
                     Label("Rename", systemImage: "pencil")
                 }
 
-                Button(action: onDuplicate) {
-                    Label("Duplicate", systemImage: "plus.square.on.square")
-                }
-                .disabled(!canDuplicate)
-
-                Button(action: onShareToForum) {
-                    Label("Share To Forum", systemImage: "bubble.left.and.bubble.right")
-                }
-                .disabled(!canShareToForum)
+                duplicationAndSharing
 
                 Divider()
 

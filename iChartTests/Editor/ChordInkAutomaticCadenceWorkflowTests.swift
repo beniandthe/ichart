@@ -479,8 +479,14 @@ final class ChordInkAutomaticCadenceWorkflowTests: XCTestCase {
         }
         .environmentObject(ChartLibraryStore(charts: [chart], selectedChartID: chart.id))
         .environmentObject(IChartPDFLibraryStore(baseDirectory: directory.appendingPathComponent("PDF Library")))
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive })
+        // The first hosted test can start before UIKit activates its scene.
+        // Wait only at mount, before any stroke or render deadline is timed.
+        func foregroundScene() -> UIWindowScene? {
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .first { $0.activationState == .foregroundActive }
+        }
+        _ = await eventually(timeout: 3) { foregroundScene() != nil }
+        let scene = try XCTUnwrap(foregroundScene())
         let previousWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds

@@ -105,7 +105,7 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
         XCTAssertNil(coordinator.renderSessionReadyAt)
         XCTAssertEqual(censusReplayCount, 0, "Opening help must not resume or refresh an automatic episode")
         if changesVisibleSource {
-            let live = try XCTUnwrap(mounted.canvas.subviews.compactMap { $0 as? PKCanvasView }.last)
+            let live = try XCTUnwrap(mounted.canvas.subviews.compactMap { $0 as? LeadSheetScopedInkCanvasView }.last)
             XCTAssertGreaterThan(source.strokes.count, 1)
             live.drawing = PKDrawing(strokes: Array(source.strokes.dropFirst()))
             XCTAssertFalse(ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(
@@ -309,6 +309,45 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
         attach(mounted.window, name: "Simple first automatic mark keeps the writing canvas steady")
     }
 
+    func testClearingPracticeInkLeavesChartInkIntact() async throws {
+        var chart = Chart.blank(title: "Free Ink practice isolation", measureCount: 4, layoutStyle: .simpleChordSheet)
+        _ = chart.setPageHandwrittenNotationDrawing(drawing().dataRepresentation())
+        let mounted = try await mount(manual: false, initialChart: chart, initialCanvasMode: .freeHand)
+        try activate(await waitForNode(in: mounted.window) { $0.identifier == "editor-free-ink-pen-settings" })
+        _ = try await waitForNode(in: mounted.window) { $0.identifier == "free-ink-practice-staff" }
+        func practicePad() -> PKCanvasView? {
+            descendants(mounted.window).compactMap { $0 as? PKCanvasView }
+                .first { $0.accessibilityIdentifier == "free-ink-practice-staff" }
+        }
+        let pad = try XCTUnwrap(practicePad())
+        XCTAssertEqual(pad.drawingPolicy, .pencilOnly)
+        XCTAssertTrue(pad.drawing.strokes.isEmpty)
+        let savedInk = try XCTUnwrap(mounted.model.chart.pageHandwrittenNotationData)
+        // XCUI touches are fingers. Seed just the practice canvas, then
+        // exercise the shipping Clear Pad action without modifying the chart.
+        pad.drawing = drawing()
+        XCTAssertFalse(pad.drawing.strokes.isEmpty)
+        // The practice staff is pinned at regular sizes. In a short window
+        // or with accessibility text it scrolls along with the controls.
+        if let form = sequence(first: pad as UIView, next: { $0.superview })
+            .first(where: { $0 is UICollectionView }) as? UICollectionView {
+            form.layoutIfNeeded()
+            let bottom = max(-form.adjustedContentInset.top,
+                form.contentSize.height - form.bounds.height + form.adjustedContentInset.bottom)
+            form.setContentOffset(CGPoint(x: form.contentOffset.x, y: bottom), animated: false)
+            form.layoutIfNeeded()
+        }
+        let clear = try await waitForNode(in: mounted.window) { $0.identifier == "free-ink-clear-practice-staff" }
+        try activate(clear)
+        for _ in 0..<40 {
+            if practicePad()?.drawing.strokes.isEmpty == true { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let clearedPad = try XCTUnwrap(practicePad())
+        XCTAssertTrue(clearedPad.drawing.strokes.isEmpty)
+        XCTAssertEqual(mounted.model.chart.pageHandwrittenNotationData, savedInk)
+    }
+
     func testSimpleFreeInkExplainerAndRestoreMenuAreVisibleAtTheNormalEntryPoint() async throws {
         var chart = Chart.blank(title: "Simple articulation guidance", measureCount: 4, layoutStyle: .simpleChordSheet)
         let path = PKStrokePath(controlPoints: [CGPoint(x: 190, y: 190), CGPoint(x: 210, y: 200),
@@ -399,7 +438,9 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertNil(mounted.window.rootViewController?.presentedViewController)
-        let live = try XCTUnwrap(mounted.canvas.subviews.compactMap { $0 as? PKCanvasView }.last)
+        // The dynamically added pen preview is also a PKCanvasView, but
+        // it never owns the captured ink. Verify the editable source.
+        let live = try XCTUnwrap(mounted.canvas.subviews.compactMap { $0 as? LeadSheetScopedInkCanvasView }.last)
         let events = mounted.model.chart.measures.flatMap(\.chordEvents)
         let eventDrawings = try events.map { try PKDrawing(data: XCTUnwrap($0.sourceInkData)) }
         let allOwnedSource = PKDrawing(strokes: live.drawing.strokes + eventDrawings.flatMap(\.strokes))
@@ -463,7 +504,7 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
             let nodes = try NativeAccessibilityLookup.nodes(in: mounted.window)
             XCTAssertFalse(nodes.contains {
                 guard $0.isButton, let label = $0.element.accessibilityLabel else { return false }
-                return label.hasPrefix("Rendering ") || label == "No supported read. Fix writing"
+                return label.hasPrefix("Rendering ") || label == "Couldn’t read this chord. Tap Fix Writing."
                     || label == "Reading chord" || label == "Writing chord"
                     || label.hasPrefix("Saved chord ink.") || label.hasPrefix("Still reading chord.")
             })
@@ -918,10 +959,10 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
         XCTAssertTrue(canvas.chordPreviewState.draftChords.isEmpty)
         try activate(render)
         let status = try await waitForNode(in: mounted.window) {
-            $0.element.accessibilityLabel?.contains("rhythmic boundary") == true
+            $0.element.accessibilityLabel?.contains("To split a measure") == true
         }
         let message = try XCTUnwrap(status.element.accessibilityLabel)
-        XCTAssertTrue(message.contains("A note cannot sustain across the split"))
+        XCTAssertTrue(message.contains("no note crosses it"))
         XCTAssertFalse(message.contains("Restore Ink"), "Restoring this mark cannot make the sustained note divisible")
         XCTAssertLessThanOrEqual(status.frame(in: mounted.window).maxY,
             render.frame(in: mounted.window).minY, "Recovery remains inline above the writing controls")
@@ -1501,7 +1542,7 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
             metrics: .init(height: Double(barBottom - barTop), width: 1, angleDegreesFromVertical: 0,
                 straightness: 1, laneCoverage: 0.55), sourceStrokeGeometry: [geometry[1]])
         let mounted = try await mount(manual: manual, initialChart: chart)
-        let live = try XCTUnwrap(mounted.canvas.subviews.compactMap { $0 as? PKCanvasView }.last)
+        let live = try XCTUnwrap(mounted.canvas.subviews.compactMap { $0 as? LeadSheetScopedInkCanvasView }.last)
         let sourceBefore = live.drawing
         try XCTUnwrap(mounted.canvas.onChordInkDraftBarlinesChanged)([blocker])
         try XCTUnwrap(mounted.canvas.onChordInkDraftEndingsChanged)([ending])
@@ -1610,7 +1651,7 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
         try await waitForReviewDismissal(in: mounted)
         XCTAssertEqual(mounted.model.chart.pageHandwrittenChordData, sourceBefore)
         XCTAssertTrue(mounted.model.chart.measures.allSatisfy(\.chordEvents.isEmpty))
-        let live = try XCTUnwrap(mounted.canvas.subviews.compactMap { $0 as? PKCanvasView }.last)
+        let live = try XCTUnwrap(mounted.canvas.subviews.compactMap { $0 as? LeadSheetScopedInkCanvasView }.last)
         XCTAssertTrue(ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(
             expected: try PKDrawing(data: sourceBefore), current: live.drawing))
         XCTAssertEqual(mounted.canvas.chordPreviewState.draftChords.map(\.id), ids)
@@ -1654,7 +1695,7 @@ final class ChordInkAutomaticFeedbackUITests: XCTestCase {
             XCTAssertNil(event.manualVisualLaneFraction, "The settings-based manual workflow keeps its existing visual placement")
         }
         XCTAssertNil(mounted.model.chart.pageHandwrittenChordData)
-        let live = try XCTUnwrap(mounted.canvas.subviews.compactMap { $0 as? PKCanvasView }.last)
+        let live = try XCTUnwrap(mounted.canvas.subviews.compactMap { $0 as? LeadSheetScopedInkCanvasView }.last)
         XCTAssertTrue(live.drawing.strokes.isEmpty)
     }
 

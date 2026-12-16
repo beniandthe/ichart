@@ -106,11 +106,11 @@ final class ChordInkNaturalWritingFeedbackTests: XCTestCase {
                 layoutStyle: style, manualRenderWithPreview: true, usesPaperMeasureLayout: true)
             XCTAssertEqual(automatic.steps.count, 2, "No additional instruction row should move the writing canvas")
             XCTAssertEqual(manual.steps.count, 2)
-            XCTAssertTrue(automatic.referenceText.contains("Write chords and barlines in the same pass"))
-            XCTAssertTrue(automatic.referenceText.contains("unfinished writing stays on the page"))
-            XCTAssertFalse(automatic.referenceText.contains("barlines on their own"))
+            XCTAssertTrue(automatic.referenceText.contains("Write chords and barlines together"))
+            XCTAssertTrue(automatic.referenceText.contains("Finish any handwriting left in the lane"))
+            XCTAssertFalse(automatic.referenceText.contains("Use Measures to edit existing measures"))
             XCTAssertTrue(manual.steps[1].contains("Render or Review & Render"))
-            XCTAssertFalse(manual.referenceText.contains("Completed marks render while"))
+            XCTAssertFalse(manual.referenceText.contains("Chords render as you write"))
             XCTAssertTrue(manual.referenceText.contains("Check the previews before rendering"))
         }
     }

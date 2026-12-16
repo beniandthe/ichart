@@ -355,7 +355,7 @@ final class IChartForumStore: ObservableObject {
             return
         }
         guard allowsForumPublishing, uploadOwnerID == ownerID else {
-            errorMessage = "Open Plan Settings for Pro before posting to Forums. Your local chart is unchanged."
+            errorMessage = "You need Pro to post in Forums. Open Plan Settings to upgrade."
             return
         }
 
@@ -995,7 +995,7 @@ final class IChartForumStore: ObservableObject {
     }
 
     private static var temporaryServiceInterruptionText: String {
-        "We can’t reach community charts right now. Your local charts are safe, and this page will work again when service returns."
+        "We can’t load community charts right now. Try again later."
     }
 }
 
@@ -1866,7 +1866,7 @@ private enum IChartForumServiceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unconfigured:
-            return "We can’t reach community charts right now. Your local charts are safe, and this page will work again when service returns."
+            return "We can’t load community charts right now. Try again later."
         case .missingChart:
             return "Choose a local iChart chart before publishing."
         case .invalidPublishDraft(let message):

@@ -36,19 +36,6 @@ struct ChartHeaderSheetView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    EditorSheetInstruction(title: "Set the chart’s heading", steps: [
-                        "Choose Keyboard to type. Choose Scribble, then tap the field with Apple Pencil before writing.",
-                        "Choose Apply to save these fields, or Cancel to discard this draft."
-                    ])
-                    .accessibilityIdentifier("header-sheet-instruction")
-                    if chart.pageHandwrittenHeaderData != nil {
-                        Text("Your handwritten header stays saved. Choose Handwritten in Header to show it again.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("header-sheet-saved-handwriting-note")
-                    }
-                }
                 Section("Chart") {
                     VStack(spacing: 0) {
                         headerTextField(

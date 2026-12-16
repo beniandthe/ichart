@@ -103,19 +103,23 @@ final class ChartAppearancePreviewTests: XCTestCase {
         XCTAssertNotEqual(images[.simpleChordSheet], images[.rhythmSectionSheet])
     }
 
-    func testNormalEngravingSheetShowsStyleGuidanceAndPreviewWithoutChangingTheChart() async throws {
+    func testNormalEngravingSheetShowsControlsAndPreviewWithoutChangingTheChart() async throws {
         for style in styles {
             let source = Chart.blank(title: "Engraving entry", layoutStyle: style)
             let original = source
-            let helperTexts = [ChartAppearancePanel.engraving.instructionTitle,
-                ChartAppearancePanel.engraving.instruction(for: style),
-                "Changes apply immediately to this chart and to future PDF exports."]
             let previewLabel = ChartAppearancePreviewPolicy.accessibilityLabel(for: source)
             let host = UIHostingController(rootView: ChartAppearanceSheetView(chart: .constant(source), panel: .engraving)
                 .environment(\.sizeCategory, .large)
                 .environment(\.accessibilityEnabled, true))
-            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                .first { $0.activationState == .foregroundActive })
+            // A cold Simulator launch may still be activating its first scene.
+            func activeScene() -> UIWindowScene? {
+                UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .first { $0.activationState == .foregroundActive }
+            }
+            for _ in 0..<60 where activeScene() == nil {
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            let scene = try XCTUnwrap(activeScene())
             let previousWindow = scene.windows.first(where: \.isKeyWindow)
             let window = UIWindow(windowScene: scene)
             window.frame = scene.coordinateSpace.bounds
@@ -134,12 +138,6 @@ final class ChartAppearancePreviewTests: XCTestCase {
                 window.layoutIfNeeded()
                 host.view.layoutIfNeeded()
                 nodes = try NativeAccessibilityLookup.nodes(in: host.view)
-                let hasHelper = helperTexts.allSatisfy { text in
-                    nodes.contains {
-                        !$0.isButton && $0.element.accessibilityLabel?.contains(text) == true
-                            && !$0.frame(in: window).isEmpty
-                    }
-                }
                 let hasPreview = nodes.contains {
                     $0.element.accessibilityLabel == previewLabel && !$0.frame(in: window).isEmpty
                 }
@@ -147,11 +145,11 @@ final class ChartAppearancePreviewTests: XCTestCase {
                     $0.isButton && $0.isEnabled && $0.element.accessibilityLabel == "Done"
                         && !$0.frame(in: window).isEmpty
                 }
-                hasRequiredContent = hasHelper && hasPreview && hasDone
+                hasRequiredContent = hasPreview && hasDone
                     && window.isKeyWindow && host.view.window === window
                 if hasRequiredContent { break }
                 // UIKit's preview can exist before SwiftUI has published the
-                // helper and toolbar AX elements. Wait for the complete screen.
+                // toolbar AX elements. Wait for the complete screen.
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
             guard hasRequiredContent else {
@@ -163,47 +161,42 @@ final class ChartAppearancePreviewTests: XCTestCase {
                 }.joined(separator: "\n")
                 attach(windowImage(window), name: "Incomplete engraving sheet \(style.rawValue)")
                 attachMountDiagnostics(window: window, hostView: host.view, nodes: nodes, style: style)
-                XCTFail("Engraving sheet did not publish its helper, preview, and Done. Observed accessibility content:\n\(observed)")
+                XCTFail("Engraving sheet did not publish its preview and Done. Observed accessibility content:\n\(observed)")
                 throw AppearanceSheetMountError.incompleteContent
             }
-            let helperNodes = try helperTexts.map { text in
-                try XCTUnwrap(nodes.first {
-                    !$0.isButton && $0.element.accessibilityLabel?.contains(text) == true
-                }, "The visible appearance helper must explain \(text)")
-            }
-            let helperFrame = helperNodes.reduce(CGRect.null) { $0.union($1.frame(in: window)) }
+            XCTAssertFalse(nodes.contains {
+                ($0.element as? UIAccessibilityIdentification)?.accessibilityIdentifier == "appearance-sheet-instruction"
+                    || $0.element.accessibilityLabel == "Make the notation easier to read"
+            })
             let preview = try XCTUnwrap(nodes.first {
                 $0.element.accessibilityLabel == previewLabel
             })
             let done = try XCTUnwrap(nodes.first { $0.isButton && $0.element.accessibilityLabel == "Done" })
             let viewport = window.bounds.insetBy(dx: -1, dy: -1)
-            XCTAssertTrue(viewport.contains(helperFrame))
             XCTAssertTrue(viewport.contains(preview.frame(in: window)))
             XCTAssertTrue(viewport.contains(done.frame(in: window)))
-            XCTAssertLessThanOrEqual(helperFrame.maxY, preview.frame(in: window).minY + 1)
             let appearanceChoice = try XCTUnwrap(nodes.first {
                 $0.isButton && $0.element.accessibilityHint ==
-                    "Updates this chart now; future PDF exports use the changes."
+                    "Updates this chart and future PDF exports."
             }, "Appearance choices must explain when PDF changes take effect")
             XCTAssertTrue(viewport.contains(appearanceChoice.frame(in: window)))
             attach(windowImage(window), name: "Notation preview and presets \(style.rawValue)")
 
-            // Presets precede readability now. Exercise the real Form scroll
-            // instead of requiring every setting and footer to fit at once.
+            // The last section must remain reachable at every window height.
             func formScrolls(_ view: UIView) -> [UIScrollView] {
                 ((view as? UIScrollView).map { [$0] } ?? [])
                     + view.subviews.flatMap { formScrolls($0) }
             }
-            var visibleFooter: NativeAccessibilityLookup.Node?
+            var readabilityHeader: NativeAccessibilityLookup.Node?
             for _ in 0..<60 {
                 window.layoutIfNeeded()
                 nodes = try NativeAccessibilityLookup.nodes(in: host.view)
-                visibleFooter = nodes.first {
+                readabilityHeader = nodes.first {
                     !$0.isButton && $0.element.accessibilityLabel ==
-                        "Changes apply to this chart now and to future PDF exports."
+                        "Notation Readability"
                         && viewport.contains($0.frame(in: window)) && !$0.frame(in: window).isEmpty
                 }
-                if visibleFooter != nil { break }
+                if readabilityHeader != nil { break }
                 for scroll in formScrolls(host.view) {
                     // Navigation bars and safe areas can leave a legal scroll
                     // range even when raw content is shorter than the bounds.
@@ -216,15 +209,15 @@ final class ChartAppearancePreviewTests: XCTestCase {
                 }
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
-            if visibleFooter == nil {
-                attach(windowImage(window), name: "Unreachable notation readability footer \(style.rawValue)")
+            if readabilityHeader == nil {
+                attach(windowImage(window), name: "Unreachable notation readability controls \(style.rawValue)")
                 attachMountDiagnostics(window: window, hostView: host.view, nodes: nodes, style: style)
             }
-            let footer = try XCTUnwrap(visibleFooter,
-                "The future-PDF footer must remain reachable by scrolling the actual Form")
-            XCTAssertTrue(viewport.contains(footer.frame(in: window)))
+            let header = try XCTUnwrap(readabilityHeader,
+                "The Notation Readability section must remain reachable by scrolling the actual Form")
+            XCTAssertTrue(viewport.contains(header.frame(in: window)))
             XCTAssertEqual(source, original)
-            attach(windowImage(window), name: "Reachable notation readability footer \(style.rawValue)")
+            attach(windowImage(window), name: "Reachable notation readability controls \(style.rawValue)")
         }
     }
 

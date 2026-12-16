@@ -8,6 +8,26 @@ final class ChordInkDraftSourceCoverageTests: XCTestCase {
     private let styles: [ChartLayoutStyle] = [.simpleChordSheet, .rhythmSectionSheet]
     private let pageSize = CGSize(width: 900, height: 1_400)
 
+    func testPrefixMembershipMatchesExactVisibleSubsetIncludingDuplicatesAndMasks() throws {
+        let a = stroke(10), b = stroke(40)
+        var partial = stroke(90)
+        partial.mask = UIBezierPath(rect: CGRect(x: 88, y: 8, width: 8, height: 26))
+        let prefix = try PKDrawing(data: PKDrawing(strokes: [a, a, b, partial]).dataRepresentation())
+        let contains = ChordInkDraftSourceCoveragePolicy.visibleTargetMembership(in: prefix)
+        let candidates = [[a], [a, a], [a, a, a], [b, a], [b, b], [partial], [stroke(90)],
+                          [stroke(10, seed: 19)], [stroke(40, force: 2)], [a, a, b, partial]]
+        for strokes in candidates {
+            let data = PKDrawing(strokes: strokes).dataRepresentation()
+            let decoded = try PKDrawing(data: data)
+            let expected = ChordInkDraftSourceCoveragePolicy.hasIdenticalVisibleInk(expected: decoded, current: prefix)
+                || ChordInkDraftSourceCoveragePolicy.addedVisibleStrokes(in: prefix, after: decoded) != nil
+            XCTAssertEqual(contains(data), expected)
+        }
+        XCTAssertTrue(contains(prefix.dataRepresentation()))
+        XCTAssertFalse(contains(PKDrawing().dataRepresentation()))
+        XCTAssertFalse(contains(Data([0x01, 0x02])))
+    }
+
     func testCompleteRealTargetsCoverSourceInBothStylesIncludingUnresolvedDrafts() throws {
         for style in styles {
             var chart = makeChart(style)

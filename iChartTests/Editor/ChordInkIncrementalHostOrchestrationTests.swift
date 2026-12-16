@@ -238,6 +238,59 @@ final class ChordInkIncrementalHostOrchestrationTests: XCTestCase {
         return predicate()
     }
 
+    func testRetainedPreviewPublishesOnceWhilePendingNeighborFinishesInBothStyles() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            let blocked = expectation(description: "G started")
+            let recognizer = HostOrchestrationBlockingRecognizer(blocks: .g, onBlocked: { blocked.fulfill() })
+            let host = try await makeHost(recognizer, style: style)
+            defer {
+                host.view.onChordInkDraftPreviewChanged = nil
+                recognizer.release.signal()
+                host.view.recognizesChordInk = false
+                host.window.isHidden = true
+            }
+            // Drive just the prepared census boundary, without a second
+            // independently scheduled preparation from PencilKit.
+            host.canvas.delegate = nil
+            let strokes = [fStroke(), gStroke()]
+            host.canvas.drawing = PKDrawing(strokes: strokes)
+            let measureID = try XCTUnwrap(host.view.chart.measures.first?.id)
+            let firstID = UUID()
+            var requests = strokes.enumerated().map { index, stroke in
+                let source = PKDrawing(strokes: [stroke])
+                return ChordInkRecognitionSessionRequest(requestID: firstID, scheduledAt: Date(),
+                    requestedDelay: 0, strokes: PencilKitInkAdapter.inkStrokes(from: source),
+                    drawingData: source.dataRepresentation(), target: (measureID, index == 0 ? 0.1 : 0.7),
+                    options: .live)
+            }
+            var publications: [[String]] = []
+            var generations: [UUID] = []
+            host.view.onChordInkDraftPreviewChanged = { payloads in
+                guard let first = payloads.first else { return }
+                generations.append(first.requestID)
+                publications.append(payloads.map { $0.result.match?.displayText ?? "_" })
+            }
+            let revision = host.view.automaticChordInputRevision
+            XCTAssertTrue(host.view.installAutomaticChordCensus(requests, forInkRevision: revision))
+            await fulfillment(of: [blocked], timeout: 3)
+            let fReady = await eventually { publications.last == ["F", "_"] }
+            XCTAssertTrue(fReady)
+            let nextID = UUID()
+            for i in requests.indices { requests[i].requestID = nextID }
+            publications.removeAll()
+            generations.removeAll()
+            XCTAssertTrue(host.view.installAutomaticChordCensus(requests, forInkRevision: revision))
+            await nextMainTurn()
+            XCTAssertEqual(publications, [["F", "_"]], "Cached F must not duplicate the entire preview")
+            recognizer.release.signal()
+            let gReady = await eventually { publications.last == ["F", "G"] }
+            XCTAssertTrue(gReady)
+            XCTAssertEqual(publications, [["F", "_"], ["F", "G"]])
+            XCTAssertEqual(generations, [nextID, nextID])
+            XCTAssertEqual(recognizer.startedTexts, ["F", "G"])
+        }
+    }
+
     func testActualInputRendersFWhileGReaderIsStillBlockedAndRetainsExactGSource() async throws {
         let gStarted = expectation(description: "G entered its reader")
         let fRendered = expectation(description: "F rendered independently of G")

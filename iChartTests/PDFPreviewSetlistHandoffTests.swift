@@ -29,18 +29,18 @@ final class PDFPreviewSetlistHandoffTests: XCTestCase {
         defer { close(window) }
 
         let action = try await node("Add to Setlist", in: window, buttonsOnly: true)
-        let guidance = try await node("Scroll to read this saved PDF. Choose Share to send a copy or Add to Setlist to organize it.", in: window)
+        let fileName = try await node(saved.fileName, in: window)
         assertVisible(action, in: window)
-        assertVisible(guidance, in: window)
+        assertVisible(fileName, in: window)
+        XCTAssertFalse(try NativeAccessibilityLookup.nodes(in: window).contains { $0.identifier == "pdf.preview.guidance" })
         XCTAssertTrue(try NativeAccessibilityLookup.matching(saved.fileSizeText, in: window).isEmpty,
             "Saved PDF previews show reading metadata without displaying a file size")
         XCTAssertGreaterThan(action.frame(in: window).width, 100,
             "The saved-PDF action must display its text rather than collapse to a toolbar icon")
-        XCTAssertGreaterThanOrEqual(action.frame(in: window).minY, guidance.frame(in: window).minY,
-            "The labeled action belongs with the summary instruction")
+        XCTAssertLessThanOrEqual(action.frame(in: window).maxY, fileName.frame(in: window).minY)
         try activate(action)
 
-        let chooserTitle = try await node("Choose a setlist", in: window)
+        let chooserTitle = try await node("New Setlist", in: window)
         assertVisible(chooserTitle, in: window)
         let search = try XCTUnwrap(NativeAccessibilityLookup.nodes(in: window).first {
             $0.identifier == "setlists.destination.search" && $0.element is IChartTypedUITextField
@@ -70,7 +70,7 @@ final class PDFPreviewSetlistHandoffTests: XCTestCase {
             .environment(\.accessibilityEnabled, true))
         let window = try mount(host)
         defer { close(window) }
-        _ = try await node("Scroll to check this PDF, then choose Share to send a copy.", in: window)
+        assertVisible(try await node(exported.fileName, in: window), in: window)
         XCTAssertTrue(try NativeAccessibilityLookup.matching("Add to Setlist", in: window,
             buttonsOnly: true).isEmpty)
         XCTAssertNotNil(try NativeAccessibilityLookup.matching("Share", in: window, buttonsOnly: true).first)

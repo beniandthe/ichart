@@ -12,6 +12,38 @@ import UIKit
 final class PaperMeasureTransitionInvariantTests: XCTestCase {
     private let styles = ChartLayoutStyle.v1NewChartOptions
 
+    func testMakeSingleChangesBothCopiesOfOnlyTheSelectedPaperBoundary() throws {
+        for style in styles {
+            var chart = try connectedChart(style: style, count: 5, rowLengths: [3, 2])
+            let ids = chart.measures.map(\.id)
+            chart.systems[0].measures[2].barlineAfter = .double
+            chart.systems[1].measures[0].paperLayout?.leadingBarline = .double
+            var expected = chart
+            XCTAssertFalse(chart.makeBarlineSingle(measureID: ids[2], edge: .leading))
+            XCTAssertFalse(chart.makeBarlineSingle(measureID: ids[4], edge: .trailing))
+            XCTAssertFalse(chart.makeBarlineSingle(measureID: UUID(), edge: .trailing))
+            XCTAssertEqual(chart, expected)
+
+            XCTAssertTrue(chart.makeBarlineSingle(measureID: ids[1], edge: .trailing))
+            expected.systems[0].measures[1].barlineAfter = .single
+            expected.systems[0].measures[2].paperLayout?.leadingBarline = .single
+            expected.updatedAt = chart.updatedAt
+            XCTAssertEqual(chart, expected)
+            XCTAssertFalse(chart.makeBarlineSingle(measureID: ids[1], edge: .trailing))
+            XCTAssertEqual(chart, expected, "A stale second action must never join measures")
+
+            XCTAssertTrue(chart.makeBarlineSingle(measureID: ids[2], edge: .trailing))
+            expected.systems[0].measures[2].barlineAfter = .single
+            expected.updatedAt = chart.updatedAt
+            XCTAssertEqual(chart, expected, "The next row's independent left barline must remain double")
+            XCTAssertTrue(chart.makeBarlineSingle(measureID: ids[3], edge: .leading))
+            expected.systems[1].measures[0].paperLayout?.leadingBarline = .single
+            expected.updatedAt = chart.updatedAt
+            XCTAssertEqual(chart, expected)
+            XCTAssertEqual(try JSONDecoder().decode(Chart.self, from: JSONEncoder().encode(chart)), chart)
+        }
+    }
+
     func testSingleAndRangeFirstDeletionAgreeForEveryBoundaryKind() throws {
         for style in styles {
             for kind in [BarlineType.single, .double, .final] {

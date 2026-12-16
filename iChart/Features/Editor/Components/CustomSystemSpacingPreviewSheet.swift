@@ -162,12 +162,6 @@ struct CustomSystemSpacingPreviewSheet: View {
 
     private var spacingControls: some View {
         VStack(spacing: 8) {
-            Text("Preview spacing, then Apply.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("custom-spacing-guidance")
             if dynamicTypeSize.isAccessibilitySize {
                 HStack {
                     Text("Compact")
@@ -233,7 +227,7 @@ struct CustomSystemSpacingNativeSlider: UIViewRepresentable {
         slider.accessibilityIdentifier = "custom-spacing-slider"
         slider.accessibilityLabel = "System spacing"
         slider.accessibilityValue = "\(Int((scale * 100).rounded())) percent"
-        slider.accessibilityHint = "Move toward Compact for shorter measures and closer systems, or Spacious for more space. Apply saves the change; Cancel keeps your current spacing."
+        slider.accessibilityHint = "Slide toward Compact for shorter measures and closer rows, or Spacious for more room. Tap Apply to save."
         slider.accessibilityTraits = slider.isEnabled ? [.adjustable] : [.adjustable, .notEnabled]
     }
 

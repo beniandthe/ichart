@@ -517,6 +517,47 @@ enum LeadSheetCommittedChordBarlineOverlayGeometry {
     static let deleteControlSize: CGFloat = 18
     static let deleteHitOutset: CGFloat = 12
 
+    struct DoubleLine {
+        let selection: CommittedBarlineSelection
+        let frame: CGRect
+        let separation: CGFloat
+    }
+
+    // Follow the renderer, including the displaced right edge of a Simple
+    // row. A shared paper boundary has one target, owned by its left measure.
+    static func doubleLines(in pageLayout: LeadSheetPageLayout, layoutStyle: ChartLayoutStyle) -> [DoubleLine] {
+        guard layoutStyle == .simpleChordSheet || layoutStyle == .rhythmSectionSheet else { return [] }
+        var lines: [DoubleLine] = []
+        for system in pageLayout.systems {
+            for (index, measure) in system.measures.enumerated() {
+                guard let id = measure.sourceMeasureID else { continue }
+                let separation = LeadSheetBarlineMetrics.separation(staffSpace: max(1, (measure.staffFrame.height - 4) / 4))
+                func append(_ edge: DoubleBarlineEdge, x: CGFloat) {
+                    let frame = CGRect(x: x - lineHitWidth / 2, y: measure.staffFrame.minY,
+                                       width: lineHitWidth, height: measure.staffFrame.height)
+                    lines.append(DoubleLine(selection: .init(measureID: id, doubleEdge: edge),
+                                            frame: frame, separation: separation))
+                }
+                if measure.leadingBarline == .double {
+                    let previous = index > 0 ? system.measures[index - 1] : nil
+                    let visible = system.usesPaperMeasureLayout
+                        ? measure.explicitPaperLeadingBarline(after: previous) == .double
+                        : index == 0 && LeadSheetRepeatBoundaryPolicy.leadingMarkers(atStartOf: measure).isEmpty
+                    if visible { append(.leading, x: measure.leadingBarlineX - separation / 2) }
+                }
+                guard measure.barlineAfter == .double else { continue }
+                let next = system.measures.indices.contains(index + 1) ? system.measures[index + 1] : nil
+                if case .normalBarline(.double, let frame) = LeadSheetSimpleChordTerminalBarlineGeometry.renderedBoundary(
+                    after: measure, before: next, excludingRepeatMarkerIDs: [], in: system,
+                    paperFrame: pageLayout.paperFrame(for: system), layoutStyle: layoutStyle
+                ) {
+                    append(.trailing, x: frame.midX)
+                }
+            }
+        }
+        return lines
+    }
+
     static func lineFrame(
         for measure: LeadSheetMeasureLayout,
         layoutStyle: ChartLayoutStyle = .simpleChordSheet
@@ -534,7 +575,10 @@ enum LeadSheetCommittedChordBarlineOverlayGeometry {
         for measure: LeadSheetMeasureLayout,
         layoutStyle: ChartLayoutStyle = .simpleChordSheet
     ) -> ChordDraftBarlineControlFrames {
-        let lineFrame = lineFrame(for: measure, layoutStyle: layoutStyle)
+        controlFrames(for: lineFrame(for: measure, layoutStyle: layoutStyle))
+    }
+
+    static func controlFrames(for lineFrame: CGRect) -> ChordDraftBarlineControlFrames {
         return ChordDraftBarlineControlFrames(
             delete: CGRect(
                 x: lineFrame.midX - deleteControlSize / 2,

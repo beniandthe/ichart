@@ -330,7 +330,7 @@ final class ChordInkMaximumTrustRecognizerTests: XCTestCase {
         XCTAssertEqual(evidence.outcome, .insufficientSymbolEvidence)
         XCTAssertEqual(
             ChordInkRecognitionPolicy.decision(for: result).reason,
-            "I couldn't verify every part of this chord. Choose a suggestion or type it in."
+            "Check this chord. Choose a suggestion or type the chord."
         )
         XCTAssertEqual(evidence.completedProbeCount, 0)
         XCTAssertEqual(base.callCount, 1)
@@ -361,7 +361,7 @@ final class ChordInkMaximumTrustRecognizerTests: XCTestCase {
             XCTAssertEqual(evidence.outcome, .insufficientCapturedFamilyEvidence, text)
             XCTAssertEqual(
                 decision.reason,
-                "This chord form still needs handwriting confirmation. Choose the suggestion or type it in.",
+                "Check this chord. Choose a suggestion or type the chord.",
                 text
             )
             XCTAssertEqual(evidence.completedProbeCount, 0, text)
@@ -574,7 +574,7 @@ final class ChordInkMaximumTrustRecognizerTests: XCTestCase {
         XCTAssertEqual(evidence.outcome, .conflictingAlterationEvidence)
         XCTAssertEqual(
             ChordInkRecognitionPolicy.decision(for: result).reason,
-            "The alteration could be read more than one way. Choose a suggestion or type it in."
+            "Check the alteration. Choose a suggestion or type the chord."
         )
         XCTAssertEqual(evidence.completedProbeCount, 0)
         XCTAssertEqual(base.callCount, 1)

@@ -113,6 +113,31 @@ final class ChartCreationTransactionTests: XCTestCase {
         }
     }
 
+    func testBasicCreatesBothLayoutsAndRejectsANewPaidStyleAfterDowngrade() throws {
+        for layout in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            var existing = Chart.blank(title: "Existing", layoutStyle: layout)
+            existing.stylePreset = .gigSheet
+            let store = ChartLibraryStore(charts: [existing],
+                entitlements: AppEntitlements(activePlan: .studioSubscription, accessPolicy: .paidSubscription))
+            var prepared = Chart.blank(title: "Prepared", layoutStyle: layout)
+            prepared.stylePreset = .gigSheet
+            store.applySubscriptionState(.proExpired())
+            let before = store.snapshot
+            XCTAssertFalse(store.createPreparedChart(prepared))
+            XCTAssertEqual(store.snapshot, before)
+            XCTAssertTrue(store.createBlankChart(layoutStyle: layout))
+            XCTAssertEqual(store.charts.first?.stylePreset, .basicDefault(for: layout))
+            XCTAssertEqual(store.charts.last, existing)
+            prepared.stylePreset = .basicDefault(for: layout)
+            XCTAssertTrue(store.createPreparedChart(prepared))
+            store.applySubscriptionState(.activePro())
+            var pro = Chart.blank(title: "Restored", layoutStyle: layout)
+            pro.stylePreset = .gigSheet
+            XCTAssertTrue(store.createPreparedChart(pro))
+            XCTAssertEqual(store.charts.first, pro)
+        }
+    }
+
     func testProjectAccessIsRecheckedBeforeCommittingPreparedChart() {
         let repository = RecordingRepository()
         let project = ChartProject(title: "Existing project")

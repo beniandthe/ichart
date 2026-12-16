@@ -121,7 +121,7 @@ final class ChordInkQualityRecoveryTests: XCTestCase {
         XCTAssertEqual(host.view.bounds, window.bounds)
 
         let guide = try await visibleNode(in: window, named: "Edit Chord guidance") {
-            $0.element.accessibilityLabel?.contains("Save applies the chord shown in Change to.") == true
+            $0.element.accessibilityLabel?.contains("Choose or type a chord, then tap Save.") == true
         }
         XCTAssertTrue(window.bounds.insetBy(dx: -1, dy: -1).contains(guide.frame(in: window)))
         XCTAssertNil(accepted)
@@ -143,7 +143,7 @@ final class ChordInkQualityRecoveryTests: XCTestCase {
         let major = try await visibleNode(in: window, named: "Change quality to C△7") {
             $0.isButton && $0.element.accessibilityLabel == "Change quality to C△7"
         }
-        XCTAssertEqual(major.element.accessibilityHint, "Sets Change to. Tap Save to apply this edit.")
+        XCTAssertEqual(major.element.accessibilityHint, "Change the chord quality without changing the root, extensions or bass. Tap Save to apply.")
         try activate(major)
         try await Task.sleep(nanoseconds: 100_000_000)
         let field = try XCTUnwrap(descendants(host.view).compactMap { $0 as? IChartTypedUITextField }

@@ -159,7 +159,7 @@ struct EditorToolGuidanceHeader: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(guidance.detailsTitle)
-        .accessibilityHint("Open examples and detailed instructions without changing the chart.")
+        .accessibilityHint("Opens instructions and examples for this tool.")
         .accessibilityIdentifier("editor-tool-guide-button")
     }
 }
@@ -212,25 +212,12 @@ private struct EditorToolGuideSheet: View {
                     }
                 }
 
+                sections(guidance.details.filter(\.isOverview))
                 Section("Tool symbols") {
                     EditorPictographLegend()
                 }
 
-                ForEach(Array(guidance.details.enumerated()), id: \.offset) { _, section in
-                    Section(section.title) {
-                        if let example = section.example {
-                            Text(example)
-                                .font(.title2)
-                                .foregroundStyle(IChartInterfaceStyle.sectionAccent)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .multilineTextAlignment(.center)
-                                .frame(maxWidth: .infinity)
-                                .accessibilityLabel("Example: \(example)")
-                        }
-                        Text(section.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+                sections(guidance.details.filter { !$0.isOverview })
             }
             .listStyle(.plain)
             .navigationTitle(guidance.detailsTitle)
@@ -251,6 +238,31 @@ private struct EditorToolGuideSheet: View {
         }
         .presentationDetents([.medium, .large])
     }
+
+    private func sections(_ details: [EditorToolGuidanceSection]) -> some View {
+        ForEach(Array(details.enumerated()), id: \.offset) { _, section in
+            Section(section.title) {
+                if let example = section.example {
+                    Text(example)
+                        .font(.title2)
+                        .foregroundStyle(IChartInterfaceStyle.sectionAccent)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel("Example: \(example)")
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(section.bullets.enumerated()), id: \.offset) { _, bullet in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("•").accessibilityHidden(true)
+                            Text(bullet)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The existing Guide teaches the same artwork used by working controls.
@@ -265,7 +277,7 @@ private struct EditorPictographLegend: View {
         (.systemSymbol("pencil.and.scribble"), "Scribble — tap the field, then write"),
         (.startRepeat, "Start in Repeats / Start Repeat in Quick Actions"),
         (.endRepeat, "End Repeat — finish the range"),
-        (.repeatMeasure, "1 bar — enclose one measure with repeat boundaries"),
+        (.repeatMeasure, "1 bar — add repeat signs around one measure"),
         (.removeRepeat, "Delete in Repeats — remove the selected repeat range"),
         (.editEnding, "Edit Ending — change its label, measures or right edge"),
         (.removeEnding, "Delete Ending — remove the selected bracket"),

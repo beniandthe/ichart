@@ -66,6 +66,15 @@ final class HelpReferenceNavigationTests: XCTestCase {
                 XCTAssertEqual(header.element.accessibilityHint, "Collapse section", section.id)
             }
             _ = try await reveal(contentIdentifier, in: mounted)
+            if section.id == "editor-edit-checkpoint" {
+                // Accessibility sees the new rows before the previous topic
+                // has finished fading. Capture the settled reading layout.
+                try await Task.sleep(nanoseconds: 350_000_000)
+                let first = try XCTUnwrap(section.bullets.first)
+                let row = try await reveal(label: first, in: mounted)
+                assertContainedHorizontally(row.frame(in: mounted.window), in: mounted.viewport)
+                attach(mounted, name: "How To expanded steps \(configuration.name)")
+            }
 
             // The final instruction must be available after a single article
             // expansion, without discovering another nested disclosure group.

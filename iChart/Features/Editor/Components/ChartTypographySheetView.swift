@@ -15,17 +15,6 @@ struct ChartTypographySheetView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    EditorSheetInstruction(title: "Choose a font set", steps: [
-                        "Tap a matched set to update this chart. Export PDF again to save a PDF with these fonts.",
-                        "Tap Customize to choose separate fonts for chords, the heading, cues or notation symbols.",
-                        canUsePremiumFonts
-                            ? "Your Pro access includes Petaluma, MuseJazz, and Finale Jazz."
-                            : "Petaluma, MuseJazz, and Finale Jazz require Pro to apply. Fonts already saved in a chart stay in use."
-                    ])
-                    .accessibilityIdentifier("fonts-sheet-instruction")
-                }
-
                 Section("Chart preview") {
                     NotationReadabilityPreview(chart: chart)
                         .frame(height: 118)
@@ -51,17 +40,21 @@ struct ChartTypographySheetView: View {
                 }
 
                 Section {
-                    DisclosureGroup(isExpanded: $showsIndividualFonts) {
-                        Text("Choose separate fonts for chords, the heading, cues, or notation symbols. Choose Use Matched Set to restore that part to the selected family.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
+                    Button {
+                        showsIndividualFonts.toggle()
                     } label: {
-                        EditorPictographLabel(title: "Customize", systemImage: "slider.horizontal.3", showsCaption: true)
-                            .frame(minWidth: 44, minHeight: 44)
+                        HStack {
+                            EditorPictographLabel(title: "Customize", systemImage: "slider.horizontal.3", showsCaption: true)
+                            Spacer()
+                            Image(systemName: showsIndividualFonts ? "chevron.down" : "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Customize")
+                    .accessibilityValue(showsIndividualFonts ? "Expanded" : "Collapsed")
                     .accessibilityIdentifier("fonts-customize")
                 }
 
@@ -247,19 +240,16 @@ private struct TypographyChoiceRow: View {
                 HStack(spacing: 8) {
                     Text(title)
                         .font(.headline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(requiresUpgrade ? Color.secondary : Color.primary)
 
                     if requiresUpgrade {
-                        Text("Pro")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel("Pro font")
+                        ProFeatureBadge()
                     }
 
                     if isSelected {
                         Image(systemName: "checkmark")
                             .font(.headline)
-                            .foregroundStyle(IChartInterfaceStyle.actionText)
+                            .foregroundStyle(requiresUpgrade ? Color.secondary : IChartInterfaceStyle.actionText)
                             .accessibilityLabel("Selected")
                     }
                 }
@@ -267,25 +257,21 @@ private struct TypographyChoiceRow: View {
                 if let preview {
                     Text(preview)
                         .font(previewFont ?? .subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(requiresUpgrade ? Color.secondary : Color.primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
-
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             .multilineTextAlignment(.center)
             .padding(.horizontal, 10)
             .padding(.vertical, 10)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }
+        .accessibilityValue(detail)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .accessibilityHint(requiresUpgrade
-            ? "Opens Pro font options. The chart keeps its current fonts."
-            : "Applies immediately to this chart and its PDF")
+            ? "Opens Pro font options."
+            : "Applies to this chart and future PDF exports.")
     }
 }

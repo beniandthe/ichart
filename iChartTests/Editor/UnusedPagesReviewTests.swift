@@ -21,7 +21,7 @@ final class UnusedPagesReviewTests: XCTestCase {
             coordinator.preparer = { latest in calls += 1; return .ready(latest) }
             let model = UnusedPagesReviewModel(chart: chart, canvasCoordinator: coordinator)
             XCTAssertEqual(calls, 0)
-            XCTAssertEqual(model.canvasBlockReason, "Checking the latest canvas handwriting…")
+            XCTAssertEqual(model.canvasBlockReason, "Checking handwriting…")
             XCTAssertEqual(model.review.chartSnapshot, original)
             XCTAssertEqual(model.review.pages.count, 3)
             XCTAssertEqual(model.pageCountText, "3 pages")
@@ -243,7 +243,7 @@ final class UnusedPagesReviewTests: XCTestCase {
             }
             let model = UnusedPagesReviewModel(chart: chart, canvasCoordinator: coordinator)
             XCTAssertEqual(calls, 0)
-            XCTAssertEqual(model.canvasBlockReason, "Checking the latest canvas handwriting…")
+            XCTAssertEqual(model.canvasBlockReason, "Checking handwriting…")
             XCTAssertEqual(chart, original)
             chart.title = "Current parent title before the native flush"
             chart.styleNote = "Keep the latest current-parent instruction"
@@ -468,8 +468,10 @@ final class UnusedPagesReviewTests: XCTestCase {
     }
 
     func testHowToExplainsPageSelectionAllContentsConfirmationUndoAndClosing() throws {
-        let paragraphs = IChartHelpArticleSection.sections(for: .howTo).flatMap { [$0.body] + $0.bullets }
-        let guidance = try XCTUnwrap(paragraphs.first { $0.contains("Delete Pages") })
+        let section = try XCTUnwrap(IChartHelpArticleSection.sections(for: .howTo).first {
+            $0.bullets.contains { $0.contains("Delete Pages") }
+        })
+        let guidance = section.bullets.joined(separator: " ")
         XCTAssertTrue(guidance.localizedCaseInsensitiveContains("select"))
         XCTAssertTrue(guidance.localizedCaseInsensitiveContains("confirm"))
         for word in ["music", "text", "handwriting"] {

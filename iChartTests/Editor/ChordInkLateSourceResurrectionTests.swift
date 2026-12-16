@@ -130,6 +130,36 @@ final class ChordInkLateSourceResurrectionTests: XCTestCase {
         }
     }
 
+    func testConsumedInkPresentAtContactIsRemovedAtLiftWithoutReplacingAnActiveStroke() async throws {
+        for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
+            for manual in [false, true] {
+                let host = try await mount(style: style, manual: manual)
+                defer { host.close() }
+                let prior = PKDrawing(strokes: [letterF()])
+                try await writeAndConsume(prior, host: host)
+                let archive = try XCTUnwrap(host.view.chart.measures.flatMap(\.chordEvents).first?.sourceInkData)
+                // Hold the delegate explicitly. The Simulator may otherwise
+                // deliver drawingDidChange synchronously from the setter.
+                host.ink.delegate = nil
+                host.ink.drawing = prior
+                host.ink.chordContact.beginContact()
+                XCTAssertTrue(host.ink.chordContact.isDown)
+                host.ink.delegate = host.view
+                assertExact(prior, host.ink.drawing)
+                host.view.canvasViewDidBeginUsingTool(host.ink)
+                let current = PKDrawing(strokes: [letterG()])
+                host.ink.drawing = host.ink.drawing.appending(current)
+                host.view.canvasViewDrawingDidChange(host.ink)
+                host.view.canvasViewDidEndUsingTool(host.ink)
+                assertExact(prior.appending(current), host.ink.drawing)
+                host.ink.chordContact.finishContact(cancelled: false)
+                assertExact(current, host.ink.drawing)
+                assertExact(prior, try PKDrawing(data: archive))
+                XCTAssertEqual(host.view.chart.measures.flatMap(\.chordEvents).first?.sourceInkData, archive)
+            }
+        }
+    }
+
     func testNewContactInvalidatesReceiptWithoutErasingLegitimateRedrawnSource() async throws {
         for style in [ChartLayoutStyle.simpleChordSheet, .rhythmSectionSheet] {
             let host = try await mount(style: style, manual: false)

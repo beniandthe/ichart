@@ -691,7 +691,7 @@ final class ChordInkRecognizerTests: XCTestCase {
             )
             XCTAssertEqual(
                 maximumTrustDecision.reason,
-                "This chord form still needs handwriting confirmation. Choose the suggestion or type it in.",
+                "Check this chord. Choose a suggestion or type the chord.",
                 debugSummary
             )
         }
@@ -1577,7 +1577,7 @@ final class ChordInkRecognizerTests: XCTestCase {
         XCTAssertEqual(decision.acceptedText, "Cadd2")
         XCTAssertEqual(
             decision.reason,
-            "This chord form still needs handwriting confirmation. Choose the suggestion or type it in."
+            "Check this chord. Choose a suggestion or type the chord."
         )
         XCTAssertFalse(decision.isCloseRace)
     }

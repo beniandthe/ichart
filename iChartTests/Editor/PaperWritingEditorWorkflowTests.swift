@@ -72,14 +72,11 @@ final class PaperWritingEditorWorkflowTests: XCTestCase {
 
     private func assertDone(style: ChartLayoutStyle, manual: Bool, width: CGFloat? = nil) async throws {
         let defaults = IChartStorageNamespace.defaults
-        let key = ChordInkWorkflowSettings.manualRenderWithPreviewKey
-        let previous = defaults.object(forKey: key)
+        let restoreMode = EditorRenderModeFixture.install(manual: manual)
         let previousTour = defaults.object(forKey: "iChartPendingSimpleChartTour")
-        defaults.set(manual, forKey: key)
         defaults.set(false, forKey: "iChartPendingSimpleChartTour")
-        addTeardownBlock {
-            if let previous { defaults.set(previous, forKey: key) }
-            else { defaults.removeObject(forKey: key) }
+        addTeardownBlock { @MainActor in
+            restoreMode()
             if let previousTour { defaults.set(previousTour, forKey: "iChartPendingSimpleChartTour") }
             else { defaults.removeObject(forKey: "iChartPendingSimpleChartTour") }
         }
@@ -110,6 +107,7 @@ final class PaperWritingEditorWorkflowTests: XCTestCase {
         let mounted = try await mount(editor, width: width)
         let canvas = try XCTUnwrap(descendants(mounted.host.view).compactMap { $0 as? LeadSheetCanvasUIKitView }.first)
         XCTAssertEqual(canvas.interactionMode, .chordEntry)
+        XCTAssertEqual(canvas.manualRenderWithPreview, manual)
         let guide = EditorCanvasMode.chordEntry.toolGuidance(layoutStyle: style,
             manualRenderWithPreview: manual, usesPaperMeasureLayout: true)
         let instruction = try await node(guide.steps[0], in: mounted.window)

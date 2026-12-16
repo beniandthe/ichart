@@ -6,6 +6,13 @@ struct LeadSheetChordEditControlFrames {
     let delete: CGRect
     let leadingResize: CGRect
     let trailingResize: CGRect
+
+    var visibleDeleteCircle: RenderedEditHitCircle? {
+        // The grips are painted last. Keep them available even if an
+        // exceptionally small paper leaves no room for the X.
+        guard !delete.intersects(leadingResize), !delete.intersects(trailingResize) else { return nil }
+        return RenderedEditHitCircle(bounds: delete)
+    }
 }
 
 struct ChordEditHitTarget {
@@ -176,11 +183,30 @@ enum LeadSheetChordEditOverlayGeometry {
         return nil
     }
 
+    static func selectedDeleteHitTarget(at location: CGPoint, in pageLayout: LeadSheetPageLayout,
+        selectedChordID: UUID?, screenPointsPerDisplayedPoint: CGFloat = 1) -> ChordEditHitTarget? {
+        guard let selectedChordID else { return nil }
+        for system in pageLayout.systems {
+            for measure in system.measures {
+                guard let measureID = measure.sourceMeasureID,
+                      let chord = measure.chordLayouts.first(where: { $0.id == selectedChordID }) else { continue }
+                let controls = controlFrames(for: chord, within: pageLayout.paperFrame(for: system),
+                    screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint)
+                guard controls.visibleDeleteCircle?.contains(location) == true else { return nil }
+                return ChordEditHitTarget(measureID: measureID, chordID: selectedChordID, action: .delete)
+            }
+        }
+        return nil
+    }
+
     static func moveHitTarget(
         at location: CGPoint,
         in pageLayout: LeadSheetPageLayout,
+        selectedChordID: UUID? = nil,
         screenPointsPerDisplayedPoint: CGFloat = 1
     ) -> ChordEditHitTarget? {
+        if selectedDeleteHitTarget(at: location, in: pageLayout, selectedChordID: selectedChordID,
+            screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint) != nil { return nil }
         if paintedResizeHitTarget(at: location, in: pageLayout,
             screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint) != nil { return nil }
         let measures = pageLayout.systems.flatMap(\.measures)
@@ -224,8 +250,11 @@ enum LeadSheetChordEditOverlayGeometry {
     static func hitTarget(
         at location: CGPoint,
         in pageLayout: LeadSheetPageLayout,
+        selectedChordID: UUID? = nil,
         screenPointsPerDisplayedPoint: CGFloat = 1
     ) -> ChordEditHitTarget? {
+        if let delete = selectedDeleteHitTarget(at: location, in: pageLayout, selectedChordID: selectedChordID,
+            screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint) { return delete }
         if let painted = paintedResizeHitTarget(at: location, in: pageLayout,
             screenPointsPerDisplayedPoint: screenPointsPerDisplayedPoint) { return painted }
         let measures = pageLayout.systems.flatMap(\.measures)

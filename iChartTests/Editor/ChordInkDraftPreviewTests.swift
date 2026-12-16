@@ -128,7 +128,7 @@ final class ChordInkDraftPreviewTests: XCTestCase {
         )
         XCTAssertEqual(
             confirmation.reviewMessage,
-            "The extension could be read more than one way. Choose a suggestion or type it in."
+            "Check the extension. Choose a suggestion or type the chord."
         )
     }
 

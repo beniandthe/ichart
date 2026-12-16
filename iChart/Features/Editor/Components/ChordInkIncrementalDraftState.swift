@@ -28,6 +28,13 @@ struct ChordInkIncrementalDraftState {
         entries.map { $0.completedPayload ?? Self.collectingPayload(for: $0.request) }
     }
 
+    /// The host publishes these results together when it installs a census.
+    /// A shared request ID alone cannot distinguish a retained neighbor from
+    /// a new or still-collecting target on the same page.
+    var completedTargetKeys: Set<ChordInkRecognitionIncrementalTargetKey> {
+        Set(entries.compactMap { $0.completedPayload == nil ? nil : $0.identity })
+    }
+
     var pendingRequests: [ChordInkRecognitionSessionRequest] {
         entries.compactMap { $0.completedPayload == nil ? $0.request : nil }
     }

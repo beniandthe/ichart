@@ -34,6 +34,19 @@ enum ChordInkDraftSourceCoveragePolicy {
         return expectedInk == currentInk
     }
 
+    /// Build once per immutable prefix. Each candidate is checked separately,
+    /// just as for the former equality-or-strict-superset comparison. This is
+    /// only a preview filter. Consuming ink still needs exclusive ownership.
+    static func visibleTargetMembership(in source: PKDrawing) -> (Data) -> Bool {
+        guard let available = visibleStrokeMultiset(source) else { return { _ in false } }
+        return { data in
+            guard let target = try? PKDrawing(data: data), !target.strokes.isEmpty,
+                  let required = visibleStrokeMultiset(target),
+                  !required.isEmpty || available.isEmpty else { return false }
+            return required.allSatisfy { available[$0.key, default: 0] >= $0.value }
+        }
+    }
+
     /// Returns only the added fragments if the expanded drawing contains every
     /// fragment of the prior draft. Match by exact identity and multiplicity.
     static func addedVisibleStrokes(in expanded: PKDrawing, after prior: PKDrawing) -> [PKStroke]? {
@@ -171,6 +184,59 @@ enum ChordInkDraftSourceCoveragePolicy {
         return !requiresCompleteCoverage || unclaimed.isEmpty
     }
 
+    /// One immutable transaction, no cross-revision cache. A source fragment
+    /// must occur once on the canvas and once across *all* claims, including
+    /// stale neighbors. A masked stroke must be owned in its entirety.
+    static func exclusiveWholeStrokeIndices(
+        for targets: [PKDrawing], in source: PKDrawing
+    ) -> [Set<Int>?]? {
+        var owners: [StrokeIdentity: [Int]] = [:]
+        var visibleCounts: [Int] = []
+        for (index, stroke) in source.strokes.enumerated() {
+            guard let fragments = visibleIdentities(stroke) else { return nil }
+            visibleCounts.append(fragments.count)
+            for fragment in fragments { owners[fragment, default: []].append(index) }
+        }
+
+        var claims: [[StrokeIdentity]] = []
+        var claimCounts: [StrokeIdentity: Int] = [:]
+        for target in targets {
+            var identities: [StrokeIdentity] = []
+            for stroke in target.strokes {
+                guard let fragments = visibleIdentities(stroke) else { return nil }
+                for fragment in fragments {
+                    claimCounts[fragment, default: 0] += 1
+                    identities.append(fragment)
+                }
+            }
+            claims.append(identities)
+        }
+
+        return claims.map { identities -> Set<Int>? in
+            guard !identities.isEmpty else { return nil }
+            var selected: [Int: Int] = [:]
+            for identity in identities {
+                guard claimCounts[identity] == 1, let matches = owners[identity], matches.count == 1,
+                      let index = matches.first else { return nil }
+                selected[index, default: 0] += 1
+            }
+            guard selected.allSatisfy({ visibleCounts[$0.key] == $0.value }) else { return nil }
+            return Set(selected.keys)
+        }
+    }
+
+    private static func visibleIdentities(_ stroke: PKStroke) -> [StrokeIdentity]? {
+        // As in maskVisibleFragments, validate even completely erased paths.
+        guard let original = StrokeIdentity(stroke) else { return nil }
+        if stroke.mask == nil { return [original] }
+        var identities: [StrokeIdentity] = []
+        for fragment in PencilKitInkAdapter.visibleStrokeFragments(from: stroke) {
+            guard let identity = StrokeIdentity(fragment) else { return nil }
+            identities.append(identity)
+        }
+        return identities
+    }
+
     private static func claim(_ stroke: PKStroke, from unclaimed: inout [StrokeIdentity: Int]) -> Bool {
         guard let identity = StrokeIdentity(stroke), let count = unclaimed[identity] else { return false }
         if count == 1 { unclaimed.removeValue(forKey: identity) }
@@ -179,11 +245,10 @@ enum ChordInkDraftSourceCoveragePolicy {
     }
 
     private static func visibleStrokeMultiset(_ drawing: PKDrawing) -> [StrokeIdentity: Int]? {
-        guard let fragments = maskVisibleFragments(drawing) else { return nil }
         var counts: [StrokeIdentity: Int] = [:]
-        for stroke in fragments {
-            guard let identity = StrokeIdentity(stroke) else { return nil }
-            counts[identity, default: 0] += 1
+        for stroke in drawing.strokes {
+            guard let identities = visibleIdentities(stroke) else { return nil }
+            for identity in identities { counts[identity, default: 0] += 1 }
         }
         return counts
     }

@@ -27,6 +27,7 @@ struct ChartSetupDraftValues {
 struct ChartSetupSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding private var chart: Chart
+    private let premiumStyleAccess: () -> Bool
     let onOperationStarted: (String) -> Void
     let onOperationFinished: () -> Void
     let isCreateActionHighlighted: Bool
@@ -42,11 +43,13 @@ struct ChartSetupSheetView: View {
     @State private var selectedClef: ChartClef
     @State private var startingMeasureCount: Int
     @State private var selectedStylePreset: StylePreset
+    @State private var showingStyleUpgrade = false
     @State private var isApplyingSetup = false
     @State private var creationError: String?
 
     init(
         chart: Binding<Chart>,
+        premiumStyleAccess: @escaping () -> Bool = { false },
         isCreateActionHighlighted: Bool = false,
         showsCreateTourBanner: Bool = false,
         onSkipTour: @escaping () -> Void = {},
@@ -58,6 +61,7 @@ struct ChartSetupSheetView: View {
         onOperationFinished: @escaping () -> Void = {}
     ) {
         self._chart = chart
+        self.premiumStyleAccess = premiumStyleAccess
         self.isCreateActionHighlighted = isCreateActionHighlighted
         self.showsCreateTourBanner = showsCreateTourBanner
         self.onSkipTour = onSkipTour
@@ -76,7 +80,9 @@ struct ChartSetupSheetView: View {
                 ? chart.wrappedValue.defaultClef
                 : setupPolicy.creationDefaultClef)
         )
-        _selectedStylePreset = State(initialValue: initialDraftValues?.stylePreset ?? chart.wrappedValue.stylePreset)
+        let requestedStyle = initialDraftValues?.stylePreset ?? chart.wrappedValue.stylePreset
+        let canUseStyle = requestedStyle.canUseForSetup(of: chart.wrappedValue, premiumStyleAccess: premiumStyleAccess())
+        _selectedStylePreset = State(initialValue: canUseStyle ? requestedStyle : Self.fallbackStyle(for: chart.wrappedValue))
         let initialMeasureCount: Int
         if chart.wrappedValue.hasCompletedInitialSetup {
             initialMeasureCount = max(1, chart.wrappedValue.measures.count)
@@ -104,27 +110,6 @@ struct ChartSetupSheetView: View {
                         }
                         .accessibilityHint("Choose a different chart layout before creating the chart")
                     }
-
-                    VStack(spacing: 6) {
-                        Text(chart.hasCompletedInitialSetup ? "Update this chart's setup" : "Prepare a blank chart")
-                            .font(.headline)
-                        Text(chart.hasCompletedInitialSetup
-                            ? "Choose the page settings, then use the checkmark. × leaves the chart unchanged."
-                            : "Choose the key, meter and sheet style, then use the blank-page control.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if onCreatePreparedChart != nil {
-                            Text("Nothing is added to your library until you create the page.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("chart-setup-instruction")
 
                     if let creationError {
                         Text(creationError)
@@ -202,6 +187,10 @@ struct ChartSetupSheetView: View {
             }
         }
         .tint(IChartInterfaceStyle.actionText)
+        .sheet(isPresented: $showingStyleUpgrade) {
+            UpgradeSheetView(feature: .sheetStyles)
+                .accessibilityIdentifier("styles-upgrade-sheet")
+        }
     }
 
     private var createTourBanner: some View {
@@ -280,16 +269,10 @@ struct ChartSetupSheetView: View {
                     .foregroundStyle(IChartInterfaceStyle.actionText)
                     .frame(width: 28, height: 28)
 
-                VStack(spacing: 4) {
-                    Text(chart.layoutStyle.displayText)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Text(chart.layoutStyle.detailText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(chart.layoutStyle.displayText)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .accessibilityHint(chart.layoutStyle.detailText)
             }
             .multilineTextAlignment(.center)
             .padding(14)
@@ -303,35 +286,40 @@ struct ChartSetupSheetView: View {
 
             VStack(spacing: 0) {
                 ForEach(StylePreset.sheetPresets(for: chart.layoutStyle)) { preset in
+                    let locked = preset.requiresPro(for: chart.layoutStyle) && !premiumStyleAccess()
+                    let selected = selectedStylePreset.selectedSheetRow(for: chart.layoutStyle) == preset
                     IChartTapFeedbackButton(isRaised: true) {
-                        selectedStylePreset = preset
+                        guard !preset.requiresPro(for: chart.layoutStyle) || premiumStyleAccess() else {
+                            showingStyleUpgrade = true
+                            return
+                        }
+                        if !selected { selectedStylePreset = preset }
                     } label: {
-                        HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: selectedStylePreset == preset ? "checkmark.circle.fill" : "circle")
+                        HStack(spacing: 12) {
+                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                 .font(.body.weight(.semibold))
-                                .foregroundStyle(selectedStylePreset == preset ? IChartInterfaceStyle.actionText : .secondary)
+                                .foregroundStyle(selected && !locked ? IChartInterfaceStyle.actionText : .secondary)
                                 .frame(width: 24, height: 24)
 
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(preset.sheetDisplayText(for: chart.layoutStyle))
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-
-                                Text(preset.sheetDetailText(for: chart.layoutStyle))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .multilineTextAlignment(.leading)
-                            }
+                            Text(preset.sheetDisplayText(for: chart.layoutStyle))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(locked ? Color.secondary : Color.primary)
+                                .multilineTextAlignment(.leading)
 
                             Spacer(minLength: 8)
+                            if locked { ProFeatureBadge() }
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                     }
+                    .accessibilityIdentifier("setup-style-\(preset.rawValue)")
                     .accessibilityLabel(preset.sheetDisplayText(for: chart.layoutStyle))
-                    .accessibilityHint(preset.sheetDetailText(for: chart.layoutStyle))
+                    .accessibilityAddTraits(selected ? [.isSelected] : [])
+                    .accessibilityHint(locked
+                        ? "Opens Pro sheet style options."
+                        : preset.sheetDetailText(for: chart.layoutStyle))
 
                     Divider()
                 }
@@ -445,8 +433,21 @@ struct ChartSetupSheetView: View {
         .frame(maxWidth: .infinity)
     }
 
+    private static func fallbackStyle(for chart: Chart) -> StylePreset {
+        chart.hasCompletedInitialSetup ? chart.stylePreset : .basicDefault(for: chart.layoutStyle)
+    }
+
+    private func validateStyleSelection() -> Bool {
+        guard selectedStylePreset.canUseForSetup(of: chart, premiumStyleAccess: premiumStyleAccess()) else {
+            selectedStylePreset = Self.fallbackStyle(for: chart)
+            showingStyleUpgrade = true
+            return false
+        }
+        return true
+    }
+
     private func applySetupWithFeedback() {
-        guard !isApplyingSetup else {
+        guard !isApplyingSetup, validateStyleSelection() else {
             return
         }
 
@@ -460,6 +461,12 @@ struct ChartSetupSheetView: View {
 
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 60_000_000)
+            guard validateStyleSelection() else {
+                isApplyingSetup = false
+                onOperationFinished()
+                IChartPerformanceTrace.end(setupSpan)
+                return
+            }
             let completionSpan = IChartPerformanceTrace.start(
                 "chartSetup.completeInitialSetup",
                 metadata: setupTraceMetadata
@@ -479,7 +486,7 @@ struct ChartSetupSheetView: View {
                     dismiss()
                 }
             } else {
-                creationError = "The chart could not be added. Check your chart limit and project access, then try again. Your setup is still here."
+                creationError = "Couldn’t create the chart. Check your chart limit and project access, then try again."
                 isApplyingSetup = false
             }
             try? await Task.sleep(nanoseconds: 180_000_000)

@@ -64,16 +64,17 @@ final class CustomSystemSpacingPreviewTests: XCTestCase {
                 addTeardownBlock { @MainActor in await mounted.close() }
                 let cancel = try await CustomSpacingNativeSupport.node("custom-spacing-cancel", in: mounted.window, buttonsOnly: true)
                 let apply = try await CustomSpacingNativeSupport.node("custom-spacing-apply", in: mounted.window, buttonsOnly: true)
-                let helper = try await CustomSpacingNativeSupport.node("custom-spacing-guidance", in: mounted.window)
                 let slider = try await CustomSpacingNativeSupport.node("custom-spacing-slider", in: mounted.window)
                 let pageCount = try await CustomSpacingNativeSupport.node("custom-spacing-page-count", in: mounted.window)
                 let page = try await CustomSpacingNativeSupport.node("custom-spacing-page-1", in: mounted.window)
-                for control in [cancel, apply, helper, slider, pageCount] {
+                for control in [cancel, apply, slider, pageCount] {
                     CustomSpacingNativeSupport.assertVisible(control, in: mounted.window)
                 }
                 XCTAssertTrue(slider.element.accessibilityTraits.contains(.adjustable))
                 XCTAssertEqual(slider.element.accessibilityValue, "55 percent")
-                XCTAssertLessThanOrEqual(helper.frame(in: mounted.window).maxY, slider.frame(in: mounted.window).minY + 1)
+                XCTAssertFalse(try NativeAccessibilityLookup.nodes(in: mounted.window).contains {
+                    ($0.element as? UIAccessibilityIdentification)?.accessibilityIdentifier == "custom-spacing-guidance"
+                })
                 XCTAssertLessThan(slider.frame(in: mounted.window).maxY, page.frame(in: mounted.window).minY)
                 XCTAssertEqual(probe.chart, original)
                 try await CustomSpacingNativeSupport.adjustSlider(in: mounted.window)

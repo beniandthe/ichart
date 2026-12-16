@@ -99,9 +99,9 @@ enum IChartAuthError: LocalizedError {
         case .verificationEmailRateLimited:
             return "A verification email was requested recently. Wait about one minute before sending a replacement email."
         case .missingAccountName:
-            return "Enter first and last name to finish account identity."
+            return "Enter your first and last name."
         case .profileUnavailable:
-            return "Account identity could not be saved. Refresh your session and try again."
+            return "Couldn’t save your name. Please try again."
         }
     }
 }
@@ -356,7 +356,7 @@ final class IChartAuthStore: ObservableObject {
             return
         }
 
-        await run("Account identity saved.") { operationID in
+        await run("Name saved.") { operationID in
             let updatedProfile = try await service.completeProfileIdentity(
                 for: session.id,
                 firstName: firstName,

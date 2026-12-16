@@ -88,10 +88,9 @@ final class PDFImportStyleSelectionTests: XCTestCase {
             let paragraphs = PDFImportedCueReviewPresentation.importDetails(layoutStyle: style,
                 hasCues: true, hasRepeatRanges: true)
             XCTAssertTrue(paragraphs.first?.contains(style.displayText) == true)
-            XCTAssertTrue(paragraphs.contains { $0.contains("Measures and chords keep their order")
-                && $0.contains("row wrapping") })
-            XCTAssertTrue(paragraphs.contains { $0.contains("separate from the chord field") })
-            XCTAssertTrue(paragraphs.contains { $0.contains("editable repeats") })
+            XCTAssertTrue(paragraphs.contains { $0.contains("Switch styles to compare layouts") })
+            XCTAssertTrue(paragraphs.contains { $0.contains("repeat counts and instructions appear as text") })
+            XCTAssertTrue(paragraphs.contains { $0.contains("edit repeats with matching start and end signs") })
             let noteExplanation = paragraphs.first { $0.contains("Printed PDF notes and rhythms") }
             if style == .rhythmSectionSheet {
                 XCTAssertTrue(noteExplanation?.contains("are not imported") == true)

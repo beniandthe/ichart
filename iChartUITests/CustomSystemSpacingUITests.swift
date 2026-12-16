@@ -31,7 +31,7 @@ final class CustomSystemSpacingUITests: XCTestCase {
             let slider = openSystemSpacing(in: app)
             let original = try XCTUnwrap(slider.value as? String)
             XCTAssertEqual(original, "55 percent", "New fixture charts start at the most compact spacing")
-            XCTAssertTrue(app.staticTexts["custom-spacing-guidance"].exists)
+            XCTAssertFalse(app.staticTexts["custom-spacing-guidance"].exists)
             XCTAssertTrue(app.staticTexts["custom-spacing-page-count"].exists)
             XCTAssertTrue(app.otherElements["custom-spacing-page-1"].exists
                 || app.images["custom-spacing-page-1"].exists,

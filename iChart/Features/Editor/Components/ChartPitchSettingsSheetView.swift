@@ -20,16 +20,9 @@ struct ChartPitchSettingsSheetView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Text("Choose the chart key or instrument view. Transpose Chords changes chord pitches immediately.")
-                        .font(.subheadline)
+                if !chart.hasCompletedInitialSetup {
+                    Text("Chart setup required.")
                         .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("chart-pitch-instruction")
-                    if !chart.hasCompletedInitialSetup {
-                        Text("Finish chart setup before changing key or transposition.")
-                            .foregroundStyle(.secondary)
-                    }
                 }
 
                 Section {
@@ -42,8 +35,6 @@ struct ChartPitchSettingsSheetView: View {
                     .disabled(!chart.hasCompletedInitialSetup)
                 } header: {
                     Text("Chart Key")
-                } footer: {
-                    Text("Changes the chart key and transposes its chords. Later key changes move with it.")
                 }
 
                 Section {
@@ -63,8 +54,6 @@ struct ChartPitchSettingsSheetView: View {
                     .disabled(!chart.hasCompletedInitialSetup)
                 } header: {
                     Text("Instrument View")
-                } footer: {
-                    Text("Shows written pitches for the selected instrument. Changing instruments clears an older display offset.")
                 }
 
                 Section {
@@ -77,7 +66,7 @@ struct ChartPitchSettingsSheetView: View {
                         .accessibilityIdentifier("chart-pitch-measure-key")
 
                     if editableMeasureID == nil {
-                        Text("Close settings and select a measure in Select to add a key change there.")
+                        Text("No measure selected.")
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("chart-pitch-measure-key-unavailable")
                     } else if let id = editableMeasureID, chart.keyChange(atStartOf: id) != nil {
@@ -86,8 +75,6 @@ struct ChartPitchSettingsSheetView: View {
                     }
                 } header: {
                     Text("Key Change Within the Chart")
-                } footer: {
-                    Text("Starts at the selected measure and runs to the next key change or chart end. A new row starts here. On the first measure, this changes Chart Key.")
                 }
 
                 Section {
@@ -107,16 +94,12 @@ struct ChartPitchSettingsSheetView: View {
                     }
                 } header: {
                     Text("Transpose Chords")
-                } footer: {
-                    Text("These actions change chord pitches. Each tap adds another shift; applying an interval again shifts them again.")
                 }
                 .disabled(!chart.hasCompletedInitialSetup)
 
                 if chart.chordTranspositionSemitones != 0 {
                     Section {
                         pitchAction("Reset Display Offset", identifier: "chart-pitch-reset-offset", action: resetLegacyDisplayOffset)
-                    } footer: {
-                        Text("Clears only an older display offset. It does not undo earlier changes to chord pitches.")
                     }
                     .disabled(!chart.hasCompletedInitialSetup)
                 }

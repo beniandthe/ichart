@@ -214,7 +214,7 @@ final class DividerToolGuidanceTests: XCTestCase {
             manualRenderWithPreview: false, hasFreeInkArticulations: hasConvertedMarks)
         let purpose = try await node(expected.title, in: mounted.window)
         var nextActionText = tool == .browse
-            ? "Select a measure to enable its gray layout actions."
+            ? "Tap a measure to use its layout actions."
             : tool == .measureEdit && style == .rhythmSectionSheet && hasConvertedMarks
                 ? "Choose a measure action. If a converted mark blocks an edit, use Restore Ink in Free Ink first."
                 : expected.steps[0]
@@ -239,7 +239,8 @@ final class DividerToolGuidanceTests: XCTestCase {
 
         if tool == .browse {
             XCTAssertTrue(expected.referenceText.contains("Tap a converted mark"))
-            XCTAssertTrue(expected.referenceText.contains("Tap an eligible divider, then its red X to merge the measures."))
+            XCTAssertTrue(expected.referenceText.contains("To merge two measures, tap the single barline between them"))
+            XCTAssertTrue(expected.referenceText.contains("To change a double barline to a single barline, tap it and choose Make Single or the red X."))
             XCTAssertEqual(mounted.canvas.interactionMode, .browse)
             let measureID = chart.measures[0].id
             XCTAssertTrue(chart.canDeleteCommittedChordBarline(after: measureID))
@@ -265,7 +266,7 @@ final class DividerToolGuidanceTests: XCTestCase {
             assertVisible(try await node(nextActionText, in: mounted.window), in: mounted.window)
             // The initial no-measure cue has one step. The selected divider
             // returns to the ordinary two-step Select guidance.
-            let resizeInstruction = try await node("Tap a chord for handles on the sides of its box. Drag its body to move it.",
+            let resizeInstruction = try await node("Drag a chord to move it. Tap it to resize or delete it.",
                                                    in: mounted.window)
             assertVisible(resizeInstruction, in: mounted.window)
             let delete = try await node("Delete", in: mounted.window, button: true)
@@ -284,9 +285,9 @@ final class DividerToolGuidanceTests: XCTestCase {
                 "The selected divider's red X must be reachable through the actual hit overlay")
         } else {
             let layoutGuide = try XCTUnwrap(expected.details.first { $0.title == "Layout actions" })
-            XCTAssertTrue(layoutGuide.text.contains("Quick Actions holds the Layout controls"))
-            XCTAssertTrue(layoutGuide.text.contains("to the left of the chart"))
-            XCTAssertTrue(layoutGuide.text.contains("below the tool controls in narrow windows"),
+            XCTAssertTrue(layoutGuide.text.contains("Look for Quick Actions"))
+            XCTAssertTrue(layoutGuide.text.contains("beside the chart"))
+            XCTAssertTrue(layoutGuide.text.contains("below the tools"),
                 "The guide must explain the responsive placement rather than promise a left-only sidebar")
             let quickActions = try await node("Quick Actions", in: mounted.window)
             assertVisible(quickActions, in: mounted.window)

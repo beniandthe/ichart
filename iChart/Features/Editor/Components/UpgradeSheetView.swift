@@ -49,6 +49,24 @@ struct IChartComplimentaryPurchaseFeedbackView: View {
     }
 }
 
+/// Locked rows remain tappable so people can see their plan options.
+struct ProFeatureBadge: View {
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "lock.fill").imageScale(.small)
+            Text("Pro")
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(IChartInterfaceStyle.actionText)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(IChartInterfaceStyle.actionText.opacity(0.10), in: Capsule())
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Pro feature")
+    }
+}
+
 struct UpgradeSheetView: View {
     let feature: EntitledFeature
     @EnvironmentObject private var store: ChartLibraryStore
@@ -59,6 +77,9 @@ struct UpgradeSheetView: View {
             IChartUpgradeSheetContent(feature: feature, presentation: presentation)
         }
         .task {
+            #if DEBUG
+            guard !store.previewAsBasic else { return }
+            #endif
             if betaProStore?.isCoordinatedActivation == true { await betaProStore?.refresh() }
         }
     }
@@ -74,6 +95,54 @@ struct IChartUpgradeSheetContent: View {
     @State private var complimentaryPurchaseFeedback: IChartComplimentaryPurchaseFeedback?
 
     var body: some View {
+        #if DEBUG
+        if store.previewAsBasic {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        proBenefits
+                        Text("You’re previewing Basic. Turn off Preview as Basic in Settings → Plan to return to your account’s tools.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(24)
+                }
+                .navigationTitle("Pro Access")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                            .accessibilityIdentifier("basic-preview-done")
+                    }
+                }
+            }
+        } else {
+            accountOffers
+        }
+        #else
+        accountOffers
+        #endif
+    }
+
+    @ViewBuilder
+    private var proBenefits: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Unlock Pro").font(.largeTitle.weight(.semibold))
+            Text(feature.displayText).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+            Text(feature.upgradeMessage).foregroundStyle(.secondary)
+        }
+        VStack(alignment: .leading, spacing: 12) {
+            benefitRow("Unlimited local charts")
+            benefitRow("Editable charts from PDFs")
+            benefitRow("Projects for song variants")
+            benefitRow("Chart and setlist cloud backup")
+            benefitRow("Forum downloads and participation")
+            benefitRow("Premium fonts and sheet styles")
+            benefitRow("Pen Settings for Free Ink")
+        }
+    }
+
+    private var accountOffers: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -92,23 +161,11 @@ struct IChartUpgradeSheetContent: View {
                             IChartBetaProControls(store: betaProStore, allowsLeaving: false, didJoin: { dismiss() })
                         }
                     } else {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Unlock Pro").font(.largeTitle.weight(.semibold))
-                            Text(feature.displayText).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
-                            Text(feature.upgradeMessage).foregroundStyle(.secondary)
-                        }
-                        VStack(alignment: .leading, spacing: 12) {
-                            benefitRow("Unlimited local charts")
-                            benefitRow("Editable charts from PDFs")
-                            benefitRow("Projects for song variants")
-                            benefitRow("Chart and setlist cloud backup")
-                            benefitRow("Forum downloads and participation")
-                            benefitRow("Premium chart fonts")
-                        }
+                        proBenefits
                         if presentation.showsPaidPlans {
                             storeKitPurchaseControls
                         } else {
-                            Text("New purchases are unavailable until account access is refreshed. Restore and subscription management remain available below.")
+                            Text("Refresh your account to make a new purchase. You can restore or manage an existing subscription below.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
@@ -152,7 +209,7 @@ struct IChartUpgradeSheetContent: View {
     private var billingRecoveryControls: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Existing Apple Purchases").font(.headline)
-            Text("App access and existing Apple billing are separate. Restoring or managing a subscription does not remove saved charts, PDFs or setlists.")
+            Text("Use Restore Purchases to check your Apple subscription or Manage Subscription to make changes.")
                 .font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if !presentation.isAccessChecking || store.subscriptionState.status != .basic {

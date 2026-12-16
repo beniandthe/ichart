@@ -10,6 +10,8 @@ struct PDFExportPreviewView: View {
     var source: IChartPDFLibrarySource? = nil
     var pdfItemID: UUID? = nil
     var editableChartConversionUnavailableMessage: String? = nil
+    var conversionRequiresPro = false
+    @State private var showingProOptions = false
     var onSaveEditableChart: ((Chart) async -> Bool)? = nil
     var onEditableChartReviewDismissed: (() -> Void)? = nil
     @State private var showingShareSheet = false
@@ -95,7 +97,7 @@ struct PDFExportPreviewView: View {
     }
 
     private var canCreateEditableChart: Bool {
-        supportsEditableChartConversion && editableChartConversionUnavailableMessage == nil
+        supportsEditableChartConversion && !conversionRequiresPro && editableChartConversionUnavailableMessage == nil
     }
 
     private var supportsEditableChartConversion: Bool {
@@ -104,17 +106,6 @@ struct PDFExportPreviewView: View {
 
     private var exportSummary: some View {
         VStack(alignment: .center, spacing: 10) {
-            Text(canCreateEditableChart
-                ? "Scroll to read the PDF. Use Share or Add to Setlist, or choose Create Editable Chart to review its chords."
-                : pdfItemID == nil
-                    ? "Scroll to check this PDF, then choose Share to send a copy."
-                    : "Scroll to read this saved PDF. Choose Share to send a copy or Add to Setlist to organize it.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .accessibilityIdentifier("pdf.preview.guidance")
             if pdfItemID != nil {
                 Button {
                     showingAddToSetlist = true
@@ -135,10 +126,21 @@ struct PDFExportPreviewView: View {
             }
             if supportsEditableChartConversion {
                 Button {
+                    if conversionRequiresPro {
+                        showingProOptions = true
+                        return
+                    }
                     guard canCreateEditableChart else { return }
                     showingEditableChartReview = true
                 } label: {
-                    if usesEditorPictographs {
+                    if conversionRequiresPro {
+                        HStack {
+                            Label("Create Editable Chart", systemImage: "square.and.pencil")
+                                .foregroundStyle(.secondary)
+                            ProFeatureBadge()
+                        }
+                        .frame(minHeight: 32)
+                    } else if usesEditorPictographs {
                         EditorPictographLabel(title: "Create Editable Chart", systemImage: "square.and.pencil")
                             .frame(minWidth: 44, minHeight: 44)
                     } else {
@@ -147,18 +149,20 @@ struct PDFExportPreviewView: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(IChartInterfaceStyle.actionText)
-                .disabled(!canCreateEditableChart)
-                .accessibilityHint(editableChartConversionUnavailableMessage
+                .tint(conversionRequiresPro ? Color(uiColor: .secondarySystemFill) : IChartInterfaceStyle.actionText)
+                .disabled(!canCreateEditableChart && !conversionRequiresPro)
+                .sheet(isPresented: $showingProOptions) { UpgradeSheetView(feature: .editablePDF) }
+                .accessibilityHint(conversionRequiresPro ? "View Pro options." : editableChartConversionUnavailableMessage
                     ?? "Review the chords and measures, choose Simple Chord Sheet or Rhythm Section Sheet, then choose Save as New Chart.")
                 .accessibilityIdentifier("pdf.preview.create-editable-chart")
-                Text(editableChartConversionUnavailableMessage
-                    ?? "Use a text PDF with selectable chords and clear barlines: a printed chord grid or full-width staff rows in one column.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("pdf.preview.conversion-guidance")
+                if let editableChartConversionUnavailableMessage {
+                    Text(editableChartConversionUnavailableMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("pdf.preview.conversion-guidance")
+                }
             }
             Text(exportedPDF.fileName)
                 .font(.subheadline.weight(.semibold))

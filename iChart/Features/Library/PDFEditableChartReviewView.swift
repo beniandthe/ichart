@@ -78,7 +78,7 @@ struct PDFEditableChartReviewView: View {
     private var reviewStatus: some View {
         if let conversionUnavailableMessage {
             statusBanner(draft == nil ? conversionUnavailableMessage
-                : "\(conversionUnavailableMessage) Your review is kept here while this screen stays open.",
+                : "\(conversionUnavailableMessage) Keep this screen open to preserve your edits.",
                 systemImage: "lock", identifier: "pdf.editable-chart.access-guidance")
         }
         if isSaving {
@@ -263,7 +263,7 @@ struct PDFEditableChartReviewView: View {
 
             HStack(alignment: .top, spacing: 8) {
                 Text(isEditingTitle
-                    ? "Enter a chart title, then tap Done to return to the chart."
+                    ? "Enter a title and tap Done."
                     : PDFImportedCueReviewPresentation.overview(hasCues: !current.importedCues.isEmpty))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -347,14 +347,14 @@ struct PDFEditableChartReviewView: View {
                 .accessibilityIdentifier("pdf.editable-chart.done-editing")
             }
             Text(current.usesDrawnBarlines(inRow: location.row)
-                ? "Separate chord changes with spaces. Leave blank only for no chord change."
-                : "Separate up to four chord changes with spaces.")
+                ? "Separate up to four chords with spaces. Leave blank only if the chord stays the same."
+                : "Enter up to four chords, separated by spaces.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("pdf.editable-chart.measure-guidance")
             if let cueText {
-                Text("Retained text: \(cueText)")
+                Text("PDF text · \(cueText)")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -385,8 +385,8 @@ struct PDFEditableChartReviewView: View {
             statusBanner(message, systemImage: "doc.text.magnifyingglass",
                          identifier: "pdf.editable-chart.read-error")
             Text(canRetryReading
-                ? "Tap Try Again to reread this file, or Cancel to return to the PDF."
-                : "Tap Cancel to return to the PDF. To try another file, import a text PDF with selectable chords and clear barlines.")
+                ? "Tap Try Again to reopen this file. Cancel returns to the PDF."
+                : "Tap Cancel to return to the PDF. Try a file with selectable chords and clear barlines.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -501,7 +501,7 @@ struct PDFEditableChartReviewView: View {
                draft.rows.contains(where: { $0.count > maximum }) {
                 previewError = "This draft has more than \(maximum) measures in a row. Choose Rhythm Section Sheet to keep every measure."
             } else {
-                previewError = "The chart preview couldn’t be prepared in this style. Your PDF and review edits are kept here. \(error.localizedDescription)"
+                previewError = "iChart couldn’t preview this style. Keep this review open to preserve your edits. \(error.localizedDescription)"
             }
         }
     }
@@ -527,7 +527,7 @@ struct PDFEditableChartReviewView: View {
                 // and the library starts the new chart navigation.
                 dismiss()
             } else {
-                errorMessage = "The chart wasn’t saved. Your edits stay in this review while it is open. Try Save as New Chart again."
+                errorMessage = "Chart not saved. Keep this review open and tap Save as New Chart again."
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -609,28 +609,28 @@ enum PDFImportedCueReviewPresentation {
     }
 
     static func overview(hasCues: Bool) -> String {
-        "Tap any measure to edit. Orange marks flag chords to check or measures that need more room."
+        "Tap any measure to edit chords. Orange marks show chords to check or measures that need more room."
     }
 
     static func importDetails(layoutStyle: ChartLayoutStyle = .simpleChordSheet,
                               hasCues: Bool, hasRepeatRanges: Bool) -> [String] {
-        var paragraphs = ["Saves a \(layoutStyle.displayText) in 4/4 with chord changes evenly spaced in time within each measure.",
-            "Measures and chords keep their order. Spacing and row wrapping follow the chosen style.",
-            "New PDF conversion rows use the available width before chords are narrowed. Chords use the available measure space, then narrow only if needed; their height stays unchanged. Manual chord width choices take priority; Reset Width restores automatic fitting at the chosen position."]
+        var paragraphs = ["Your \(layoutStyle.displayText) uses 4/4. Chord changes are evenly spaced within each measure.",
+            "Switch styles to compare layouts.",
+            "After saving, drag a chord’s side handles to adjust its width. Tap Reset Width to fit it automatically."]
         if layoutStyle == .rhythmSectionSheet {
             paragraphs.append("Rhythm Section Sheet adds a staff for your own notes and rhythms. Printed PDF notes and rhythms are not imported.")
         }
         if hasRepeatRanges {
-            paragraphs.append("Matched opening and closing repeats are retained as editable repeats.")
+            paragraphs.append("You can edit repeats with matching start and end signs.")
         }
         if hasCues {
-            paragraphs.append("Imported instructions stay with their measure when saved. Repeat counts and form captions are kept as text, separate from the chord field.")
+            paragraphs.append("Section names, repeat counts and instructions appear as text.")
         }
-        paragraphs.append("Compare measure boundaries, single and double barlines, and slash chords with Original PDF as well as chord names. A chord change inside a printed measure stays in that measure.")
-        paragraphs.append("Orange marks identify unread or invalid chord text, or measures that need more room. Unread or invalid cells keep their original read in the correction field and stay empty in the preview until corrected. A spacing warning keeps valid chords and does not block saving. Unmarked chords still need comparing with the PDF.")
+        paragraphs.append("Compare every measure with Original PDF. Check chord names, slash chords, single and double barlines, timing and repeats.")
+        paragraphs.append("If a chord is missing, tap its measure to enter it.")
         paragraphs.append(PDFChartReviewPreview.importedFitNeedsMoreSpaceMessage)
-        paragraphs.append("Compare navigation, chord timing, and any unread notation with Original PDF. Add missing notes, repeats, or endings in the new chart.")
-        paragraphs.append("Save as New Chart opens a new editable chart. Cancel discards review edits and keeps the saved PDF unchanged.")
+        paragraphs.append("Add any missing notes, repeats or endings after saving.")
+        paragraphs.append("Tap Save as New Chart to edit the chart. Cancel discards your review edits.")
         return paragraphs
     }
 }

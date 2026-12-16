@@ -455,6 +455,31 @@ final class ChartCloudSyncStoreFeedbackTests: XCTestCase {
         XCTAssertEqual(library.charts.count, 1, "Keep the authorized library alive through both backup requests")
     }
 
+    #if DEBUG
+    func testBasicPreviewDoesNotInterruptAuthorizedCloudWorkOrMaskActualAccessLoss() async {
+        let (store, library, service) = await configuredStore()
+        let original = library.entitlements
+        library.previewAsBasic = true
+        XCTAssertFalse(library.canUse(.cloudBackup))
+        store.authStateChanged(.signedIn(account()))
+        XCTAssertNotEqual(store.state, .requiresPro)
+        XCTAssertEqual(library.snapshot.entitlements, original)
+
+        let completed = expectation(description: "Existing sync can continue under the real plan")
+        let observer = store.$lastOperationResult.dropFirst().compactMap { $0 }.first().sink { _ in completed.fulfill() }
+        store.backUpNow()
+        await fulfillment(of: [completed], timeout: operationCompletionTimeout)
+        observer.cancel()
+        let requests = await service.forceRemoteWriteRequests
+        XCTAssertEqual(requests.last, true)
+        library.entitlements = AppEntitlements(subscription: .basic, accessPolicy: .paidSubscription)
+        store.authStateChanged(.signedIn(account()))
+        XCTAssertEqual(store.state, .requiresPro)
+        library.previewAsBasic = false
+        XCTAssertFalse(library.canUse(.cloudBackup))
+    }
+    #endif
+
     func testAccessLossClearsRestoreReceiptWithoutRemovingCharts() async {
         let (store, library, _) = await configuredStore()
         let completed = expectation(description: "Restore completed")

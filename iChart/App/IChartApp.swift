@@ -260,6 +260,15 @@ struct IChartApp: App {
 
     private func applyBetaAccessPolicy() {
         guard IChartProductAccessPolicy.current.isFreeBeta || betaProStore.isCoordinatedActivation else { return }
+        #if DEBUG && targetEnvironment(simulator)
+        // Only the disposable editor UI fixture has a signed-out Pro variant.
+        // Keep real accounts, StoreKit and coordinated access out of this fixture.
+        if IChartSimulatorPreviewLaunch.showsProEditorUIFixture,
+           !betaProStore.isCoordinatedActivation, betaProStore.ownerID == nil {
+            store.applyAccessPolicy(.freeAllFeatures)
+            return
+        }
+        #endif
         store.applyAccessPolicy(betaProStore.resolvedAccessPolicy)
     }
 

@@ -90,6 +90,7 @@ enum RenderedEditTargetProviderSet {
     static var renderedPageProviders: [any RenderedEditHitTargetProvider] {
         [
             CommittedChordBarlineRenderedEditHitTargetProvider(),
+            DoubleBarlineRenderedEditHitTargetProvider(),
             CueTextRenderedEditHitTargetProvider(),
             RoadmapMarkerRenderedEditHitTargetProvider(),
             ChordRenderedEditHitTargetProvider(),
@@ -186,7 +187,8 @@ struct ChordRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
                     frame: controlFrames.delete.insetBy(dx: -controlOutset, dy: -controlOutset),
                     requiresSelection: true,
                     mutationRisk: .destructive,
-                    excludedFrames: protectedBodies + [controlFrames.leadingResize, controlFrames.trailingResize]
+                    excludedFrames: protectedBodies + [controlFrames.leadingResize, controlFrames.trailingResize],
+                    foregroundCircle: controlFrames.visibleDeleteCircle
                 )
             )
             targets.append(
@@ -224,6 +226,17 @@ struct ChordRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
 
 }
 
+struct DoubleBarlineRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
+    func hitTargets(in context: RenderedEditContext) -> [RenderedEditHitTarget] {
+        LeadSheetCommittedChordBarlineOverlayGeometry.doubleLines(
+            in: context.pageLayout, layoutStyle: context.layoutStyle
+        ).flatMap { line in
+            CommittedChordBarlineRenderedEditHitTargetProvider.targets(
+                for: line.selection.objectID, frame: line.frame, in: context)
+        }
+    }
+}
+
 struct CommittedChordBarlineRenderedEditHitTargetProvider: RenderedEditHitTargetProvider {
     func hitTargets(in context: RenderedEditContext) -> [RenderedEditHitTarget] {
         context.committedChordBarlineMeasures.flatMap { measure -> [RenderedEditHitTarget] in
@@ -234,41 +247,45 @@ struct CommittedChordBarlineRenderedEditHitTargetProvider: RenderedEditHitTarget
                 return []
             }
 
-            let objectID = RenderedEditObjectID.committedChordBarline(afterMeasureID: measureID)
-            let lineFrame = LeadSheetCommittedChordBarlineOverlayGeometry.lineFrame(for: measure, layoutStyle: context.layoutStyle)
-                .insetBy(dx: 3, dy: 8)
-            var targets = [
-                RenderedEditHitTarget(
-                    objectID: objectID,
-                    action: .select,
-                    priority: .objectBodySelect,
-                    frame: lineFrame,
-                    requiresSelection: false,
-                    mutationRisk: .nonMutating
-                )
-            ]
+            let frame = LeadSheetCommittedChordBarlineOverlayGeometry.lineFrame(for: measure, layoutStyle: context.layoutStyle)
+            return Self.targets(for: .committedChordBarline(afterMeasureID: measureID), frame: frame, in: context)
+        }
+    }
 
-            guard context.selection.contains(objectID) else {
-                return targets
-            }
-
-            let controlFrames = LeadSheetCommittedChordBarlineOverlayGeometry.controlFrames(for: measure, layoutStyle: context.layoutStyle)
-            targets.append(
-                RenderedEditHitTarget(
-                    objectID: objectID,
-                    action: .delete,
-                    priority: .selectedObjectDestructiveControl,
-                    frame: controlFrames.delete.insetBy(
-                        dx: -LeadSheetCommittedChordBarlineOverlayGeometry.deleteHitOutset,
-                        dy: -LeadSheetCommittedChordBarlineOverlayGeometry.deleteHitOutset
-                    ),
-                    requiresSelection: true,
-                    mutationRisk: .structural
-                )
+    static func targets(for objectID: RenderedEditObjectID, frame: CGRect,
+                        in context: RenderedEditContext) -> [RenderedEditHitTarget] {
+        let lineFrame = frame.insetBy(dx: 3, dy: 8)
+        var targets = [
+            RenderedEditHitTarget(
+                objectID: objectID,
+                action: .select,
+                priority: .objectBodySelect,
+                frame: lineFrame,
+                requiresSelection: false,
+                mutationRisk: .nonMutating
             )
+        ]
 
+        guard context.selection.contains(objectID) else {
             return targets
         }
+
+        let controlFrames = LeadSheetCommittedChordBarlineOverlayGeometry.controlFrames(for: frame)
+        targets.append(
+            RenderedEditHitTarget(
+                objectID: objectID,
+                action: .delete,
+                priority: .selectedObjectDestructiveControl,
+                frame: controlFrames.delete.insetBy(
+                    dx: -LeadSheetCommittedChordBarlineOverlayGeometry.deleteHitOutset,
+                    dy: -LeadSheetCommittedChordBarlineOverlayGeometry.deleteHitOutset
+                ),
+                requiresSelection: true,
+                mutationRisk: .structural
+            )
+        )
+
+        return targets
     }
 
     private func isTerminalTrailingBoundary(

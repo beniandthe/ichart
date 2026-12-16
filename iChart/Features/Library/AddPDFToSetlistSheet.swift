@@ -28,26 +28,6 @@ struct AddPDFToSetlistSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    VStack(spacing: 6) {
-                        Image(systemName: "music.note.list")
-                            .font(.title2)
-                            .foregroundStyle(IChartTourStyle.orange)
-                            .accessibilityHidden(true)
-                        Text("Choose a setlist").font(.headline)
-                        Text("Tap a setlist to add \(pdfItemIDs.count == 1 ? "this PDF" : "these PDFs") at the end, or open New Setlist, name it, then tap Create & Add PDFs.")
-                            .foregroundStyle(.secondary)
-                        Text("The PDFs stay in your library. Open Setlists to read or reorder the songs.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("setlists.destination.guidance")
-                }
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
                 if let loadError = setlistStore.loadError {
                     Section {
                         Text("Setlists couldn’t be loaded").font(.headline)
@@ -57,7 +37,7 @@ struct AddPDFToSetlistSheet: View {
                 } else if !canAdd {
                     Section {
                         Label("A PDF is no longer available", systemImage: "exclamationmark.triangle")
-                        Text("Tap Cancel, then choose an available PDF from PDFs.")
+                        Text("Tap Cancel and select another PDF.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -93,8 +73,8 @@ struct AddPDFToSetlistSheet: View {
                 Section("Existing Setlists") {
                     if targets.isEmpty {
                         Text(setlistStore.setlists.isEmpty
-                            ? "Open New Setlist above, enter a name, then tap Create & Add PDFs."
-                            : "No matching setlists. Clear the search or open New Setlist.")
+                            ? "No Setlists Yet"
+                            : "No matching setlists.")
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
@@ -120,6 +100,7 @@ struct AddPDFToSetlistSheet: View {
                         }
                         .disabled(!canAdd)
                         .accessibilityLabel("Add to \(setlist.name)")
+                        .accessibilityHint("Adds PDFs to the end of this setlist and keeps them in the PDF Library.")
                         .accessibilityIdentifier("setlists.destination.\(setlist.id.uuidString)")
                     }
                 }

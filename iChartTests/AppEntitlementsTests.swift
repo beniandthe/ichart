@@ -151,6 +151,9 @@ final class AppEntitlementsTests: XCTestCase {
 
                 XCTAssertEqual(entitlements.canConvertPDFToEditableChart, expectedLocalAccess, "\(policy), \(status)")
                 XCTAssertEqual(entitlements.canUsePremiumFonts, expectedLocalAccess, "\(policy), \(status)")
+                for tool in [EntitledFeature.penSettings, .sheetStyles, .editablePDF] {
+                    XCTAssertEqual(entitlements.includes(tool), expectedLocalAccess, "\(policy), \(status), \(tool)")
+                }
                 XCTAssertEqual(entitlements.canSyncPDFSetlists, expectedSetlistSync, "\(policy), \(status)")
                 XCTAssertTrue(entitlements.includes(.pdfExport))
                 XCTAssertTrue(entitlements.includes(.documentTransposition))
